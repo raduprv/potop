@@ -344,11 +344,12 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 		// short between the ruts and beside them
 		if (road_window.w > 0.5 && any(equal(ivec4(covers), ivec4(MATERIAL_ROAD))))
 		{
+			float verge;
 			float from_middle;
 			float rut;
 			vec2 rut_slope;
 			vec4 road = textureLod(road_texture, (world_xz - road_window.xy) * road_window.z, 0.0);
-			float dirt = road_dirt(road, world_xz, 0.0, from_middle, rut, rut_slope);
+			float dirt = road_dirt(road, world_xz, 0.0, verge, from_middle, rut, rut_slope);
 
 			if (dirt > 0.6)
 			{

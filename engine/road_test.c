@@ -14,7 +14,7 @@
 // How far from its middle its dirt may reach at most (the shader's), and
 // how many cells away from a pixel the shader's gather may look (the
 // borders between cells moved by noise, the four cells round it)
-#define ROAD_MOST_HALF_WIDTH_METERS 1.9f
+#define ROAD_MOST_HALF_WIDTH_METERS 2.4f
 #define ROAD_GATHER_CELLS 2.6f
 
 typedef struct

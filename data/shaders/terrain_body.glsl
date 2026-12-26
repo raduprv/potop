@@ -701,6 +701,8 @@ void main()
 	float slot_weights[MATERIAL_SLOTS];
 
 	bool road_here;
+	float road_earth = 0.0;
+	float road_verge = 0.0;
 	float road_rut = 0.0;
 	vec2 road_rut_slope = vec2(0.0);
 
@@ -709,13 +711,9 @@ void main()
 	if (road_here && road_window.w > 0.5)
 	{
 		float from_middle;
-		float dirt = road_dirt(textureLod(road_texture, (world_position.xz - road_window.xy) * road_window.z, 0.0), world_position.xz,
-			sqrt(max(dot(position_ddx, position_ddx), dot(position_ddy, position_ddy))), from_middle, road_rut, road_rut_slope);
 
-		if (dirt > 0.0)
-		{
-			terrain_slot_road(slot_ids, slot_weights, dirt);
-		}
+		road_earth = road_dirt(textureLod(road_texture, (world_position.xz - road_window.xy) * road_window.z, 0.0), world_position.xz,
+			sqrt(max(dot(position_ddx, position_ddx), dot(position_ddy, position_ddy))), road_verge, from_middle, road_rut, road_rut_slope);
 	}
 	// A rock face's relief here (gullies hold snow longer): read where
 	// there is rock about (the map's cells, the bedrock laid bare) or the
@@ -904,14 +902,6 @@ void main()
 	albedo /= max(total, 1e-4);
 	roughness /= max(total, 1e-4);
 	shading_normal = normalize(shading_normal + normal * 1e-3);
-#ifdef MATERIAL_MAP
-	// The ruts: hollow, darker down there (packed, damper earth)
-	if (road_rut > 0.0)
-	{
-		albedo *= 1.0 - 0.28 * road_rut;
-		shading_normal = normalize(shading_normal - vec3(road_rut_slope.x, 0.0, road_rut_slope.y));
-	}
-#endif
 	// A rock face's big relief: gullies, buttresses, ledges
 	if (rock_amount > 0.0)
 	{
@@ -925,6 +915,60 @@ void main()
 		albedo *= cavity;
 		albedo = rock_weathering(albedo, world_position, normal, shading_normal, relief_height, rock_amount / max(total, 1e-4));
 	}
+
+#ifdef MATERIAL_MAP
+	// The trial road over it all, scattered into it at its sides: the loose
+	// earth (the dirt's crumbs, half way to the road's color) in place of the
+	// grass, a share of the road's own over anything else (sand trodden in,
+	// not another ground), then the ruts' beaten earth, that ground's color
+	// in it. Under the snow and the silt
+	if (road_verge > 0.0 || road_earth > 0.0)
+	{
+		float grassy = 0.0;
+		float buried = 0.0;
+
+		for (int k = 0; k < 3; k++)
+		{
+			float shown = chosen[k] >= 0 ? contributions[k] : 0.0;
+
+			grassy += chosen[k] == MATERIAL_GRASS ? shown : 0.0;
+			buried += chosen[k] == MATERIAL_SNOW || chosen[k] == MATERIAL_SILT ? shown : 0.0;
+		}
+		float open_ground = clamp(1.0 - buried, 0.0, 1.0);
+		float verge_shown = road_coverage(road_verge, world_position.xz + 41.0, pixel_meters) * open_ground;
+		float earth_shown = road_coverage(road_earth, world_position.xz, pixel_meters) * open_ground;
+		vec3 road_normal;
+		vec4 road_sample = sample_material(MATERIAL_TRAMPLED_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
+			variant_noise, detail_weight, 0.0, wet_show, road_normal);
+		vec3 road_color = color_to_light(road_sample.rgb);
+		vec3 ground_color = albedo;
+
+		if (verge_shown > 0.0 && earth_shown < 0.999)
+		{
+			float loose = 0.35;
+
+			if (grassy > 0.001)
+			{
+				vec3 dirt_normal;
+				vec4 dirt_sample = sample_material(MATERIAL_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
+					variant_noise, detail_weight, 0.0, wet_show, dirt_normal);
+				float hides = verge_shown * grassy;
+
+				albedo = mix(albedo, mix(color_to_light(dirt_sample.rgb), road_color, 0.5), hides);
+				roughness = mix(roughness, dirt_sample.a, hides);
+				shading_normal = normalize(mix(shading_normal, dirt_normal, hides));
+			}
+			albedo = mix(albedo, road_color, verge_shown * (1.0 - grassy) * loose);
+		}
+		road_color = mix(road_color, ground_color, 0.3 * (1.0 - clamp(grassy, 0.0, 1.0)));
+		albedo = mix(albedo, road_color, earth_shown);
+		roughness = mix(roughness, road_sample.a, earth_shown);
+		shading_normal = normalize(mix(shading_normal, road_normal, earth_shown));
+		// The ruts: hollow, darker down there (packed, damper earth)
+		albedo *= 1.0 - 0.28 * road_rut * open_ground;
+		shading_normal = normalize(shading_normal - vec3(road_rut_slope.x, 0.0, road_rut_slope.y) * open_ground);
+	}
+#endif
 
 	// Global variation over every material: brightness from two unrelated
 	// scales of the variation texture, plus a slight shift between a drier,

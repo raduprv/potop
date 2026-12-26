@@ -220,33 +220,36 @@ void terrain_material_patches(float weights[MATERIAL_COUNT], vec2 world_xz, floa
 #define ROAD_RUT_HALF_METERS 0.36
 #define ROAD_RUT_DEPTH_METERS 0.07
 
-// How much of the ground there is the road's bare dirt (0..1). from_middle:
-// how far from its middle (m; it wavers a little); rut: how far down a rut
-// (0..1); rut_slope: how steep its side is, x and z (the ground's rise by
-// the meter). pixel_meters: nothing sharper than that
-float road_dirt(vec4 road, vec2 world_xz, float pixel_meters, out float from_middle, out float rut, out vec2 rut_slope)
+// How much of the ground there is the ruts' beaten earth (0..1), softly out
+// over some forty centimeters: how far it shows is road_coverage's.
+// verge: the same of the looser earth round it (between the ruts and out
+// past them, under what grass there is). from_middle: how far from its
+// middle (m; it wavers a little); rut: how far down a rut (0..1);
+// rut_slope: how steep its side is, x and z (the ground's rise by the
+// meter). pixel_meters: nothing sharper than that
+float road_dirt(vec4 road, vec2 world_xz, float pixel_meters, out float verge, out float from_middle, out float rut, out vec2 rut_slope)
 {
 	float across = road.x * ROAD_REACH_METERS;
 	float to_end = road.y * ROAD_REACH_METERS;
 	float coarse = value_noise(world_xz * 0.45 + 11.3);
 	float fine = value_noise(world_xz * 2.3 + 5.9);
-	float soft = min(pixel_meters, 1.0);
-	float side_edge;
-	float strip;
+	float wander = (coarse - 0.5) * 0.3 + (fine - 0.5) * 0.2;
 	float ends;
 	float into;
 	float dirt;
+	float worn;
 
 	// (no cart keeps to a line)
 	across += (value_noise(world_xz * 0.17 + 3.1) - 0.5) * 0.5;
 	from_middle = abs(across);
-	side_edge = 1.3 + (coarse - 0.5) * 0.7 + (fine - 0.5) * 0.35;
-	dirt = 1.0 - smoothstep(side_edge - 0.15 - soft, side_edge + 0.15 + soft, from_middle);
-	// The strip between the ruts, worn through here and there
-	strip = (1.0 - smoothstep(0.2 - soft, 0.42 + soft, from_middle + (fine - 0.5) * 0.2)) * smoothstep(0.2, 0.4, coarse);
-	dirt *= 1.0 - 0.92 * strip;
+	dirt = 1.0 - smoothstep(0.26, 0.68, abs(from_middle - ROAD_RUT_METERS) + wander);
+	// (the strip between the ruts worn through here and there)
+	worn = 1.0 - smoothstep(0.2, 0.42, coarse);
+	dirt = max(dirt, worn * (1.0 - smoothstep(0.5, 1.2, from_middle)));
+	verge = 1.0 - smoothstep(1.1, 2.1, from_middle + wander);
 	ends = smoothstep(0.0, 3.0, to_end + (fine - 0.5) * 2.0);
 	dirt *= ends;
+	verge *= ends;
 	// A rut's hollow: (1 - t^2)^2 deep, t from its middle to its side
 	into = clamp((from_middle - ROAD_RUT_METERS) / ROAD_RUT_HALF_METERS, -1.0, 1.0);
 	{
@@ -261,12 +264,33 @@ float road_dirt(vec4 road, vec2 world_xz, float pixel_meters, out float from_mid
 	return clamp(dirt, 0.0, 1.0);
 }
 
+// How far an amount (0..1) of loose earth hides what is under it: crumbs
+// and handfuls scattered, thicker the more there is, not a veil; a plain
+// blend where the crumbs are too small to see
+float road_coverage(float amount, vec2 world_xz, float pixel_meters)
+{
+	float seen = 1.0 - smoothstep(0.015, 0.08, pixel_meters);
+	float crumbs = 0.5;
+	float width = mix(0.5, 0.2, seen);
+
+	if (amount <= 0.001 || amount >= 0.999)
+	{
+		return amount <= 0.001 ? 0.0 : 1.0;
+	}
+	if (seen > 0.0)
+	{
+		crumbs = mix(0.5, 0.4 * value_noise(world_xz * 7.0) + 0.35 * value_noise(world_xz * 21.0 + 3.7)
+			+ 0.25 * value_noise(world_xz * 63.0 + 9.1), seen);
+	}
+	return smoothstep(crumbs - width, crumbs + width, amount * (1.0 + 2.0 * width) - width);
+}
+
 // The map's materials round a spot (grid_position: in cells): the four
 // cells about it, by how near (a cell's cover over its base); the same
 // material in two of them counts once. The spot is moved about a cell and
 // a half by noise first, so borders between cells wander instead of
 // following the grid. road: a road in one of them (its cells show their
-// base: the road itself is laid over, terrain_slot_road)
+// base: the road itself is laid over, terrain_body.glsl)
 void terrain_map_slots(sampler2D material_map, vec2 grid_position, float map_size, out int ids[MATERIAL_SLOTS],
 	out float weights[MATERIAL_SLOTS], out bool road)
 {
@@ -331,42 +355,6 @@ void terrain_slot_layer(inout int ids[MATERIAL_SLOTS], inout float weights[MATER
 		}
 	}
 	weights[slot] = merged ? 0.0 : amount;
-}
-
-// The road's dirt over the cells' materials, amount of it (0..1), into the
-// cells' slot with the least in it (an empty one, unless four materials
-// meet there)
-void terrain_slot_road(inout int ids[MATERIAL_SLOTS], inout float weights[MATERIAL_SLOTS], float amount)
-{
-	int least = 0;
-	float least_weight = weights[0];
-
-	[[unroll]] for (int k = 1; k < 4; k++)
-	{
-		if (weights[k] < least_weight)
-		{
-			least = k;
-			least_weight = weights[k];
-		}
-	}
-	[[unroll]] for (int k = 0; k < 4; k++)
-	{
-		weights[k] *= 1.0 - amount;
-		if (ids[k] == MATERIAL_TRAMPLED_DIRT)
-		{
-			// (the ground is the same dirt already: one slot for both)
-			amount += weights[k];
-			weights[k] = 0.0;
-		}
-	}
-	[[unroll]] for (int k = 0; k < 4; k++)
-	{
-		if (k == least)
-		{
-			ids[k] = MATERIAL_TRAMPLED_DIRT;
-			weights[k] = amount;
-		}
-	}
 }
 
 // Per material jitter at a few meters scale: borders between materials get
