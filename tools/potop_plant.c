@@ -61,6 +61,7 @@
 //   --fruit-per-branch X             clusters on each finest branch (or twig), on average (1)
 //   --fruit-zone Z                   top (the crown's top), outer (its outside), all (conifers top, the rest outer)
 //   --leaf-triangles N               a trial: at level of detail 2 the foliage as N triangles, not cut out cards
+//   --far-voxels CM                  a trial, with --leaf-triangles: at level of detail 3 the foliage and the branches as voxels of so many cm
 //   --atlas NAME                     another atlas than the kind's (data/textures/NAME.ini)
 //   --data DIR                       the game's data directory (data)
 //   --wreck FILE                     trees: its wood also as a destructible wreck (side_projects/wrecking_ball reads
@@ -146,6 +147,7 @@ static void usage(void)
 		"  --fruit-per-branch X    clusters per finest branch or twig (1)\n"
 		"  --fruit-zone Z          top, outer, all (the kind's)\n"
 		"  --leaf-triangles N[,X]  a trial: at level of detail 2 the foliage as N triangles, not cut out cards, X times their leaf in all (1.9)\n"
+		"  --far-voxels CM         a trial, with --leaf-triangles: at level of detail 3 the foliage and the branches as voxels of so many cm\n"
 		"  --atlas NAME            another atlas than the kind's (data/textures/NAME.ini)\n"
 		"  --data DIR              the game's data directory (data)\n"
 		"  --wreck FILE [--wreck-thinnest M] [--wreck-segment M]   trees: the wood also as a wreck (WreckingBall)\n"
@@ -352,6 +354,7 @@ int main(int argument_count, char **arguments)
 
 			plant_set_leaf_triangles(count, *end == ',' ? strtof(end + 1, NULL) : 0.0f);
 		}
+		else if (strcmp(argument, "--far-voxels") == 0) { plant_set_far_voxels(strtof(value, NULL) * 0.01f); }
 		else if (strcmp(argument, "--seed") == 0) { recipe.seed = (unsigned)strtoul(value, NULL, 10); }
 		else if (strcmp(argument, "--height") == 0) { recipe.height = strtof(value, NULL); }
 		else if (strcmp(argument, "--leaf-size") == 0) { recipe.leaf_size = strtof(value, NULL); }

@@ -2426,6 +2426,7 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 			material->leaf_triangles = !material->alpha_tested
 				&& SDL_strncmp(source->name, OBJECT_FILE_LEAF_TRIANGLES_MATERIAL, sizeof(source->name)) == 0;
 			material->far_wood = SDL_strncmp(source->name, OBJECT_FILE_FAR_WOOD_MATERIAL, sizeof(source->name)) == 0;
+			material->far_voxels = SDL_strncmp(source->name, OBJECT_FILE_FAR_VOXELS_MATERIAL, sizeof(source->name)) == 0;
 			if (plant->wind_given > 0.5f && !model->wind_given)
 			{
 				model->wind_given = true;

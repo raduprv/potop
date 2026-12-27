@@ -4425,6 +4425,12 @@ static bool has_impostor(const objects_t *objects, int model)
 	return model < objects->impostor_capacity && objects->impostors[model].in_array && objects->impostor_pipeline != NULL;
 }
 
+// Whether it is a plant's far foliage or wood (plant_far.frag draws both)
+static bool far_plant(const object_material_t *material)
+{
+	return material->leaf_triangles || material->far_wood || material->far_voxels;
+}
+
 // Whether a model goes in the shadows' shared buffers (see objects.h): one
 // with buffers of its own, not a plant (each plant's shadow is drawn with
 // its own wind and season)
@@ -5047,7 +5053,7 @@ static bool upload_tables(objects_t *objects)
 			{
 				// (the far leaves' triangles and wood alone: the plant's
 				// levels are still by its height)
-				if (model->materials[k].lod_meshes && !model->materials[k].leaf_triangles && !model->materials[k].far_wood && !whole)
+				if (model->materials[k].lod_meshes && !far_plant(&model->materials[k]) && !whole)
 				{
 					models[MODEL_FLOATS * m + 8] = 2.0f;
 					SDL_memcpy(&models[MODEL_FLOATS * m + 9], model->lod_errors, sizeof(float) * 3);
@@ -7209,12 +7215,6 @@ typedef enum
 	DRAW_ROCKS,                       // the camera's only: the props that are stone
 } draw_kind_t;
 
-// Whether it is a plant's far foliage or wood (plant_far.frag draws both)
-static bool far_plant(const object_material_t *material)
-{
-	return material->leaf_triangles || material->far_wood;
-}
-
 // A material the buildings' pipeline draws (for the camera)
 static bool building_material(const objects_t *objects, const object_model_t *model, const object_material_t *material)
 {
@@ -7252,8 +7252,8 @@ static void wind_block(const objects_t *objects, int model_index, const object_m
 	out[9] = model_index < objects->model_wind_count ? objects->model_wind[3 * model_index + 1] : 0.0f;
 	out[10] = model->bounds_minimum.y;
 	out[11] = model->bounds_maximum.y - model->bounds_minimum.y;
-	out[12] = material->alpha_tested || material->leaf_triangles ? 1.0f : 0.0f;
-	out[13] = 0.0f;
+	out[12] = material->alpha_tested || material->leaf_triangles || material->far_voxels ? 1.0f : 0.0f;
+	out[13] = material->far_voxels ? 1.0f : 0.0f;
 	out[14] = model_index < objects->model_wind_count ? objects->model_wind[3 * model_index + 2] : 0.0f;
 	out[15] = detail;
 }
@@ -7818,7 +7818,7 @@ static void refresh_draw_records(objects_t *objects)
 				float wind_uniforms[16];
 				float fragment_words[8] =
 				{
-					material->moss, material->tips, material->alpha_tested || material->leaf_triangles ? 1.0f : 0.0f, material->lighting_normals ? 1.0f : 0.0f,
+					material->moss, material->tips, material->alpha_tested || material->leaf_triangles || material->far_voxels ? 1.0f : 0.0f, material->lighting_normals ? 1.0f : 0.0f,
 					objects->pbr_shading && material->shaded ? 1.0f : 0.0f, 0.0f, material->snow_cover ? 1.0f : 0.0f, 0.0f,
 				};
 
@@ -8055,7 +8055,13 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 	// the cut out pass); what is a draw's own is in its record
 	if (camera_drawn(objects->prepared_pass))
 	{
-		gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, objects->wind_uniform, sizeof(float) * 8);
+		float wind[8];
+
+		SDL_memcpy(wind, objects->wind_uniform, sizeof(wind));
+		// (what is a meter wide a meter off, in pixels: the voxels no smaller
+		// than one)
+		wind[6] = objects->lod_factor * (objects->prepared_pass == PASS_MIRROR ? objects->mirror_detail : 1.0f);
+		gpu_push_block(GPU_STAGE_VERTEX, GPU_BLOCK_DRAW, wind, sizeof(wind));
 	}
 	if (plants && camera_drawn(objects->prepared_pass))
 	{
@@ -10055,7 +10061,14 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 	// levels whole): the nearest level to it that draws anything at all.
 	// What is cut out by its picture's alpha is not solid: the rays'
 	// shader looks at the picture where a ray meets it
-	for (int level = model->plant && model->lods ? RAY_DETAIL_LEVEL : 0; level >= 0 && part_count == 0; level--)
+	int ray_level = model->plant && model->lods ? RAY_DETAIL_LEVEL : 0;
+
+	// (voxels are squares spread by their shader: nothing for a ray to meet)
+	for (int i = 0; i < model->material_count; i++)
+	{
+		ray_level = model->materials[i].far_voxels ? SDL_min(ray_level, 2) : ray_level;
+	}
+	for (int level = ray_level; level >= 0 && part_count == 0; level--)
 	{
 		triangles = 0;
 		for (int i = 0; i < model->material_count && i < OBJECTS_RAY_PARTS_A_MODEL; i++)

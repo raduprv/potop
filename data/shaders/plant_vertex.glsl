@@ -86,7 +86,7 @@ vec4 cut_out;
 layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
 {
 	vec4 wind;                     // xy: where it blows towards (x, z); z: how hard (0..1); w: time (seconds)
-	vec4 gusts;                    // x: 2 pi over the gusts' spacing (per meter); y: how fast they roll (m/s)
+	vec4 gusts;                    // x: 2 pi over the gusts' spacing (per meter); y: how fast they roll (m/s); z: how many pixels a meter is a meter off (the voxels)
 	vec4 plant;                    // x: its top's lean in a gale (meters at size 1); y: its leaves' shaking (meters); z: its lowest point; w: its height
 	vec4 cut_out;                  // x: 1 for a cut out material (the leaves shake); y: not used; z: its stiffness (0..1); w: 2 for its fruit (each shakes as one)
 };
@@ -169,7 +169,8 @@ vec4 far_color_at(vec3 picture_color, vec3 normal)
 			float tip = smoothstep(0.5, 0.97, plant_data.x) * parameters.y;
 			vec3 young = vec3(0.16, 0.34, 0.035) / 0.28 * dot(albedo, vec3(0.3, 0.59, 0.11)) * 1.25;
 
-			albedo *= 0.88 + 0.24 * plant_data.z;
+			// (not the voxels': theirs is all in the colour)
+			albedo *= cut_out.y > 0.5 ? 1.0 : 0.88 + 0.24 * plant_data.z;
 			albedo = mix(albedo, young, clamp(tip * 0.6, 0.0, 0.5));
 		}
 		return vec4(albedo, tissue);
@@ -360,6 +361,26 @@ void main()
 	crown_depth = abs(model_tangent.w);
 #endif
 #endif
+#ifdef PLANT_FAR
+	// A voxel: its corner of the square facing the eye. Smaller than a
+	// pixel it is drawn as one, and as many of them left out as make up for
+	// it: the crown stays as thick, of fewer and fewer the farther it is
+	if (cut_out.y > 0.5)
+	{
+		vec3 from_eye = world_position - eye_position;
+		float pixel = length(from_eye) / max(gusts.z, 1.0);
+		float side = plant_data.x * instance_placement.w;
+
+		if (side < pixel && plant_data.z * pixel * pixel > side * side)
+		{
+			gone = true;
+		}
+		vec3 right = normalize(vec3(-from_eye.z, 1e-6, from_eye.x));
+		vec3 up = normalize(cross(right, from_eye));
+
+		world_position += (right * (model_uv.x - 0.5) + up * (model_uv.y - 0.5)) * max(side, pixel);
+	}
+#endif
 	texture_uv = model_uv;
 	fade = instance_fade;
 	// A small offset along the normal keeps lit faces from shadowing
@@ -378,5 +399,5 @@ void main()
 	shadow_position = light_view_projection * vec4(looked_up, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);
 	haze = plant_part_off(PLANT_PART_HAZE) ? 0.0 : clamp(haze_amount(world_position), 0.0, 1.0);
-	gl_Position = world_to_clip(world_position);
+	gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : world_to_clip(world_position);
 }
