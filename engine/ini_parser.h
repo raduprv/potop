@@ -23,6 +23,10 @@ void ini_parse_buffer(char *buffer, const char *file_name, ini_key_callback_t ca
 // Loads a file from the data directory and parses it. Returns false if the
 // file could not be read.
 bool ini_parse_data_file(const char *relative_path, ini_key_callback_t callback, void *user_data);
+// The same, for a file whose sections mean something without any key in
+// them (a type of objects.ini that is all defaults): the callback is called
+// at each section's start too, its key and value NULL
+bool ini_parse_data_file_sections(const char *relative_path, ini_key_callback_t callback, void *user_data);
 
 // Value helpers. They return false (leaving *value_out untouched) when the
 // text is not a valid number.

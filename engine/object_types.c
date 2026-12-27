@@ -680,6 +680,11 @@ static bool load_key(void *user_data, const char *section, const char *key, cons
 			}
 		}
 	}
+	// (a section's start: it may have no key of its own, all defaults)
+	if (key == NULL)
+	{
+		return true;
+	}
 	if (state->in_defaults)
 	{
 		return apply_key(types, &types->defaults, true, key, value);
@@ -797,7 +802,7 @@ bool object_types_load(object_types_t *types)
 	set_compiled_defaults(types);
 	SDL_zero(state);
 	state.types = types;
-	if (!ini_parse_data_file("objects.ini", load_key, &state))
+	if (!ini_parse_data_file_sections("objects.ini", load_key, &state))
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "data/objects.ini not found: no objects");
 		return false;

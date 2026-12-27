@@ -23,7 +23,7 @@ static char *trim_in_place(char *text)
 	return text;
 }
 
-void ini_parse_buffer(char *buffer, const char *file_name, ini_key_callback_t callback, void *user_data)
+static void parse_buffer(char *buffer, const char *file_name, ini_key_callback_t callback, void *user_data, bool tell_sections)
 {
 	char section[128] = "";
 	char *line = buffer;
@@ -58,6 +58,10 @@ void ini_parse_buffer(char *buffer, const char *file_name, ini_key_callback_t ca
 			{
 				*closing = '\0';
 				SDL_strlcpy(section, trim_in_place(content + 1), sizeof(section));
+				if (tell_sections)
+				{
+					callback(user_data, section, NULL, NULL);
+				}
 			}
 		}
 		else
@@ -87,7 +91,12 @@ void ini_parse_buffer(char *buffer, const char *file_name, ini_key_callback_t ca
 	}
 }
 
-bool ini_parse_data_file(const char *relative_path, ini_key_callback_t callback, void *user_data)
+void ini_parse_buffer(char *buffer, const char *file_name, ini_key_callback_t callback, void *user_data)
+{
+	parse_buffer(buffer, file_name, callback, user_data, false);
+}
+
+static bool parse_data_file(const char *relative_path, ini_key_callback_t callback, void *user_data, bool tell_sections)
 {
 	char *buffer = file_io_load_data_file(relative_path, NULL);
 
@@ -96,9 +105,19 @@ bool ini_parse_data_file(const char *relative_path, ini_key_callback_t callback,
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Cannot read %s: %s", relative_path, SDL_GetError());
 		return false;
 	}
-	ini_parse_buffer(buffer, relative_path, callback, user_data);
+	parse_buffer(buffer, relative_path, callback, user_data, tell_sections);
 	SDL_free(buffer);
 	return true;
+}
+
+bool ini_parse_data_file(const char *relative_path, ini_key_callback_t callback, void *user_data)
+{
+	return parse_data_file(relative_path, callback, user_data, false);
+}
+
+bool ini_parse_data_file_sections(const char *relative_path, ini_key_callback_t callback, void *user_data)
+{
+	return parse_data_file(relative_path, callback, user_data, true);
 }
 
 bool ini_value_to_float(const char *text, float *value_out)
