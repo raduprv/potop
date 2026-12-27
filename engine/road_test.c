@@ -347,6 +347,14 @@ bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, fl
 // over it), and the road be raised at most so much to clear it
 #define WAY_GROUND_OVER_METERS 0.04f
 #define WAY_MOST_RAISED_METERS 0.30f
+// Where it would have to be raised more than this, it is gone
+#define WAY_GONE_RAISED_METERS 0.16f
+// ...and here and there anyway: how likely a gap begins at a piece (of
+// 256), how many pieces long at most
+#define WAY_GAP_CHANCE 36u
+#define WAY_GAP_MOST_PIECES 3u
+// What is left lying where it is gone
+#define WAY_LEFT_KINDS 4
 // The object's own tilt (objects_update_rotation: its flatten times this)
 #define FLATTEN_RADIANS 1.4f
 
@@ -361,6 +369,18 @@ typedef struct
 	float roll;                    // its rise a meter to the right
 	float raised;
 } way_joint_t;
+
+// A number of a place and of what is asked there, the same every time
+static uint32_t way_chance(float x, float z, int which)
+{
+	uint32_t chance = (uint32_t)which * 2654435761u ^ (uint32_t)(int32_t)(x * 16.0f) * 0x8DA6B343u ^ (uint32_t)(int32_t)(z * 16.0f) * 0xD8163841u;
+
+	chance ^= chance >> 15;
+	chance *= 0x5BD1E995u;
+	chance ^= chance >> 13;
+	chance *= 0x5BD1E995u;
+	return chance ^ chance >> 15;
+}
 
 static int way_types(const objects_t *objects, int types_out[WAY_KINDS])
 {
@@ -416,15 +436,46 @@ void road_test_clear_asphalt(objects_t *objects)
 
 	for (int k = 0; k < objects->instance_count; k++)
 	{
+		const object_instance_t *instance = &objects->instances[k];
+
 		for (int i = 0; i < type_count; i++)
 		{
-			if (objects->instances[k].type == types[i])
+			if (instance->type == types[i] && (instance->state & OBJECT_STATE_DEAD) == 0)
 			{
-				objects_kill(objects, k);
+				// (its road whole, with what lies in its gaps)
+				if (instance->group != 0)
+				{
+					objects_kill_group(objects, instance->group);
+				}
+				else
+				{
+					objects_kill(objects, k);
+				}
 				break;
 			}
 		}
 	}
+}
+
+// One of the road's objects, its foot at that height, tilted as the ground
+// that rises so much a meter along x and z
+static bool lay_tilted(const terrain_t *terrain, objects_t *objects, int type, int group, float x, float z, float height, float yaw, float rise_x, float rise_z)
+{
+	object_instance_t *instance;
+
+	if (!objects_add(objects, terrain, type, x, z, yaw, 1.0f, group))
+	{
+		return false;
+	}
+	instance = &objects->instances[objects->instance_count - 1];
+	instance->lift_meters = height - instance->ground_height;
+	instance->y = height;
+	// (it tips the way the ground falls)
+	instance->flatten = SDL_atanf(SDL_sqrtf(rise_x * rise_x + rise_z * rise_z)) / FLATTEN_RADIANS;
+	instance->flatten_yaw = SDL_atan2f(-rise_x, -rise_z);
+	objects_update_rotation(instance);
+	objects_touch(objects, objects->instance_count - 1);
+	return true;
 }
 
 int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x, float z, float yaw_degrees)
@@ -436,12 +487,30 @@ int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x,
 	int piece_count = 0;
 	int laid = 0;
 	int before = -1;
+	int left_types[WAY_LEFT_KINDS];
+	int left_count = 0;
+	int group;
+	bool gone[WAY_MOST_PIECES] = { false };
 	float along = 0.0f;
 
 	if (type_count == 0)
 	{
 		return 0;
 	}
+	{
+		static const char *const names[WAY_LEFT_KINDS] = { "road_chunks", "road_slab_1", "road_slab_2", "road_slabs_heaved" };
+
+		for (int i = 0; i < WAY_LEFT_KINDS; i++)
+		{
+			int type = object_types_find(&objects->types, names[i]);
+
+			if (type >= 0 && objects->types.types[type].model >= 0)
+			{
+				left_types[left_count++] = type;
+			}
+		}
+	}
+	group = objects_new_group(objects);
 	road_points(points, x, z, yaw_degrees);
 	joints[0] = joint_at(terrain, points, 0.0f);
 	while (piece_count < WAY_MOST_PIECES && along + WAY_METERS <= ROAD_LENGTH_METERS)
@@ -454,7 +523,26 @@ int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x,
 		joints[++piece_count] = joint_at(terrain, points, along);
 	}
 
-	// Raised where the ground between two joints would come through
+	// The gaps (none at its very start)
+	for (int i = 1; i < piece_count; i++)
+	{
+		uint32_t chance = way_chance(x, z, 1000 + i);
+
+		if ((chance & 0xFFu) < WAY_GAP_CHANCE)
+		{
+			int length = 1 + (int)((chance >> 8) % WAY_GAP_MOST_PIECES);
+
+			for (int k = i; k < i + length && k < piece_count; k++)
+			{
+				gone[k] = true;
+			}
+			// (some of it there again before the next)
+			i += length + 1;
+		}
+	}
+
+	// Raised where the ground between two joints would come through; gone
+	// where that is much
 	for (int i = 0; i < piece_count; i++)
 	{
 		float most = 0.0f;
@@ -474,6 +562,14 @@ int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x,
 				most = SDL_max(most, terrain_sample_height_meters(terrain, at_x, at_z) - height - roll * across - WAY_GROUND_OVER_METERS);
 			}
 		}
+		if (most > WAY_GONE_RAISED_METERS)
+		{
+			gone[i] = true;
+		}
+		if (gone[i])
+		{
+			continue;
+		}
 		most = SDL_min(most, WAY_MOST_RAISED_METERS);
 		joints[i].raised = SDL_max(joints[i].raised, most);
 		joints[i + 1].raised = SDL_max(joints[i + 1].raised, most);
@@ -488,41 +584,60 @@ int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x,
 		float length = SDL_sqrtf(way_x * way_x + way_z * way_z);
 		float from_height = from->height + from->raised;
 		float to_height = to->height + to->raised;
-		uint32_t chance = (uint32_t)i * 2654435761u ^ (uint32_t)(int32_t)(x * 16.0f) * 0x8DA6B343u ^ (uint32_t)(int32_t)(z * 16.0f) * 0xD8163841u;
+		uint32_t chance = way_chance(x, z, i);
+		float roll = 0.5f * (from->roll + to->roll);
+		float right_x;
+		float right_z;
+		float rise;
 		int kind;
 
-		chance ^= chance >> 15;
-		chance *= 0x5BD1E995u;
-		chance ^= chance >> 13;
-		// (mostly the whole ones, the first two; the same not twice in a row)
-		kind = (int)((chance & 0xFFu) < 170u ? (chance >> 8) & 1u : 2u + ((chance >> 8) & 1u)) % type_count;
-		if (kind == before)
-		{
-			kind = (kind + 1) % type_count;
-		}
-		before = kind;
-		if (length < 0.1f || !objects_add(objects, terrain, types[kind], 0.5f * (from->x + to->x), 0.5f * (from->z + to->z), SDL_atan2f(way_x, way_z), 1.0f, 0))
+		if (length < 0.1f)
 		{
 			continue;
 		}
+		way_x /= length;
+		way_z /= length;
+		right_x = -way_z;
+		right_z = way_x;
+		rise = (to_height - from_height) / length;
+		if (gone[i])
 		{
-			object_instance_t *instance = &objects->instances[objects->instance_count - 1];
-			float rise = (to_height - from_height) / length;
-			float roll = 0.5f * (from->roll + to->roll);
-			// The ground's rise along x and z: what it is up the road and to its right
-			float right_x = -way_z / length;
-			float right_z = way_x / length;
-			float rise_x = rise * way_x / length + roll * right_x;
-			float rise_z = rise * way_z / length + roll * right_z;
-			float steep = SDL_sqrtf(rise_x * rise_x + rise_z * rise_z);
+			// (one or two things left of it, or nothing)
+			int things = left_count > 0 ? (int)((chance >> 4) % 3u) : 0;
 
-			instance->lift_meters = 0.5f * (from_height + to_height) - instance->ground_height;
-			instance->y = instance->ground_height + instance->lift_meters;
-			// (it tips the way the ground falls)
-			instance->flatten = SDL_atanf(steep) / FLATTEN_RADIANS;
-			instance->flatten_yaw = SDL_atan2f(-rise_x, -rise_z);
-			objects_update_rotation(instance);
-			objects_touch(objects, objects->instance_count - 1);
+			for (int k = 0; k < things; k++)
+			{
+				uint32_t own = way_chance(x, z, 2000 + i * 4 + k);
+				float across = ((float)(own & 0xFFu) / 255.0f - 0.5f) * 1.5f * WAY_HALF_WIDE;
+				float at = ((float)k + 0.25f + 0.5f * (float)((own >> 8) & 0xFFu) / 255.0f) / (float)things;
+				float at_x = from->x + at * (to->x - from->x) + right_x * across;
+				float at_z = from->z + at * (to->z - from->z) + right_z * across;
+				float ground = terrain_sample_height_meters(terrain, at_x, at_z);
+
+				lay_tilted(terrain, objects, left_types[(own >> 16) % (uint32_t)left_count], group, at_x, at_z, ground, (float)(own >> 24) / 256.0f * 2.0f * SDL_PI_F,
+					terrain_sample_height_meters(terrain, at_x + 0.5f, at_z) - terrain_sample_height_meters(terrain, at_x - 0.5f, at_z),
+					terrain_sample_height_meters(terrain, at_x, at_z + 0.5f) - terrain_sample_height_meters(terrain, at_x, at_z - 0.5f));
+			}
+			continue;
+		}
+		// (mostly the whole ones, the first two; by a gap the ones broken
+		// already; the same not twice in a row)
+		if ((i > 0 && gone[i - 1]) || (i + 1 < piece_count && gone[i + 1]) || (chance & 0xFFu) >= 170u)
+		{
+			kind = (int)(2u + ((chance >> 8) & 1u)) % type_count;
+		}
+		else
+		{
+			kind = (int)((chance >> 8) & 1u) % type_count;
+		}
+		if (kind == before)
+		{
+			kind = (kind ^ 1) % type_count;
+		}
+		before = kind;
+		if (lay_tilted(terrain, objects, types[kind], group, 0.5f * (from->x + to->x), 0.5f * (from->z + to->z), 0.5f * (from_height + to_height),
+			SDL_atan2f(way_x, way_z), rise * way_x + roll * right_x, rise * way_z + roll * right_z))
+		{
 			laid++;
 		}
 	}
