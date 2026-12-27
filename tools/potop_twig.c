@@ -10,6 +10,8 @@
 //   pine     a mountain pine's (jneapăn): a stout shoot, needles in pairs,
 //            long, stiff, a little curved, pointing forward, crowded towards
 //            the tip into a brush round its bud; a side shoot or two
+//   thuja    a thuja's (white cedar's): a flat fan of cords of tiny pressed
+//            scales, each with a place of its own, another in its shade behind
 //   juniper  a juniper's: a branchy twig, needles in threes, short, sharp,
 //            spreading, each with a pale stripe along it; blue green
 //   corn_leaf  a maize leaf's blade, flat, upright (six times as tall as
@@ -3999,8 +4001,6 @@ typedef struct
 	float green[3];
 	float pale[3];
 	float young[3];
-	float pressed;                 // 0: the side scales lean out (a juniper's); 1: pressed flat along the cord (a thuja's flat spray)
-	float see_through;             // how much of what lies under shows through the scales (a thuja stem's brown wood)
 } scale_paint_t;
 
 // One of a cord's scale leaves at (x, y), pointing at angle (radians, 0
@@ -4041,7 +4041,7 @@ static void draw_scale(canvas_t *canvas, float x0, float y0, float angle, float 
 			float coverage;
 			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
 
-			if (t < -0.2f || t > fmaxf(1.0f + spike + 0.1f, 1.3f * paint->pressed))
+			if (t < -0.2f || t > 1.0f + spike + 0.1f)
 			{
 				continue;
 			}
@@ -4052,8 +4052,7 @@ static void draw_scale(canvas_t *canvas, float x0, float y0, float angle, float 
 			}
 			else if (t < 1.0f)
 			{
-				// (pressed: fuller, blunter, the cord's edge smooth)
-				half = 0.5f * width * powf(sinf(PI_F * powf(t, 0.7f)), mixf(0.7f, 0.4f, paint->pressed)) * (1.0f - 0.25f * t);
+				half = 0.5f * width * powf(sinf(PI_F * powf(t, 0.7f)), 0.7f) * (1.0f - 0.25f * t);
 				half = t > 0.75f && spike > 0.0f ? fmaxf(half, 0.5f * width * 0.18f) : half;
 			}
 			else
@@ -4063,76 +4062,27 @@ static void draw_scale(canvas_t *canvas, float x0, float y0, float angle, float 
 			coverage = half > 0.0f ? clampf((half - fabsf(v)) * s + 0.5f, 0.0f, 1.0f) : 0.0f;
 			if (t > -0.1f && t < 1.0f && fabsf(v) - half < width * 0.35f)
 			{
-				// (pressed: none down its sides, those cross over one another
-				// along the cord as laces would)
-				darken_under(pixel, fmaxf(fabsf(v) - half, 0.0f), width * 0.35f, 0.45f * (1.0f - paint->pressed));
+				darken_under(pixel, fmaxf(fabsf(v) - half, 0.0f), width * 0.35f, 0.45f);
 			}
-			// (pressed: its shadow cast past its tip instead, over the foot
-			// of the scale beyond it, a soft band across the cord)
-			if (paint->pressed > 0.0f && t > 0.55f && t < 1.3f && fabsf(v) < width * 0.55f)
-			{
-				float past = t < 1.0f ? smooth_step(0.55f, 0.95f, t) : 1.0f - smooth_step(1.0f, 1.3f, t);
-
-				darken_under(pixel, fmaxf(fabsf(v) - half, 0.0f), width * 0.6f, 0.65f * past * paint->pressed);
-			}
-			coverage *= 1.0f - paint->see_through;
 			if (coverage <= 0.0f)
 			{
 				continue;
 			}
 			{
 				float across = fabsf(v) / fmaxf(half, 1e-5f);
-				// (pressed: flatter across, its rim no outline)
-				float round = mixf(0.78f, 0.9f, paint->pressed) + mixf(0.3f, 0.14f, paint->pressed) * sqrtf(fmaxf(1.0f - across * across, 0.0f));
+				float round = 0.78f + 0.3f * sqrtf(fmaxf(1.0f - across * across, 0.0f));
 				float gland = clampf(1.0f - (across / 0.25f), 0.0f, 1.0f) * clampf(1.0f - fabsf(t - 0.45f) / 0.2f, 0.0f, 1.0f);
 				float speck = value_noise((float)x / 1.3f + seed * 50.0f, (float)y / 1.3f);
-				// (pressed: a small yellowish dot of resin near its tip,
-				// a thuja's)
-				float tip_dot = paint->pressed * clampf(1.0f - across / 0.35f, 0.0f, 1.0f) * clampf(1.0f - fabsf(t - 0.8f) / 0.1f, 0.0f, 1.0f) *
-					(seed > 0.35f ? 1.0f : 0.3f);
-				static const float resin[3] = { 0.70f, 0.64f, 0.28f };
-
 				for (int k = 0; k < 3; k++)
 				{
 					float color = mixf(paint->green[k], paint->young[k], young);
 
 					color = mixf(color, paint->pale[k], clampf(bloom * (0.7f + 0.6f * speck), 0.0f, 1.0f));
-					color = mixf(color, paint->pale[k] * 1.08f, smooth_step(0.78f, 0.95f, across) * mixf(0.5f, 0.15f, paint->pressed));
+					color = mixf(color, paint->pale[k] * 1.08f, smooth_step(0.78f, 0.95f, across) * 0.5f);
 					color *= round * (1.0f - gland * 0.22f) * (0.94f + 0.12f * seed);
-					color = mixf(color, resin[k], tip_dot * 0.55f);
 					pixel[k] = color * coverage + pixel[k] * (1.0f - coverage);
 				}
 				pixel[3] = coverage + pixel[3] * (1.0f - coverage);
-			}
-		}
-	}
-}
-
-// Darkens what lies round a disc at (x0, y0) radius across, fading out
-// over reach past its rim: a pressed cord's shadow on what is under it
-static void darken_disc(canvas_t *canvas, float x0, float y0, float radius, float reach, float strength)
-{
-	float s = canvas->scale;
-	int left = (int)floorf((x0 - radius - reach) * s);
-	int right = (int)ceilf((x0 + radius + reach) * s);
-	int top = (int)floorf((y0 - radius - reach) * s);
-	int bottom = (int)ceilf((y0 + radius + reach) * s);
-
-	left = left < 0 ? 0 : left;
-	top = top < 0 ? 0 : top;
-	right = right >= canvas->width ? canvas->width - 1 : right;
-	bottom = bottom >= canvas->height ? canvas->height - 1 : bottom;
-	for (int y = top; y <= bottom; y++)
-	{
-		for (int x = left; x <= right; x++)
-		{
-			float px = ((float)x + 0.5f) / s - x0;
-			float py = ((float)y + 0.5f) / s - y0;
-			float outside = sqrtf(px * px + py * py) - radius;
-
-			if (outside < reach)
-			{
-				darken_under(&canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4], fmaxf(outside, 0.0f), reach, strength);
 			}
 		}
 	}
@@ -4164,26 +4114,7 @@ static void draw_scale_cord(canvas_t *canvas, random_t *random, float ax, float 
 		last_x = x;
 		last_y = y;
 	}
-	// (pressed: fewer and bigger, a thuja's braid, each scale plain)
-	steps = (int)(length / (mixf(0.3f, 0.48f, cord_paint->pressed) * (width_a + width_b) * 0.5f)) + 2;
-	// (pressed: the cord's own shadow round it on what lies under, each
-	// branchlet told from those under it by that, as its scales are not)
-	if (cord_paint->pressed > 0.0f)
-	{
-		int shadow_steps = (int)(length / (0.6f * (width_a + width_b) * 0.5f)) + 2;
-
-		for (int i = 0; i <= shadow_steps; i++)
-		{
-			float t = (float)i / (float)shadow_steps;
-			float x;
-			float y;
-			float heading;
-			float width = mixf(width_a, width_b, t);
-
-			quadratic_at(ax, ay, cx, cy, bx, by, t, &x, &y, &heading);
-			darken_disc(canvas, x, y, width * 0.5f, width * 0.6f, 0.32f * cord_paint->pressed);
-		}
-	}
+	steps = (int)(length / (0.3f * (width_a + width_b) * 0.5f)) + 2;
 	for (int i = steps; i >= 0; i--)
 	{
 		float t = (float)i / (float)steps;
@@ -4198,9 +4129,8 @@ static void draw_scale_cord(canvas_t *canvas, random_t *random, float ax, float 
 		float here_bloom = bloom * random_range(random, 0.6f, 1.3f) * (0.5f + 0.9f * t);
 		// (darker towards its foot, in the shade of what is over it,
 		// brighter out at its tip: the contrast of a thick cushion)
-		// (pressed: the scales near alike, a thuja's flat even green)
-		float shade = mixf(mixf(0.62f, 0.86f, cord_paint->pressed), mixf(1.18f, 1.04f, cord_paint->pressed), smooth_step(0.0f, 0.9f, t)) *
-			random_range(random, mixf(0.92f, 0.97f, cord_paint->pressed), mixf(1.08f, 1.03f, cord_paint->pressed));
+		float shade = mixf(0.62f, 1.18f, smooth_step(0.0f, 0.9f, t)) *
+			random_range(random, 0.92f, 1.08f);
 		scale_paint_t here = *cord_paint;
 
 		for (int k = 0; k < 3; k++)
@@ -4214,23 +4144,24 @@ static void draw_scale_cord(canvas_t *canvas, random_t *random, float ax, float 
 		if ((i & 1) == 0)
 		{
 			// (the face-on one, along the middle)
-			// (pressed: shorter, a rhomb down the middle)
-			draw_scale(canvas, x, y, heading + random_range(random, -0.06f, 0.06f), width * mixf(1.25f, 1.35f, paint->pressed),
-				width * mixf(0.95f, 0.8f, paint->pressed), spike * 0.5f, here_bloom, young, paint);
+			draw_scale(canvas, x, y, heading + random_range(random, -0.06f, 0.06f), width * 1.25f,
+				width * 0.95f, spike * 0.5f, here_bloom, young, paint);
 		}
 		else
 		{
 			// (the pair from the side: out each edge, leaning out a little)
 			for (int side = -1; side <= 1; side += 2)
 			{
-				float out_x = cosf(heading) * (float)side * width * mixf(0.28f, 0.24f, paint->pressed);
-				float out_y = sinf(heading) * (float)side * width * mixf(0.28f, 0.24f, paint->pressed);
-				// (pressed: hugging the cord, their tips only a little out,
-				// a scalloped edge)
-				float lean = mixf(random_range(random, 0.25f, 0.4f) * (1.0f + spike), random_range(random, 0.0f, 0.04f), paint->pressed);
+				float out_x = cosf(heading) * (float)side * width * 0.28f;
+				float out_y = sinf(heading) * (float)side * width * 0.28f;
+				float lean;
 
-				draw_scale(canvas, x + out_x, y + out_y, heading + (float)side * lean, width * mixf(1.3f, 1.45f, paint->pressed),
-					width * mixf(0.5f, 0.6f, paint->pressed), spike, here_bloom * 0.8f, young, paint);
+				// (a number passed over: a seed's twig stays what it was)
+				random_float(random);
+				lean = random_range(random, 0.25f, 0.4f) * (1.0f + spike);
+
+				draw_scale(canvas, x + out_x, y + out_y, heading + (float)side * lean, width * 1.3f,
+					width * 0.5f, spike, here_bloom * 0.8f, young, paint);
 			}
 		}
 	}
@@ -4445,206 +4376,434 @@ static void draw_juniper_spread(canvas_t *canvas, random_t *random, bool awl)
 
 // --- Thuja ---------------------------------------------------------------------------
 
-// A thuja's branchlet from (x, y) at angle, length long: a flat cord of
-// scales, alternate side nubs off it (short cords, the farther out the
-// shorter), a little fork at its tip; nubs first, the cord over them
-static void draw_thuja_branchlet(canvas_t *canvas, random_t *random, float x, float y, float angle, float length, float width,
-	const scale_paint_t *paint)
+// A thuja's spray (Thuja occidentalis): all of it in one plane, a fan of
+// flat cords of tiny pressed scales, cord out of cord alternately left and
+// right, each with a place of its own: they hardly lie over one another,
+// and little is left clear between them. So it is grown, not laid out: all
+// the tips at once, each putting out side cords as it goes, the finer the
+// slower, and one that comes up against another turns off, or stops there
+
+#define THUJA_CORDS_MAX 6000
+#define THUJA_POINTS_MAX 260000
+#define THUJA_GRID 320                 // the plane's cells a unit
+#define THUJA_CORD_WIDTH 0.0200f
+
+typedef struct
 {
-	float bow = random_range(random, -0.1f, 0.1f) * length;
-	float l[6] = { x, y, x + sinf(angle) * length * 0.5f + cosf(angle) * bow, y - cosf(angle) * length * 0.5f + sinf(angle) * bow,
-		x + sinf(angle) * length, y - cosf(angle) * length };
-	int nubs = 2 + (int)(length / (width * 2.2f));
-	float side = random_float(random) < 0.5f ? -1.0f : 1.0f;
+	float x;
+	float y;
+	float heading;                 // (radians, 0 up)
+} thuja_point_t;
 
-	nubs = nubs > 24 ? 24 : nubs;
-	for (int k = nubs - 1; k >= 0; k--)
+typedef struct
+{
+	int parent;                    // -1: the stem
+	int order;                     // 0 the stem, 1 its side sprays, 2 their branchlets, 3 the last ones
+	int first;                     // its points, in the order grown (chained: next)
+	int last;
+	int count;
+	float side;                    // which side of its parent it left on
+	float width;
+	float way;                     // the heading it bends to, off its parent's where it left
+	float speed;
+	float most;                    // as long as it may grow
+	float length;
+	float next_child;              // the length its next side cord leaves at
+	float child_side;
+	float owed;                    // the growth due to it, not yet a whole step
+	float shade;
+	float warm;
+	bool stopped;
+} thuja_cord_t;
+
+typedef struct
+{
+	thuja_cord_t cords[THUJA_CORDS_MAX];
+	int cord_count;
+	thuja_point_t points[THUJA_POINTS_MAX];
+	int next[THUJA_POINTS_MAX];
+	int point_count;
+	int *cells;                    // the last cord through each cell, plus one (0: clear)
+	int cells_wide;
+	int cells_tall;
+	int seed;                      // its own, for its outline's and its cords' marks
+} thuja_t;
+
+// How far ahead of a tip the way is clear, of the reach asked: another cord
+// nearer than room to the way there (its own parent and children left out
+// near where they meet)
+static bool thuja_clear(const thuja_t *thuja, int cord, float x, float y, float heading, float room)
+{
+	const thuja_cord_t *mine = &thuja->cords[cord];
+	int reach = (int)ceilf(room * THUJA_GRID);
+	int cx = (int)(x * THUJA_GRID);
+	int cy = (int)(y * THUJA_GRID);
+	float way_x = sinf(heading);
+	float way_y = -cosf(heading);
+
+	for (int j = -reach; j <= reach; j++)
 	{
-		bool fork = k >= nubs - 2;
-		float t = fork ? random_range(random, 0.86f, 0.92f) : 0.12f + 0.72f * ((float)k + random_range(random, 0.2f, 0.8f)) / (float)(nubs - 2);
-		float nub_side = (k & 1) != 0 ? side : -side;
-		float out = nub_side * (fork ? random_range(random, 0.3f, 0.45f) : random_range(random, 0.55f, 0.8f));
-		float nub_length = length * (fork ? random_range(random, 0.2f, 0.26f) : random_range(random, 0.34f, 0.48f) * (1.0f - 0.5f * t));
-		float nx;
-		float ny;
-		float heading;
+		for (int i = -reach; i <= reach; i++)
+		{
+			int gx = cx + i;
+			int gy = cy + j;
+			int other;
+			float dx;
+			float dy;
 
-		quadratic_at(l[0], l[1], l[2], l[3], l[4], l[5], t, &nx, &ny, &heading);
-		draw_scale_cord(canvas, random, nx, ny, nx + sinf(heading + out) * nub_length * 0.5f, ny - cosf(heading + out) * nub_length * 0.5f,
-			nx + sinf(heading + out * 0.7f) * nub_length, ny - cosf(heading + out * 0.7f) * nub_length, width * 0.95f, width * 0.8f, 0.0f, 0.1f, 0.75f,
-			paint);
+			if (gx < 0 || gy < 0 || gx >= thuja->cells_wide || gy >= thuja->cells_tall)
+			{
+				continue;
+			}
+			other = thuja->cells[gy * thuja->cells_wide + gx] - 1;
+			if (other < 0 || other == cord || thuja->cords[other].parent == cord)
+			{
+				continue;
+			}
+			// (out of its parent it has to get first)
+			if (mine->length < THUJA_CORD_WIDTH * 3.0f && (other == mine->parent
+				|| (thuja->cords[other].parent == mine->parent && thuja->cords[other].side != mine->side)))
+			{
+				continue;
+			}
+			dx = ((float)gx + 0.5f) / THUJA_GRID - x;
+			dy = ((float)gy + 0.5f) / THUJA_GRID - y;
+			if (dx * dx + dy * dy < room * room && dx * way_x + dy * way_y > -0.2f * room)
+			{
+				return false;
+			}
+		}
 	}
-	draw_scale_cord(canvas, random, l[0], l[1], l[2], l[3], l[4], l[5], width, width * 0.72f, 0.0f, 0.1f, 0.85f, paint);
+	return true;
 }
 
-// A thuja's spray (Thuja occidentalis): a flat fan, a stem up its middle
-// (woody and brown at its foot, scale clad up it), side shoots out of it
-// alternately in one plane, the longest a little below the middle (an
-// elongated diamond), each with branchlets out of it alternately and
-// those with short nubs; all flat cords of pressed scales; a fresh green,
-// yellower at the young tips, each shoot its own shade
-// A thuja spray, a smaller copy of the whole: a scale cord from (x, y)
-// leaving at angle start and bending to angle end (radians, 0 up), length
-// long, alternate sprays one level finer along it, longest at its foot,
-// those on the side facing (sign) the long spread ones, those on the other
-// short and close in, and a finer one at its tip; depth 0 a branchlet
-// Thuja wood: the brown, a little noisy, of the stems under the scales
-static const paint_t thuja_wood = { .dark = { 0.28f, 0.18f, 0.10f }, .light = { 0.66f, 0.48f, 0.26f }, .tip = { 0.42f, 0.30f, 0.18f }, .tip_from = 1.0f,
-	.rough = 0.8f, .bumps = 0.35f };
-
-static void draw_thuja_spray(canvas_t *canvas, random_t *random, float x, float y, float start, float end, float length, float facing,
-	int depth, float width, const scale_paint_t *paint)
+static int thuja_add_cord(thuja_t *thuja, random_t *random, int parent, float x, float y, float heading, float side)
 {
-	float p[6];
-	int children;
-	float child_side = random_float(random) < 0.5f ? -1.0f : 1.0f;
+	thuja_cord_t *cord;
+	const thuja_cord_t *from = parent >= 0 ? &thuja->cords[parent] : NULL;
+	// The finer the slower, thinner and shorter
+	static const float speeds[4] = { 1.0f, 0.66f, 0.40f, 0.2f };
+	static const float widths[4] = { 1.15f, 1.0f, 0.92f, 0.84f };
+	static const float longest[4] = { 9.0f, 1.05f, 0.34f, 0.10f };
+	static const float leave_at[4] = { 0.0f, 0.78f, 0.75f, 0.7f };
+	static const float bend_to[4] = { 0.0f, 0.52f, 0.46f, 0.42f };
+	int order = from != NULL ? from->order + 1 : 0;
 
-	if (depth <= 0)
+	if (thuja->cord_count >= THUJA_CORDS_MAX || thuja->point_count >= THUJA_POINTS_MAX)
 	{
-		draw_thuja_branchlet(canvas, random, x, y, start, length, 0.021f, paint);
-		return;
+		return -1;
 	}
-	p[0] = x;
-	p[1] = y;
-	p[2] = x + sinf(start) * length * 0.5f;
-	p[3] = y - cosf(start) * length * 0.5f;
-	p[4] = p[2] + sinf(end) * length * 0.55f;
-	p[5] = p[3] - cosf(end) * length * 0.55f;
-	// (its axis brown wood, a little noisy, under the scale chains that
-	// grow along it)
-	if (depth >= 2)
+	cord = &thuja->cords[thuja->cord_count];
+	memset(cord, 0, sizeof(*cord));
+	cord->parent = parent;
+	cord->order = order;
+	cord->side = side;
+	cord->width = THUJA_CORD_WIDTH * widths[order] * random_range(random, 0.94f, 1.06f);
+	cord->speed = speeds[order] * random_range(random, 0.82f, 1.12f);
+	cord->most = longest[order] * random_range(random, 0.7f, 1.0f);
+	cord->way = heading + side * bend_to[order] * random_range(random, 0.85f, 1.15f);
+	cord->next_child = THUJA_CORD_WIDTH * random_range(random, 1.5f, 2.6f);
+	cord->child_side = from != NULL && random_float(random) < 0.75f ? -side : (random_float(random) < 0.5f ? -1.0f : 1.0f);
+	cord->shade = from != NULL ? from->shade + random_range(random, -0.035f, 0.035f) : 1.0f;
+	cord->warm = from != NULL ? from->warm + random_range(random, -0.16f, 0.16f) : 0.0f;
+	if (order == 1)
 	{
-		draw_curve(canvas, p[0], p[1], p[2], p[3], p[4], p[5], width * 0.5f, width * 0.32f, &thuja_wood);
+		cord->shade += random_range(random, -0.05f, 0.05f);
+		cord->warm += random_range(random, -0.3f, 0.3f);
 	}
-	// (a shoot's sprays many and close, a pinnate frond; a spray's
-	// branchlets few)
-	children = depth == 1 ? 3 + (int)(length / 0.05f) : 4 + (int)(length / 0.038f);
-	children = children > 11 ? 11 : children;
-	for (int k = children - 1; k >= -1; k--)
-	{
-		bool tip = k < 0;
-		float bt = tip ? random_range(random, 0.86f, 0.92f) : 0.1f + 0.72f * ((float)k + random_range(random, 0.2f, 0.8f)) / (float)children;
-		float bside = (k & 1) != 0 ? child_side : -child_side;
-		bool inner = bside != facing;
-		float bx;
-		float by;
-		float bheading;
-		float bstart;
-		float bend;
-		float blength;
+	cord->first = thuja->point_count;
+	cord->last = thuja->point_count;
+	cord->count = 1;
+	thuja->points[thuja->point_count] = (thuja_point_t){ x, y, heading + side * leave_at[order] * random_range(random, 0.88f, 1.12f) };
+	thuja->next[thuja->point_count] = -1;
+	thuja->point_count++;
+	return thuja->cord_count++;
+}
 
-		quadratic_at(p[0], p[1], p[2], p[3], p[4], p[5], bt, &bx, &by, &bheading);
-		if (tip)
+// How wide a spray may be at a height (0 its foot .. 1 its tip), each side
+// of its stem: full from low on, rounded in to its tip
+static float thuja_outline(float up)
+{
+	return 0.485f * powf(clampf(up / 0.13f, 0.0f, 1.0f), 0.5f) * powf(clampf((0.985f - up) / 0.6f, 0.0f, 1.0f), 0.55f);
+}
+
+// A step of a tip's growth; false: it has stopped
+static bool thuja_step(thuja_t *thuja, random_t *random, int index, float tall, float step)
+{
+	thuja_cord_t *cord = &thuja->cords[index];
+	thuja_point_t tip = thuja->points[cord->last];
+	float gap = THUJA_CORD_WIDTH * 0.10f;
+	float room = cord->width * 0.5f + THUJA_CORD_WIDTH * 0.5f + gap;
+	float up = (tall - tip.y) / tall;
+	bool found = false;
+
+	if (cord->length >= cord->most || thuja->point_count >= THUJA_POINTS_MAX || up > (cord->order == 0 ? 0.955f : 0.978f))
+	{
+		return false;
+	}
+	// (its outline, ragged: each side spray to a line of its own, its
+	// branchlets a little short of it)
+	if (cord->order > 0)
+	{
+		int spray = index;
+
+		while (thuja->cords[spray].order > 1)
 		{
-			bstart = bheading;
-			bend = bheading + (end - start) * 0.3f;
-			blength = length * random_range(random, 0.24f, 0.3f);
-			bside = facing;
+			spray = thuja->cords[spray].parent;
 		}
-		else
+		if (fabsf(tip.x - 0.5f) > thuja_outline(up) * (0.76f + 0.24f * hash_unit(spray, 77 + thuja->seed)) * (0.93f + 0.07f * hash_unit(index, 78)))
 		{
-			bstart = bheading + bside * random_range(random, 0.55f, 0.75f) * (inner ? 0.8f : 1.0f);
-			bend = bstart + bside * random_range(random, 0.15f, 0.35f);
-			// (a shoot's sprays shorter than a spray's branchlets: each shoot
-			// a narrow feather, gaps between the shoots, the fan readable)
-			blength = length * (depth >= 2 ? random_range(random, 0.3f, 0.37f) : random_range(random, 0.5f, 0.6f)) * (1.0f - 0.55f * bt) *
-				(inner ? 0.72f : 1.0f);
+			return false;
 		}
-		draw_thuja_spray(canvas, random, bx, by, bstart, bend, blength, bside, depth - 1, width * 0.8f, paint);
 	}
-	// (its own scale chain over the brown, the wood showing through)
+	// It bends towards its way, wanders a little
+	if (cord->order > 0)
 	{
-		scale_paint_t chain = *paint;
+		tip.heading += (cord->way - tip.heading) * step * (cord->order == 1 ? 5.0f : 14.0f);
+	}
+	else
+	{
+		tip.heading += -tip.heading * step * 2.0f + (0.5f - tip.x) * step * 6.0f;
+	}
+	tip.heading += random_range(random, -1.0f, 1.0f) * (cord->order == 0 ? 0.035f : 0.045f);
+	for (int attempt = 0; attempt < 5 && !found; attempt++)
+	{
+		static const float turns[5] = { 0.0f, 0.16f, -0.16f, 0.34f, -0.34f };
+		float heading = tip.heading + turns[attempt];
+		float x = tip.x + sinf(heading) * step;
+		float y = tip.y - cosf(heading) * step;
 
-		chain.see_through = depth >= 2 ? 0.15f : 0.0f;
-		draw_scale_cord(canvas, random, p[0], p[1], p[2], p[3], p[4], p[5], width * 0.75f, width * 0.55f, 0.0f, 0.1f, 1.0f, &chain);
+		if (cord->order == 0 || thuja_clear(thuja, index, x, y, heading, room))
+		{
+			tip = (thuja_point_t){ x, y, heading };
+			found = true;
+		}
+	}
+	if (!found)
+	{
+		return false;
+	}
+	thuja->points[thuja->point_count] = tip;
+	thuja->next[thuja->point_count] = -1;
+	thuja->next[cord->last] = thuja->point_count;
+	cord->last = thuja->point_count;
+	cord->count++;
+	cord->length += step;
+	thuja->point_count++;
+	{
+		int gx = (int)(tip.x * THUJA_GRID);
+		int gy = (int)(tip.y * THUJA_GRID);
+
+		if (gx >= 0 && gy >= 0 && gx < thuja->cells_wide && gy < thuja->cells_tall)
+		{
+			thuja->cells[gy * thuja->cells_wide + gx] = index + 1;
+		}
+	}
+	// Its side cords, one after the other left and right
+	if (cord->order < 3 && cord->length >= cord->next_child)
+	{
+		static const float apart[3] = { 2.7f, 2.05f, 1.75f };
+
+		cord->next_child += THUJA_CORD_WIDTH * apart[cord->order] * random_range(random, 0.85f, 1.2f);
+		thuja_add_cord(thuja, random, index, tip.x, tip.y, tip.heading, cord->child_side);
+		cord->child_side = -cord->child_side;
+	}
+	return true;
+}
+
+// One cord drawn along its points: a flat ribbon of scales in pairs
+// crosswise, one seen face on down its middle (a rhomb, a resin gland by
+// its point), the next pair folded round its edges, each one's point out a
+// little: a finely notched edge. Its tip rounded. Brown, dry and barky
+// where it is old wood
+static void draw_thuja_cord(canvas_t *canvas, const thuja_t *thuja, int index, float tall, float brightness)
+{
+	const thuja_cord_t *cord = &thuja->cords[index];
+	float s = canvas->scale;
+	float at = 0.0f;
+	float period = cord->width * 1.55f;
+	// (how much its own tip is new growth)
+	float seed = hash_unit(index, 311 + thuja->seed);
+	int point = cord->first;
+
+	while (point >= 0 && thuja->next[point] >= 0)
+	{
+		thuja_point_t a = thuja->points[point];
+		thuja_point_t b = thuja->points[thuja->next[point]];
+		float dx = b.x - a.x;
+		float dy = b.y - a.y;
+		float length = sqrtf(dx * dx + dy * dy);
+		float left_length = cord->length - at;
+		float up = (tall - a.y) / tall;
+		// (the stem's foot is wood, its scales gone; the green sets in up it)
+		float wood = cord->order == 0 ? 1.0f - smooth_step(0.10f, 0.42f, up) : (cord->order == 1 ? 0.75f * (1.0f - smooth_step(0.0f, 0.07f, at)) *
+			(1.0f - smooth_step(0.3f, 0.6f, up)) : 0.0f);
+		float half = cord->width * 0.5f * (cord->order == 0 ? mixf(1.3f, 0.95f, smooth_step(0.0f, 0.6f, up)) : 1.0f);
+		float reach = (half * 1.5f) * s + 2.0f;
+		int left = (int)floorf(fminf(a.x, b.x) * s - reach);
+		int right = (int)ceilf(fmaxf(a.x, b.x) * s + reach);
+		int top = (int)floorf(fminf(a.y, b.y) * s - reach);
+		int bottom = (int)ceilf(fmaxf(a.y, b.y) * s + reach);
+		bool last = thuja->next[thuja->next[point]] < 0;
+
+		left = left < 0 ? 0 : left;
+		top = top < 0 ? 0 : top;
+		right = right >= canvas->width ? canvas->width - 1 : right;
+		bottom = bottom >= canvas->height ? canvas->height - 1 : bottom;
+		for (int y = top; y <= bottom; y++)
+		{
+			for (int x = left; x <= right; x++)
+			{
+				float px = ((float)x + 0.5f) / s - a.x;
+				float py = ((float)y + 0.5f) / s - a.y;
+				float raw = (px * dx + py * dy) / fmaxf(length, 1e-6f);
+				float u = clampf(raw, 0.0f, length);
+				float off_x = px - dx / fmaxf(length, 1e-6f) * u;
+				float off_y = py - dy / fmaxf(length, 1e-6f) * u;
+				float distance = sqrtf(off_x * off_x + off_y * off_y);
+				float v = (px * -dy + py * dx) / fmaxf(length, 1e-6f);
+				float along = at + u;
+				float phase = along / period - floorf(along / period);
+				float face = along / period + 0.5f - floorf(along / period + 0.5f);
+				// (a side scale: slim at its foot, fullest near its point,
+				// a notch where the next one comes out from under it)
+				float edge = mixf(0.86f + 0.2f * smooth_step(0.0f, 0.75f, phase) - 0.2f * smooth_step(0.86f, 1.0f, phase), 1.0f, wood);
+				float here = half * edge;
+				float coverage;
+				float *pixel;
+				float color[3];
+				static const float green[3] = { 0.285f, 0.405f, 0.150f };
+				static const float fresh[3] = { 0.440f, 0.560f, 0.225f };
+				static const float dry[3] = { 0.420f, 0.285f, 0.175f };
+				float across;
+				float lightness;
+
+				if (!last && raw > length)
+				{
+					// (the next piece's)
+					distance = distance > here * 0.8f ? 1.0f : distance;
+				}
+				// (its tip drawn in, blunt)
+				here *= sqrtf(clampf((left_length - u + half * 0.6f) / (half * 1.6f), 0.0f, 1.0f));
+				coverage = clampf((here - distance) * s + 0.5f, 0.0f, 1.0f);
+				pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+				if (coverage <= 0.0f)
+				{
+					// (a thin shade on what it lies over)
+					if (pixel[3] > 0.0f)
+					{
+						darken_under(pixel, fmaxf(distance - here, 0.0f), half * 0.5f, 0.10f);
+					}
+					continue;
+				}
+				across = clampf(fabsf(v) / fmaxf(here, 1e-6f), 0.0f, 1.0f);
+				{
+					// The middle's scale: how far inside its rhomb
+					float rhomb = 0.60f * (face < 0.62f ? smooth_step(0.0f, 0.62f, face) * 0.6f + 0.4f : 1.0f - (face - 0.62f) / 0.38f);
+					float inside = rhomb - across;
+					float seam = 1.0f - clampf(fabsf(inside) / 0.14f, 0.0f, 1.0f);
+					float gland = clampf(1.0f - across / 0.2f, 0.0f, 1.0f) * clampf(1.0f - fabsf(face - 0.72f) / 0.1f, 0.0f, 1.0f);
+					float notch = across > 0.55f ? smooth_step(0.8f, 1.0f, phase) + 1.0f - smooth_step(0.0f, 0.12f, phase) : 0.0f;
+					// (new growth: its last bit; the finest cords the most)
+					float young = (1.0f - smooth_step(0.0f, 0.055f, left_length - u)) * (cord->order >= 2 ? 0.55f : 0.75f) + 0.14f * (float)cord->order / 3.0f;
+					float blotch = value_noise((float)x / s * 23.0f + 5.0f, (float)y / s * 23.0f);
+					float grain = value_noise((float)x / 2.2f + seed * 90.0f, (float)y / 2.2f);
+
+					lightness = 1.0f + 0.13f * (inside > 0.0f ? 1.0f : 0.0f) * (0.4f + 0.6f * face);
+					lightness *= 1.0f - 0.24f * seam;
+					lightness *= 1.0f - 0.22f * notch * (across - 0.55f) / 0.45f;
+					lightness *= 1.0f - 0.20f * smooth_step(0.72f, 1.0f, across);
+					lightness *= brightness * cord->shade * (0.88f + 0.24f * blotch) * (0.94f + 0.12f * grain);
+					// (darker down in the spray, towards its stem)
+					lightness *= 0.86f + 0.2f * smooth_step(0.05f, 0.42f, fabsf(((float)x + 0.5f) / s - 0.5f) + 0.35f * up);
+					for (int k = 0; k < 3; k++)
+					{
+						static const float warmer[3] = { 0.10f, 0.03f, -0.12f };
+						float bark = dry[k] * (0.72f + 0.55f * value_noise(v * s / 2.6f + seed * 40.0f, along * s / 17.0f)) * (1.0f - 0.35f * across * across);
+
+						color[k] = mixf(green[k], fresh[k], clampf(young, 0.0f, 1.0f)) * (1.0f + cord->warm * warmer[k]) * lightness;
+						color[k] = mixf(color[k], color[k] * 1.25f + 0.03f, gland * 0.5f);
+						color[k] = clampf(mixf(color[k], bark * brightness, wood), 0.0f, 1.0f);
+					}
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					pixel[k] = pixel[3] > 0.0f ? color[k] * coverage + pixel[k] * (1.0f - coverage) : color[k];
+				}
+				pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+			}
+		}
+		at += length;
+		point = thuja->next[point];
 	}
 }
 
-static void draw_thuja(canvas_t *canvas, random_t *random)
+// A whole spray grown and drawn, its foot at (foot_x, the picture's
+// bottom), leaning by lean (radians). False: no memory
+static bool draw_thuja_spray(canvas_t *canvas, random_t *random, float foot_x, float lean, float brightness)
 {
-	scale_paint_t paint = { .green = { 0.34f, 0.57f, 0.31f }, .pale = { 0.54f, 0.68f, 0.40f }, .young = { 0.37f, 0.59f, 0.31f }, .pressed = 1.0f };
-	paint_t wood = { .dark = { 0.30f, 0.20f, 0.12f }, .light = { 0.62f, 0.46f, 0.30f }, .tip = { 0.46f, 0.42f, 0.22f }, .tip_from = 0.6f,
-		.rough = 0.7f, .bumps = 0.3f };
-	float ax = 0.5f;
-	float ay = canvas->tall - 0.03f;
-	float bx = 0.5f + random_range(random, -0.06f, 0.06f);
-	float by = 0.06f;
-	float cx = 0.5f + random_range(random, -0.08f, 0.08f);
-	float cy = (ay + by) * 0.5f;
-	int shoots = 11 + (int)(random_float(random) * 1.99f);
-	float side = random_float(random) < 0.5f ? -1.0f : 1.0f;
-	float heading;
-	float wood_to = 0.04f;
-	float wx;
-	float wy;
+	thuja_t *thuja = calloc(1, sizeof(*thuja));
+	float step = THUJA_CORD_WIDTH * 0.25f;
+	bool growing = true;
 
-	// The stem's woody foot
-	quadratic_at(ax, ay, cx, cy, bx, by, wood_to, &wx, &wy, &heading);
-	draw_curve(canvas, ax, ay, (ax + wx) * 0.5f, (ay + wy) * 0.5f, wx, wy, 0.026f, 0.02f, &wood);
-	// The side shoots, from the top down (the lower over those above)
-	for (int n = shoots - 1; n >= 0; n--)
+	if (thuja == NULL)
 	{
-		float t = 0.02f + 0.86f * ((float)n + random_range(random, 0.2f, 0.8f)) / (float)shoots;
-		float x;
-		float y;
-		float this_side = (n & 1) != 0 ? side : -side;
-		// (an elongated diamond: longest at 35% up)
-		// (long from the bottom up, longest a fifth up)
-		float reach = t < 0.2f ? 0.85f + 0.15f * t / 0.2f : 1.0f - 0.82f * (t - 0.2f) / 0.8f;
-		float length = 0.57f * reach * random_range(random, 0.9f, 1.05f);
-		float out = this_side * random_range(random, 0.42f, 0.55f);
-		float bow = this_side * random_range(random, 0.03f, 0.08f) * length;
-		float p[6];
-		int branchlets = 4 + (int)(length / 0.032f);
-		scale_paint_t own = paint;
-		float warm = random_range(random, -1.0f, 1.0f);
-		float light = random_range(random, 0.88f, 1.12f);
-
-		own.green[0] = (paint.green[0] + warm * 0.025f) * light;
-		own.green[1] = (paint.green[1] + warm * 0.015f) * light;
-		own.green[2] = (paint.green[2] - warm * 0.03f) * light;
-		quadratic_at(ax, ay, cx, cy, bx, by, t, &x, &y, &heading);
-		// (an arch: up along the stem at its foot, curving out and over,
-		// its tip turned down and away from the stem; itself made of
-		// smaller sprays made of smaller still)
-		(void)bow;
-		(void)p;
-		(void)branchlets;
-		draw_thuja_spray(canvas, random, x, y, heading + out * 0.55f, heading + out * random_range(random, 1.8f, 2.2f), length, this_side, 2, 0.024f, &own);
+		return false;
 	}
-	// The stem's scale chain over all, green at its edges, its brown wood
-	// showing in torn streaks down its middle where the old scales have
-	// split (no even stripe: a lace it is not)
+	thuja->seed = (int)(random_next(random) & 0xFFFF);
+	thuja->cells_wide = THUJA_GRID;
+	thuja->cells_tall = (int)ceilf(canvas->tall * THUJA_GRID);
+	thuja->cells = calloc((size_t)thuja->cells_wide * (size_t)thuja->cells_tall, sizeof(int));
+	if (thuja->cells == NULL)
 	{
-		scale_paint_t stem = { .green = { 0.30f, 0.42f, 0.22f }, .pale = { 0.48f, 0.52f, 0.32f }, .young = { 0.30f, 0.44f, 0.22f }, .pressed = 1.0f };
-		float top_y = by + 0.17f;
-		float t = 0.0f;
-
-		draw_scale_cord(canvas, random, wx, wy, cx, cy, bx, top_y, 0.024f, 0.015f, 0.0f, 0.1f, 1.0f, &stem);
-		while (t < 0.85f)
+		free(thuja);
+		return false;
+	}
+	thuja_add_cord(thuja, random, -1, foot_x, canvas->tall - 0.005f, lean, 0.0f);
+	thuja->cords[0].next_child = canvas->tall * 0.045f;
+	while (growing)
+	{
+		growing = false;
+		for (int c = 0; c < thuja->cord_count; c++)
 		{
-			float piece = random_range(random, 0.015f, 0.05f);
-			float x0;
-			float y0;
-			float x1;
-			float y1;
-			float xm;
-			float ym;
-			float h;
-			float shift = random_range(random, -0.004f, 0.004f);
-			// (more of them and wider low, where it is oldest)
-			float wide = mixf(0.012f, 0.004f, t) * random_range(random, 0.6f, 1.1f);
+			thuja_cord_t *cord = &thuja->cords[c];
 
-			quadratic_at(wx, wy, cx, cy, bx, top_y, t, &x0, &y0, &h);
-			quadratic_at(wx, wy, cx, cy, bx, top_y, t + piece * 0.5f, &xm, &ym, &h);
-			quadratic_at(wx, wy, cx, cy, bx, top_y, t + piece, &x1, &y1, &h);
-			draw_curve(canvas, x0 + shift, y0, xm - shift, ym, x1 + shift * 0.5f, y1, wide, wide * 0.4f, &thuja_wood);
-			t += piece + random_range(random, 0.0f, 0.06f) * (0.3f + t);
+			if (cord->stopped)
+			{
+				continue;
+			}
+			cord->owed += cord->speed;
+			while (cord->owed >= 1.0f && !cord->stopped)
+			{
+				cord->owed -= 1.0f;
+				cord->stopped = !thuja_step(thuja, random, c, canvas->tall, step);
+			}
+			growing = growing || !cord->stopped;
 		}
 	}
-	// Its own tip a branchlet
-	draw_thuja_branchlet(canvas, random, bx, by + 0.17f, atan2f(bx - cx, -(by - cy)), 0.15f, 0.02f, &paint);
+	// The finest first, each under the one it grows from
+	for (int order = 3; order >= 0; order--)
+	{
+		for (int c = 0; c < thuja->cord_count; c++)
+		{
+			if (thuja->cords[c].order == order)
+			{
+				draw_thuja_cord(canvas, thuja, c, canvas->tall, brightness);
+			}
+		}
+	}
+	free(thuja->cells);
+	free(thuja);
+	return true;
+}
+
+// The twig: a spray, and another a little behind it, in its shade, seen
+// through its gaps (a branch's sprays lie one over another)
+static bool draw_thuja(canvas_t *canvas, random_t *random)
+{
+	float lean = random_range(random, 0.08f, 0.16f) * (random_float(random) < 0.5f ? -1.0f : 1.0f);
+
+	return draw_thuja_spray(canvas, random, 0.5f, -lean * 1.6f, 0.62f) && draw_thuja_spray(canvas, random, 0.5f, lean, 1.0f);
 }
 
 // --- Bald cypress --------------------------------------------------------------------
@@ -11965,7 +12124,12 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "thuja") == 0)
 	{
-		draw_thuja(&canvas, &random);
+		if (!draw_thuja(&canvas, &random))
+		{
+			fprintf(stderr, "potop_twig: out of memory\n");
+			free(canvas.pixels);
+			return 1;
+		}
 	}
 	else if (strcmp(kind, "juniper_spread") == 0 || strcmp(kind, "juniper_awl") == 0)
 	{
