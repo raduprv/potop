@@ -6798,6 +6798,218 @@ static bark_point_t oak_bark_sample(float meters, uint32_t seed, float x, float 
 	return point;
 }
 
+static float fract_of(float x)
+{
+	return x - floorf(x);
+}
+
+// One of a horse chestnut's bark's scales, at a point: how far inside its
+// outline (meters, below 0 outside), and its surface's height there
+typedef struct
+{
+	float inside;
+	float height;
+	float layer;                   // which lies over which (the higher)
+	float id;                      // 0..1, its own
+} bark_scale_t;
+
+// The scale of a cell of the grid (ix, iy: its number, not yet wrapped;
+// across and down cells of them), at (u, v). ragged: its outline's unevenness
+// there, meters. A long plate up the trunk, a little askew, its corners
+// rounded, its ends lifting off the trunk, one more than the other
+static bark_scale_t chestnut_scale(float u, float v, int ix, int iy, int across, int down, float meters, float ragged, uint32_t seed)
+{
+	int gx = wrap_index(ix, across);
+	int gy = wrap_index(iy, down);
+	float cell_wide = meters / (float)across;
+	float cell_high = meters / (float)down;
+	// (every other column half a scale up, all of them a little off)
+	float cx = ((float)ix + 0.5f + (hash_unit(gx, gy, seed) - 0.5f) * 0.55f) * cell_wide;
+	float cy = ((float)iy + 0.5f + 0.5f * (float)(gx & 1) + (hash_unit(gx, gy, seed + 1u) - 0.5f) * 0.6f) * cell_high;
+	float half_wide = cell_wide * (0.42f + 0.3f * hash_unit(gx, gy, seed + 2u));
+	float half_high = cell_high * (0.42f + 0.32f * hash_unit(gx, gy, seed + 3u));
+	float askew = (hash_unit(gx, gy, seed + 4u) - 0.5f) * 0.32f;
+	float px = u * meters - cx;
+	float py = v * meters - cy;
+	float x = px + py * askew;
+	float y = py - px * askew;
+	float along = y / half_high;
+	// (one end narrower than the other, its sides a little bent)
+	float narrower = 1.0f - 0.35f * clamp_unit(along * (hash_unit(gx, gy, seed + 5u) < 0.5f ? 1.0f : -1.0f)) * hash_unit(gx, gy, seed + 6u);
+	float corner = half_wide * (0.12f + 0.3f * hash_unit(gx, gy, seed + 7u));
+	float qx;
+	float qy;
+	float outside;
+	bark_scale_t scale;
+
+	x += half_wide * 0.25f * (hash_unit(gx, gy, seed + 8u) - 0.5f) * along * along;
+	// (its ends broken off aslant)
+	y += x * (hash_unit(gx, gy, seed + 9u) - 0.5f) * 1.1f;
+	qx = fabsf(x) - half_wide * narrower + corner;
+	qy = fabsf(y) - half_high + corner;
+	outside = sqrtf(fmaxf(qx, 0.0f) * fmaxf(qx, 0.0f) + fmaxf(qy, 0.0f) * fmaxf(qy, 0.0f)) + fminf(fmaxf(qx, qy), 0.0f) - corner;
+	scale.inside = -outside + ragged;
+	scale.layer = hash_unit(gx, gy, seed + 13u);
+	scale.id = hash_unit(gx, gy, seed + 10u);
+	// (its height: its layer, its lifted ends, its sides curled up a little)
+	{
+		float lift_up = hash_unit(gx, gy, seed + 11u);
+		float lift_down = hash_unit(gx, gy, seed + 12u);
+		float end = clamp_unit((fabsf(along) - 0.35f) / 0.65f);
+		float side = clamp_unit(fabsf(x) / half_wide);
+
+		scale.height = 0.0045f + 0.003f * scale.layer + 0.005f * end * end * (along > 0.0f ? lift_up : lift_down) + 0.0016f * side * side;
+	}
+	// (most have fallen, or never came loose)
+	if (hash_unit(gx, gy, seed + 14u) < 0.55f)
+	{
+		scale.inside = -1.0f;
+	}
+	return scale;
+}
+
+// An old horse chestnut's bark: no ridges and furrows as an oak's, but long
+// irregular plates up the trunk, fitting one another, narrow cracks between
+// them, their edges curling up; and over them others come loose at both
+// their ends, not fallen yet; gray brown and fairly smooth on their faces,
+// finely cracked, their rims thin and paler; here and there, where one fell
+// not long ago, the younger bark, warmer, pinkish brown
+static bark_point_t chestnut_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	// (the loose ones' grid: an even number of columns, every other one
+	// half a scale up)
+	int across = 2 * (int)fmaxf(roundf(meters / 0.12f), 2.0f);
+	int down = (int)fmaxf(roundf(meters / 0.17f), 2.0f);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), 2, 0.6f, seed + 40u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.02f), 16.0f), 4, 0.62f, seed + 41u);
+	float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.2f), 3.0f), 4, 0.6f, seed + 42u);
+	float fibers = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), (int)fmaxf(roundf(meters / 0.025f), 16.0f), 2, seed + 43u);
+	float wander = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 4, 0.6f, seed + 44u);
+	float wander_up = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 4, 0.6f, seed + 51u);
+	float bend = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), 2, 0.5f, seed + 45u);
+	// (their faces not flat: wavy, and pitted)
+	float waves = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.02f), 8.0f), (int)fmaxf(roundf(meters / 0.045f), 4.0f), 3, seed + 52u);
+	float pits = smooth_step(0.25f, 0.5f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.009f), 16.0f), 3, 0.6f, seed + 53u));
+	// (everything's outlines bent and torn)
+	float warp_u = u + (0.02f * bend + 0.011f * wander) / meters;
+	float warp_v = v + 0.022f * wander_up / meters;
+	int ix = (int)floorf(warp_u * (float)across);
+	int iy = (int)floorf(warp_v * (float)down);
+	int plate_x;
+	int plate_y;
+	int piece_x;
+	int piece_y;
+	float plate_edge = tall_cells(warp_u, warp_v, (int)fmaxf(roundf(meters / 0.06f), 4.0f), (int)fmaxf(roundf(meters / 0.15f), 2.0f), 0.95f, meters, seed + 20u,
+		&plate_x, &plate_y);
+	float piece_edge = tall_cells(warp_u, warp_v, (int)fmaxf(roundf(meters / 0.045f), 4.0f), (int)fmaxf(roundf(meters / 0.1f), 2.0f), 0.95f, meters, seed + 23u,
+		&piece_x, &piece_y);
+	// (some of the plates broken into smaller ones)
+	bool broken = hash_unit(plate_x, plate_y, seed + 26u) < 0.42f;
+	float edge = broken ? fminf(plate_edge, piece_edge) : plate_edge;
+	float base_id = hash_unit(plate_x, plate_y, seed + 27u);
+	float base_layer = hash_unit(plate_x, plate_y, seed + 28u);
+	bark_scale_t near_ones[25];
+	int top = -1;
+	float shadow = 0.0f;
+	float height;
+	float inside;
+	float rim;
+	float id;
+	float crack;
+	float seam;
+	float fresh;
+	const float gray[3] = { 0.52f, 0.485f, 0.44f };
+	const float brown[3] = { 0.46f, 0.385f, 0.32f };
+	const float rim_color[3] = { 0.64f, 0.57f, 0.49f };
+	const float under[3] = { 0.52f, 0.405f, 0.325f };
+	const float deep[3] = { 0.15f, 0.11f, 0.085f };
+	const float algae_color[3] = { 0.40f, 0.43f, 0.27f };
+
+	if (broken)
+	{
+		base_id = 0.6f * base_id + 0.4f * hash_unit(piece_x, piece_y, seed + 29u);
+		base_layer = 0.5f * base_layer + 0.5f * hash_unit(piece_x, piece_y, seed + 30u);
+	}
+	for (int n = 0; n < 25; n++)
+	{
+		near_ones[n] = chestnut_scale(warp_u, warp_v, ix + n % 5 - 2, iy + n / 5 - 2, across, down, meters, 0.0f, seed);
+		if (near_ones[n].inside > 0.0f && (top < 0 || near_ones[n].layer > near_ones[top].layer))
+		{
+			top = n;
+		}
+	}
+	if (top < 0)
+	{
+		// (the cracks between the plates: wider here, hair thin there)
+		float half = 0.0012f + 0.0022f * clamp_unit(0.5f + 1.2f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.08f), 4.0f), 2, 0.5f, seed + 31u));
+
+		inside = edge - half;
+		seam = 1.0f - smooth_step(half * 0.4f, half * 1.3f, edge);
+		// (their edges curled up off the trunk, some more)
+		height = 0.0035f * base_layer + 0.003f * base_id * (1.0f - smooth_step(0.0f, 0.014f, inside)) - 0.005f * seam;
+		id = base_id;
+		fresh = smooth_step(0.84f, 0.88f, hash_unit(plate_x, plate_y, seed + 32u)) * 0.6f * smooth_step(-0.35f, 0.25f, mottle + 0.8f * wander);
+	}
+	else
+	{
+		inside = near_ones[top].inside;
+		seam = 0.0f;
+		height = near_ones[top].height;
+		id = near_ones[top].id;
+		fresh = 0.0f;
+	}
+	// What lies over it near by keeps the light off it: the more, the
+	// higher that stands and the nearer its edge
+	for (int n = 0; n < 25; n++)
+	{
+		float over = near_ones[n].height - height;
+
+		if (n != top && over > 0.0f && near_ones[n].inside <= 0.0f && (top < 0 || near_ones[n].layer > near_ones[top].layer))
+		{
+			float reach = 0.003f + 0.9f * over;
+			float share = clamp_unit(1.0f + near_ones[n].inside / reach);
+
+			shadow = fmaxf(shadow, share * share * clamp_unit(0.4f + over / 0.009f));
+		}
+	}
+	rim = (1.0f - smooth_step(0.0004f, 0.004f, fmaxf(inside, 0.0f))) * (1.0f - seam) * (0.3f + 0.7f * fract_of(id * 3.7f)) * clamp_unit(0.6f + 1.2f * wander);
+	// Fine cracks up the plates' faces, here and there; and short ones across
+	{
+		float up_noise = staggered_noise(u + 0.003f * mottle, v, (int)fmaxf(roundf(meters / 0.018f), 8.0f), (int)fmaxf(roundf(meters / 0.09f), 4.0f), 2, seed + 46u);
+		float across_noise = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.06f), 4.0f), (int)fmaxf(roundf(meters / 0.02f), 8.0f), 2, seed + 47u);
+		float where = smooth_step(-0.05f, 0.25f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.07f), 8.0f), 2, 0.5f, seed + 48u));
+		float where_across = smooth_step(0.15f, 0.35f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 2, 0.5f, seed + 49u));
+
+		crack = fmaxf((1.0f - smooth_step(0.0f, 0.045f, fabsf(up_noise))) * where, (1.0f - smooth_step(0.0f, 0.035f, fabsf(across_noise))) * where_across)
+			* (1.0f - seam);
+	}
+	{
+		float algae = smooth_step(0.05f, 0.5f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.25f), 2.0f), 4, 0.6f, seed + 50u) + 0.2f * mottle);
+		float browner = clamp_unit(0.4f + 0.8f * (id - 0.5f) + 0.7f * blotch);
+		float tone = 0.88f + 0.24f * fract_of(id * 7.31f);
+
+		for (int k = 0; k < 3; k++)
+		{
+			float color = mix_float(gray[k], brown[k], browner) * tone;
+
+			color = mix_float(color, under[k], fresh);
+			color *= (1.0f + 0.22f * mottle) * (1.0f + 0.2f * waves) * (1.0f - 0.22f * pits) * (1.0f + 0.16f * grit) * (0.92f + 0.16f * fibers);
+			color = mix_float(color, algae_color[k] * (0.9f + 0.3f * mottle), algae * 0.3f);
+			color = mix_float(color, rim_color[k], rim * 0.5f);
+			color *= (1.0f - 0.45f * crack) * (1.0f - 0.72f * shadow);
+			point.color[k] = mix_float(color, deep[k], seam * 0.9f);
+		}
+	}
+	// (its rim rounded off, thin)
+	point.height = height - 0.0014f * (1.0f - smooth_step(0.0f, 0.002f, fmaxf(inside, 0.0f))) - 0.0008f * crack + 0.0004f * fibers + 0.0002f * grit
+		+ 0.0008f * mottle + 0.0022f * waves - 0.0009f * pits;
+	point.roughness = clamp_unit(0.84f + 0.06f * seam + 0.05f * shadow);
+	return point;
+}
+
 // A linden's bark: many narrow ridges close together up the trunk, wavy,
 // parting and joining round narrow furrows; the ridges flat topped, broken
 // across into short flaky lengths; gray beige, pinkish tan where flakes
@@ -9832,8 +10044,6 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "bark_oak") == 0)
 	{
-		// (an oak's a little lighter than a horse chestnut's, the same
-		// ridges)
 		ok = make_bark_sampled(&settings, &field, oak_bark_sample, 0.008f, 0.3f);
 		if (ok)
 		{
@@ -9858,7 +10068,12 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "bark_chestnut") == 0)
 	{
-		ok = make_bark_sampled(&settings, &field, oak_bark_sample, 0.008f, 0.3f);
+		ok = make_bark_sampled(&settings, &field, chestnut_bark_sample, 0.004f, 0.2f);
+		// (a little darker than an oak's)
+		if (ok)
+		{
+			scale_colors(&field, 0.9f);
+		}
 	}
 	else if (strcmp(kind, "bark_maple") == 0)
 	{

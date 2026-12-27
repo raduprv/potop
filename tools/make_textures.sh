@@ -86,7 +86,7 @@ make_texture --seed 1 --meters 1 bark_dead bark_dead
 make_texture --seed 1 --meters 0.5 rotten_wood rotten_wood
 # A living broadleaf's bark (oak, ash): ridges in a net of long furrows
 make_texture --seed 1 --meters 1 bark_oak bark_oak
-# A horse chestnut's: an oak's, darker
+# A horse chestnut's: long plates over one another, loose at their ends
 make_texture --seed 2 --meters 1 bark_chestnut bark_chestnut
 # A linden's: narrow ridges broken short, gray beige, algae
 make_texture --seed 3 --meters 1 bark_linden bark_linden
