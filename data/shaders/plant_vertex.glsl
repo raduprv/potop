@@ -304,6 +304,22 @@ void main()
 #else
 	bool gone = false;
 #endif
+#ifdef PLANT_FAR
+	// A voxel smaller than a pixel is drawn as one, and as many of them left
+	// out as make up for it: the crown stays as thick, of fewer and fewer
+	// the farther it is. Asked first of all (by the plant's own distance, all
+	// of its voxels and their corners alike): the most of them are left out
+	// far away, and nothing of what follows is worked out for those
+	float voxel_side = plant_data.x * instance_placement.w;
+
+	if (cut_out.y > 0.5)
+	{
+		float pixel = length(instance_placement.xyz - eye_position) / max(gusts.z, 1.0);
+
+		gone = voxel_side < pixel && plant_data.z * pixel * pixel > voxel_side * voxel_side;
+		voxel_side = max(voxel_side, pixel);
+	}
+#endif
 	// (its piece gone: out of view, all its corners, nothing of it drawn)
 	if (gone)
 	{
@@ -362,23 +378,14 @@ void main()
 #endif
 #endif
 #ifdef PLANT_FAR
-	// A voxel: its corner of the square facing the eye. Smaller than a
-	// pixel it is drawn as one, and as many of them left out as make up for
-	// it: the crown stays as thick, of fewer and fewer the farther it is
+	// A voxel: its corner of the square facing the eye
 	if (cut_out.y > 0.5)
 	{
 		vec3 from_eye = world_position - eye_position;
-		float pixel = length(from_eye) / max(gusts.z, 1.0);
-		float side = plant_data.x * instance_placement.w;
-
-		if (side < pixel && plant_data.z * pixel * pixel > side * side)
-		{
-			gone = true;
-		}
 		vec3 right = normalize(vec3(-from_eye.z, 1e-6, from_eye.x));
 		vec3 up = normalize(cross(right, from_eye));
 
-		world_position += (right * (model_uv.x - 0.5) + up * (model_uv.y - 0.5)) * max(side, pixel);
+		world_position += (right * (model_uv.x - 0.5) + up * (model_uv.y - 0.5)) * voxel_side;
 	}
 #endif
 	texture_uv = model_uv;
@@ -399,5 +406,5 @@ void main()
 	shadow_position = light_view_projection * vec4(looked_up, 1.0);
 	near_shadow_position = near_light_view_projection * vec4(world_position + turned_normal * 0.05, 1.0);
 	haze = plant_part_off(PLANT_PART_HAZE) ? 0.0 : clamp(haze_amount(world_position), 0.0, 1.0);
-	gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : world_to_clip(world_position);
+	gl_Position = world_to_clip(world_position);
 }
