@@ -2143,9 +2143,10 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	}
 	else if (SDL_strcmp(command, "vram") == 0)
 	{
-		// What is on the GPU: every texture and buffer the engine made,
-		// summed by kind, the largest first (gpu.h)
-		gpu_vram_log(40);
+		// Where the card's memory goes: what the driver counts, then every
+		// texture and buffer by the source file that made it and by kind,
+		// the largest first (gpu.h); "vram <word>": those with the word
+		gpu_vram_log(40, has_first ? first : NULL);
 	}
 	else if (SDL_strcmp(command, "textures") == 0 && has_first)
 	{

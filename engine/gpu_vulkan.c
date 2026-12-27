@@ -351,6 +351,7 @@ struct SDL_GPUDevice
 	bool rays;
 	bool rays_packed;                  // the card builds a bottom structure from VK_FORMAT_R16G16B16A16_SNORM positions (asked of the format once there are rays)
 	bool rays_packed_asked;
+	bool memory_budget;                // VK_EXT_memory_budget: the driver tells what the process has
 	uint64_t ray_bytes;                // of the structures there are (their own buffers, not the scratch memory)
 	bool buffer_addresses;
 	uint32_t scratch_alignment;
@@ -1002,7 +1003,7 @@ static bool create_logical_device(void)
 	VkPhysicalDeviceVulkan13Features features_13 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, &features_12 };
 	VkPhysicalDeviceFeatures2 features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &features_13 };
 	VkDeviceCreateInfo info = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features };
-	const char *extensions[5];
+	const char *extensions[6];
 	uint32_t extension_count = 0;
 	VkPhysicalDeviceFragmentShadingRateFeaturesKHR rate_features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR };
 	VkPhysicalDeviceAccelerationStructureFeaturesKHR structure_features = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR };
@@ -1077,6 +1078,7 @@ static bool create_logical_device(void)
 	for (uint32_t i = 0; i < found_count; i++)
 	{
 		swapchain = swapchain || SDL_strcmp(found[i].extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0;
+		vk->memory_budget = vk->memory_budget || SDL_strcmp(found[i].extensionName, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME) == 0;
 		rate_extension = rate_extension || SDL_strcmp(found[i].extensionName, VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME) == 0;
 		ray_extensions += SDL_strcmp(found[i].extensionName, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) == 0
 			|| SDL_strcmp(found[i].extensionName, VK_KHR_RAY_QUERY_EXTENSION_NAME) == 0
@@ -1145,6 +1147,10 @@ static bool create_logical_device(void)
 		extensions[extension_count++] = VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME;
 		extensions[extension_count++] = VK_KHR_RAY_QUERY_EXTENSION_NAME;
 		extensions[extension_count++] = VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME;
+	}
+	if (vk->memory_budget)
+	{
+		extensions[extension_count++] = VK_EXT_MEMORY_BUDGET_EXTENSION_NAME;
 	}
 	info.queueCreateInfoCount = vk->aside_separate ? 2 : 1;
 	info.pQueueCreateInfos = queues;
@@ -4284,6 +4290,43 @@ bool backend_rays_packed_available(SDL_GPUDevice *device)
 Uint64 backend_ray_bytes(SDL_GPUDevice *device)
 {
 	return device->ray_bytes;
+}
+
+void backend_memory(SDL_GPUDevice *device, backend_memory_t *memory)
+{
+	VkPhysicalDeviceMemoryBudgetPropertiesEXT budget = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT };
+	VkPhysicalDeviceMemoryProperties2 properties = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2,
+		device->memory_budget ? &budget : NULL };
+
+	SDL_zerop(memory);
+	vkGetPhysicalDeviceMemoryProperties2(device->physical, &properties);
+	memory->driver_told = device->memory_budget;
+	for (uint32_t heap = 0; heap < properties.memoryProperties.memoryHeapCount; heap++)
+	{
+		if ((properties.memoryProperties.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0)
+		{
+			memory->card_size += properties.memoryProperties.memoryHeaps[heap].size;
+			memory->driver_used += budget.heapUsage[heap];
+			memory->driver_budget += budget.heapBudget[heap];
+		}
+	}
+	for (const memory_block_t *block = device->blocks; block != NULL; block = block->next)
+	{
+		uint32_t heap = device->memory_properties.memoryTypes[block->memory_type].heapIndex;
+
+		if ((device->memory_properties.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0)
+		{
+			memory->host_taken += block->size;
+			continue;
+		}
+		memory->taken += block->size;
+		memory->used += block->size;
+		memory->blocks++;
+		for (int i = 0; i < block->free_count; i++)
+		{
+			memory->used -= block->free_ranges[i].size;
+		}
+	}
 }
 
 Uint64 backend_buffer_address(SDL_GPUDevice *device, SDL_GPUBuffer *buffer)

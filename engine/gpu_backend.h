@@ -145,6 +145,19 @@ bool backend_rays_available(SDL_GPUDevice *device);
 // signed normalized numbers: packed_positions below)
 bool backend_rays_packed_available(SDL_GPUDevice *device);
 Uint64 backend_ray_bytes(SDL_GPUDevice *device);
+// The card's memory now, in bytes
+typedef struct
+{
+	Uint64 card_size;
+	bool driver_told;              // the two after it (VK_EXT_memory_budget)
+	Uint64 driver_used;            // this process's, all that the driver counts
+	Uint64 driver_budget;          // what the process may have in all before the driver starts moving things out
+	Uint64 taken;                  // the backend's blocks on the card
+	Uint64 used;                   // of those, what resources sit in
+	int blocks;
+	Uint64 host_taken;             // the blocks in the computer's memory
+} backend_memory_t;
+void backend_memory(SDL_GPUDevice *device, backend_memory_t *memory);
 struct gpu_ray_part;
 struct gpu_ray_structure *backend_ray_bottom_create(SDL_GPUCommandBuffer *command_buffer, SDL_GPUBuffer *vertices, Uint32 vertex_offset,
 	Uint32 vertex_stride, Uint32 vertex_count, SDL_GPUBuffer *indices, const struct gpu_ray_part *parts, Uint32 part_count,

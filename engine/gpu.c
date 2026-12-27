@@ -449,8 +449,9 @@ uint32_t gpu_mip_count(uint32_t width, uint32_t height)
 }
 
 static void vram_track(void *resource, bool buffer, uint64_t bytes, const SDL_GPUTextureCreateInfo *info, uint32_t usage);
+static void vram_made_by(const void *resource, const char *file);
 
-SDL_GPUTexture *gpu_create_texture(SDL_GPUTextureType type, SDL_GPUTextureFormat format, uint32_t width, uint32_t height,
+SDL_GPUTexture *gpu_create_texture_for(const char *file, SDL_GPUTextureType type, SDL_GPUTextureFormat format, uint32_t width, uint32_t height,
 	uint32_t layers, uint32_t levels, SDL_GPUTextureUsageFlags usage)
 {
 	SDL_GPUTextureCreateInfo info;
@@ -472,10 +473,11 @@ SDL_GPUTexture *gpu_create_texture(SDL_GPUTextureType type, SDL_GPUTextureFormat
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: texture %ux%u (format %d): %s", info.width, info.height, (int)format, SDL_GetError());
 	}
 	gpu_vram_track_texture(texture, &info);
+	vram_made_by(texture, file);
 	return texture;
 }
 
-SDL_GPUBuffer *gpu_create_buffer(SDL_GPUBufferUsageFlags usage, uint32_t size)
+SDL_GPUBuffer *gpu_create_buffer_for(const char *file, SDL_GPUBufferUsageFlags usage, uint32_t size)
 {
 	SDL_GPUBufferCreateInfo info;
 	SDL_GPUBuffer *buffer;
@@ -490,6 +492,7 @@ SDL_GPUBuffer *gpu_create_buffer(SDL_GPUBufferUsageFlags usage, uint32_t size)
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: buffer of %u bytes: %s", size, SDL_GetError());
 	}
 	vram_track(buffer, true, info.size, NULL, usage);
+	vram_made_by(buffer, file);
 	return buffer;
 }
 
@@ -1176,6 +1179,7 @@ typedef struct
 	uint64_t bytes;
 	bool buffer;
 	char name[40];                 // "": told by what it is
+	const char *file;              // the source file that made it, without its folder (NULL: not told)
 	// A texture's
 	SDL_GPUTextureFormat format;
 	uint32_t width;
@@ -1294,6 +1298,25 @@ static void vram_track(void *resource, bool buffer, uint64_t bytes, const SDL_GP
 			entry->levels = info->num_levels;
 			entry->samples = 1u << (uint32_t)info->sample_count;
 		}
+	}
+	SDL_UnlockSpinlock(&vram_lock);
+}
+
+// Which source file made one (file: a string that stays, __FILE__)
+static void vram_made_by(const void *resource, const char *file)
+{
+	const char *slash = file != NULL ? SDL_strrchr(file, '/') : NULL;
+	vram_entry_t *entry;
+
+	if (resource == NULL)
+	{
+		return;
+	}
+	SDL_LockSpinlock(&vram_lock);
+	entry = vram_find(resource);
+	if (entry != NULL)
+	{
+		entry->file = slash != NULL ? slash + 1 : file;
 	}
 	SDL_UnlockSpinlock(&vram_lock);
 }
@@ -1548,6 +1571,7 @@ static void vram_describe(const vram_entry_t *entry, char *out, size_t out_size)
 typedef struct
 {
 	char what[96];
+	const char *file;
 	int count;
 	uint64_t bytes;
 } vram_group_t;
@@ -1560,9 +1584,52 @@ static int SDLCALL vram_group_larger(const void *a, const void *b)
 	return first->bytes < second->bytes ? 1 : first->bytes > second->bytes ? -1 : 0;
 }
 
-void gpu_vram_log(int most)
+// Adds to the group of that file and what, a new one if there is none
+static void vram_group_add(vram_group_t *groups, int *group_count, const char *file, const char *what, uint64_t bytes)
 {
+	int g = 0;
+
+	while (g < *group_count && (SDL_strcmp(groups[g].what, what) != 0 || SDL_strcmp(groups[g].file, file) != 0))
+	{
+		g++;
+	}
+	if (g == *group_count)
+	{
+		SDL_strlcpy(groups[g].what, what, sizeof(groups[g].what));
+		groups[g].file = file;
+		(*group_count)++;
+	}
+	groups[g].count++;
+	groups[g].bytes += bytes;
+}
+
+// The groups told, the largest first, the ones past the most summed
+static void vram_groups_log(vram_group_t *groups, int group_count, int most)
+{
+	const double megabyte = 1024.0 * 1024.0;
+
+	SDL_qsort(groups, (size_t)group_count, sizeof(vram_group_t), vram_group_larger);
+	for (int g = 0; g < group_count && g < most; g++)
+	{
+		SDL_Log("  %8.1f MB  %5d x  %-20s %s", (double)groups[g].bytes / megabyte, groups[g].count, groups[g].file, groups[g].what);
+	}
+	if (group_count > most)
+	{
+		uint64_t rest = 0;
+
+		for (int g = most; g < group_count; g++)
+		{
+			rest += groups[g].bytes;
+		}
+		SDL_Log("  %8.1f MB  in %d more kinds", (double)rest / megabyte, group_count - most);
+	}
+}
+
+void gpu_vram_log(int most, const char *word)
+{
+	vram_group_t *files;
 	vram_group_t *groups;
+	int file_count = 0;
 	int group_count = 0;
 	int textures = 0;
 	int buffers = 0;
@@ -1571,14 +1638,21 @@ void gpu_vram_log(int most)
 	const double megabyte = 1024.0 * 1024.0;
 
 	SDL_LockSpinlock(&vram_lock);
+	files = SDL_calloc((size_t)SDL_max(vram_capacity, 1), sizeof(vram_group_t));
 	groups = SDL_calloc((size_t)SDL_max(vram_capacity, 1), sizeof(vram_group_t));
-	for (int i = 0; groups != NULL && i < vram_capacity; i++)
+	for (int i = 0; files != NULL && groups != NULL && i < vram_capacity; i++)
 	{
 		const vram_entry_t *entry = &vram_entries[i];
+		const char *file;
 		char what[96];
-		int g;
 
 		if (entry->resource == NULL || entry->resource == VRAM_GONE)
+		{
+			continue;
+		}
+		file = entry->file != NULL ? entry->file : "?";
+		vram_describe(entry, what, sizeof(what));
+		if (word != NULL && SDL_strcasestr(file, word) == NULL && SDL_strcasestr(what, word) == NULL)
 		{
 			continue;
 		}
@@ -1592,45 +1666,52 @@ void gpu_vram_log(int most)
 			textures++;
 			texture_bytes += entry->bytes;
 		}
-		vram_describe(entry, what, sizeof(what));
-		for (g = 0; g < group_count; g++)
-		{
-			if (SDL_strcmp(groups[g].what, what) == 0)
-			{
-				break;
-			}
-		}
-		if (g == group_count)
-		{
-			SDL_strlcpy(groups[g].what, what, sizeof(groups[g].what));
-			group_count++;
-		}
-		groups[g].count++;
-		groups[g].bytes += entry->bytes;
+		vram_group_add(files, &file_count, file, "", entry->bytes);
+		vram_group_add(groups, &group_count, file, what, entry->bytes);
 	}
 	SDL_UnlockSpinlock(&vram_lock);
-	if (groups == NULL)
+	if (files != NULL && groups != NULL)
 	{
-		return;
-	}
-	SDL_qsort(groups, (size_t)group_count, sizeof(vram_group_t), vram_group_larger);
-	SDL_Log("VRAM: %.0f MB counted: %d textures %.0f MB, %d buffers %.0f MB (the driver's own and SDL's are not in it)",
-		(double)(texture_bytes + buffer_bytes) / megabyte, textures, (double)texture_bytes / megabyte, buffers,
-		(double)buffer_bytes / megabyte);
-	for (int g = 0; g < group_count && g < most; g++)
-	{
-		SDL_Log("  %8.1f MB  %4d x  %s", (double)groups[g].bytes / megabyte, groups[g].count, groups[g].what);
-	}
-	if (group_count > most)
-	{
-		uint64_t rest = 0;
-
-		for (int g = most; g < group_count; g++)
+		if (word == NULL && gpu.device != NULL)
 		{
-			rest += groups[g].bytes;
+			backend_memory_t memory;
+			uint64_t rays = backend_ray_bytes(gpu.device);
+			uint64_t told = texture_bytes + buffer_bytes + rays;
+
+			backend_memory(gpu.device, &memory);
+			if (memory.driver_told)
+			{
+				SDL_Log("VRAM: %.0f MB are this game's, by the driver (the card has %.0f MB, and would give the game %.0f MB of them now)",
+					(double)memory.driver_used / megabyte, (double)memory.card_size / megabyte, (double)memory.driver_budget / megabyte);
+			}
+			else
+			{
+				SDL_Log("VRAM: the driver does not tell what is the game's (the card has %.0f MB)", (double)memory.card_size / megabyte);
+			}
+			SDL_Log("  %8.1f MB  %5d x  textures", (double)texture_bytes / megabyte, textures);
+			SDL_Log("  %8.1f MB  %5d x  buffers", (double)buffer_bytes / megabyte, buffers);
+			SDL_Log("  %8.1f MB           the rays' structures", (double)rays / megabyte);
+			SDL_Log("  %8.1f MB           padding, scratch memory, what is released and still in use",
+				(double)(memory.used > told ? memory.used - told : 0) / megabyte);
+			SDL_Log("  %8.1f MB           empty room in our %d memory blocks", (double)(memory.taken - memory.used) / megabyte, memory.blocks);
+			if (memory.driver_told)
+			{
+				SDL_Log("  %8.1f MB           the driver's own (pipelines, the window's pictures)",
+					(double)(memory.driver_used > memory.taken ? memory.driver_used - memory.taken : 0) / megabyte);
+			}
+			SDL_Log("  (and %.0f MB of the computer's own memory, for uploads and what is read back)", (double)memory.host_taken / megabyte);
 		}
-		SDL_Log("  %8.1f MB  in %d more kinds", (double)rest / megabyte, group_count - most);
+		else
+		{
+			SDL_Log("VRAM: with '%s': %d textures %.1f MB, %d buffers %.1f MB", word != NULL ? word : "", textures, (double)texture_bytes / megabyte,
+				buffers, (double)buffer_bytes / megabyte);
+		}
+		SDL_Log("By the source file that made them:");
+		vram_groups_log(files, file_count, most);
+		SDL_Log("The largest (vram <word>: only the files or kinds with the word):");
+		vram_groups_log(groups, group_count, most);
 	}
+	SDL_free(files);
 	SDL_free(groups);
 }
 
@@ -1850,6 +1931,7 @@ gpu_texture_t *gpu_create_multisampled_texture(SDL_GPUTextureFormat format, uint
 	texture = backend_create_texture(gpu.device, &info);
 	frame_profile_count(FRAME_GPU_TEXTURES_MADE, 1);
 	gpu_vram_track_texture(texture, &info);
+	vram_made_by(texture, "render_target.c");
 	return texture;
 }
 
