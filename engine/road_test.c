@@ -156,7 +156,7 @@ float road_test_growth(float x, float z)
 	}
 	if (covered)
 	{
-		return smooth_between(WAY_HALF_WIDE - 0.05f, WAY_HALF_WIDE + 0.35f, aside);
+		return smooth_between(WAY_HALF_WIDE - 0.25f, WAY_HALF_WIDE + 0.08f, aside);
 	}
 	// (the strip between the ruts; then from their outer sides on)
 	return SDL_max(0.35f * (1.0f - smooth_between(0.20f, 0.42f, aside)), smooth_between(1.35f, 2.3f, aside));

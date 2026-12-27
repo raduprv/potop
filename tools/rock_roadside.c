@@ -504,9 +504,9 @@ static void make_tires(assembly_t *assembly, int count)
 #define TOP_WIDE 1.70f                     // meters
 #define EDGE_WIDE 0.24f
 #define UNDER_WIDE 0.60f
-#define LINE_AT 1.30f                      // the line's middle, from the top's left
+#define LINE_AT 1.22f                      // the line's middle, from the top's left
 #define LINE_HALF 0.060f
-#define PLAIN_WIDE 1.20f                   // from the left, without the line
+#define PLAIN_WIDE 1.13f                   // from the left, without the line
 #define ASPHALT_DEEP 0.090f                // then what it was laid on
 
 // Stones in what holds them together, one a cell of that size at most, none
@@ -654,6 +654,7 @@ typedef struct
 	float slants;                          // how far its sides are from upright (0..1)
 	float place, along;                    // of its middle on the sheet (meters)
 	bool flipped;                          // half a turn on it
+	bool lined;                            // the painted line runs over it: its place on the sheet is given
 	bool way;                              // a way's: its cracks go on into the next one
 } slab_t;
 
@@ -722,6 +723,40 @@ static void grid_normal(const float (*places)[3], int rows, int around, int row,
 	}
 }
 
+// Where its middle's x is on the sheet's top, and how many meters of the
+// sheet to one of its own: less than one where it is wider than there is
+// room for it (past the sheet's side the last texels were drawn out into
+// stripes). The same for every level
+static float slab_on_sheet(const slab_t *slab, float *place)
+{
+	const float left = 0.008f, right = TOP_WIDE - 0.010f, plain_right = LINE_AT - LINE_HALF - 0.012f;
+	float sign = slab->flipped ? -1.0f : 1.0f, least = 0.0f, most = 0.0f, scale = 1.0f;
+
+	for (int i = 0; i < SLAB_MOST_AROUND; i++)
+	{
+		float angle = TURN * (float)i / (float)SLAB_MOST_AROUND, reach = slab_reach(slab, angle);
+		float x = slab->middle[0] + cosf(angle) * reach, z = slab->middle[1] + sinf(angle) * reach;
+
+		bend_crack(slab, &x, &z);
+		x = sign * (x - slab->middle[0]);
+		least = fminf(least, x);
+		most = fmaxf(most, x);
+	}
+	if (slab->lined)
+	{
+		// (drawn together about the line)
+		float line = LINE_AT - slab->place;
+
+		scale = fminf(scale, (right - LINE_AT) / fmaxf(most - line, 1e-3f));
+		scale = fminf(scale, (LINE_AT - left) / fmaxf(line - least, 1e-3f));
+		*place = LINE_AT - scale * line;
+		return scale;
+	}
+	scale = fminf(scale, (plain_right - left) / (most - least));
+	*place = fminf(fmaxf(slab->place, left - scale * least), plain_right - scale * most);
+	return scale;
+}
+
 static void make_slab(assembly_t *assembly, const slab_t *slab)
 {
 	static const float shares[PLANKS_LEVELS] = { 1.0f, 0.5f, 0.32f, 0.22f };
@@ -730,7 +765,7 @@ static void make_slab(assembly_t *assembly, const slab_t *slab)
 	static float places[8 * SLAB_MOST_AROUND][3];
 	const int level = assembly->level, tops = top_rows[level], walls = wall_rows[level];
 	uint32_t under[SLAB_MOST_AROUND + 1] = { 0 }, now[SLAB_MOST_AROUND + 1];
-	float reaches[SLAB_MOST_AROUND], round = 0.0f, widest = 0.0f, sign = slab->flipped ? -1.0f : 1.0f, start;
+	float reaches[SLAB_MOST_AROUND], round = 0.0f, widest = 0.0f, sign = slab->flipped ? -1.0f : 1.0f, start, sheet_place, sheet_scale = slab_on_sheet(slab, &sheet_place);
 	int around;
 
 	for (int i = 0; i < 32; i++)
@@ -788,8 +823,8 @@ static void make_slab(assembly_t *assembly, const slab_t *slab)
 				}
 			}
 			unit(normal);
-			place = fminf(fmaxf(slab->place + sign * x, 0.004f), TOP_WIDE - 0.006f);
-			now[i] = part_vertex(assembly, at, normal, tangent, place * 2048.0f / ROAD_METERS, slab->along + sign * (at[2] - slab->middle[1]));
+			place = fminf(fmaxf(sheet_place + sheet_scale * sign * x, 0.004f), TOP_WIDE - 0.006f);
+			now[i] = part_vertex(assembly, at, normal, tangent, place * 2048.0f / ROAD_METERS, slab->along + sheet_scale * sign * (at[2] - slab->middle[1]));
 		}
 		for (int i = 0; j > 0 && i < around; i++)
 		{
@@ -943,6 +978,7 @@ static void make_road_slab(assembly_t *assembly, bool line)
 	if (line)
 	{
 		// (more of it to the line's one side than to the other: as the sheet has it)
+		slab.lined = true;
 		slab.flipped = false;
 		slab.place = LINE_AT - 0.10f;
 	}
@@ -1095,6 +1131,7 @@ static void make_stretch(assembly_t *assembly, bool line)
 				least = fminf(least, outline[i][0]);
 				most = fmaxf(most, outline[i][0]);
 			}
+			slab.lined = true;
 			slab.flipped = most > -least;
 			slab.place = LINE_AT + (slab.flipped ? -1.0f : 1.0f) * middle[0];
 			slab.along = 0.5f * SHEET_TALL + (slab.flipped ? -1.0f : 1.0f) * middle[1];
@@ -1145,8 +1182,8 @@ static void way_site(way_site_t *sites, int *count, float x, float z, bool own, 
 static void make_way(assembly_t *assembly, way_look_t look)
 {
 	// (about where two meet, z from there: the same for them all; then those between)
-	static const float ends[WAY_ENDS][2] = { { -2.02f, -0.55f }, { -1.90f, 0.28f }, { -1.16f, -0.17f }, { -1.00f, 0.70f }, { -0.27f, -0.47f }, { 0.24f, 0.38f }, { 0.93f, -0.72f }, { 1.12f, 0.08f }, { 1.88f, -0.32f }, { 2.02f, 0.56f } };
-	static const float inside[WAY_INSIDE][2] = { { -1.98f, 1.12f }, { -1.88f, 1.90f }, { -1.10f, 1.48f }, { -1.02f, 2.28f }, { -0.27f, 1.20f }, { 0.26f, 1.98f }, { 1.06f, 0.92f }, { 1.14f, 1.72f }, { 1.90f, 1.36f }, { 1.98f, 2.12f } };
+	static const float ends[WAY_ENDS][2] = { { -2.02f, -0.55f }, { -1.90f, 0.28f }, { -1.16f, -0.17f }, { -1.00f, 0.70f }, { -0.36f, -0.47f }, { 0.34f, 0.38f }, { 0.93f, -0.72f }, { 1.12f, 0.08f }, { 1.88f, -0.32f }, { 2.02f, 0.56f } };
+	static const float inside[WAY_INSIDE][2] = { { -1.98f, 1.12f }, { -1.88f, 1.90f }, { -1.10f, 1.48f }, { -1.02f, 2.28f }, { -0.36f, 1.20f }, { 0.36f, 1.98f }, { 1.06f, 0.92f }, { 1.14f, 1.72f }, { 1.90f, 1.36f }, { 1.98f, 2.12f } };
 	const uint32_t cracks = 7701u, seed = next_seed(assembly);
 	const float hole[2] = { 1.08f, 1.55f };
 	way_site_t sites[WAY_MOST_SITES];
@@ -1159,7 +1196,7 @@ static void make_way(assembly_t *assembly, way_look_t look)
 	}
 	for (int k = 0; k < WAY_INSIDE; k++)
 	{
-		float stray = fabsf(inside[k][0]) < 0.5f ? 0.03f : 0.15f, x = inside[k][0] + stray * random_signed(seed, 10u + (uint32_t)k), z = inside[k][1] + 0.13f * random_signed(seed, 30u + (uint32_t)k);
+		float stray = fabsf(inside[k][0]) < 0.7f ? 0.03f : 0.15f, x = inside[k][0] + stray * random_signed(seed, 10u + (uint32_t)k), z = inside[k][1] + 0.13f * random_signed(seed, 30u + (uint32_t)k);
 
 		if (look == WAY_HOLED && hypotf(x - hole[0], z - hole[1]) < 0.55f)
 		{
@@ -1259,10 +1296,11 @@ static void make_way(assembly_t *assembly, way_look_t look)
 			least = fminf(least, outline[i][0]);
 			most = fmaxf(most, outline[i][0]);
 		}
-		if (fabsf(site->at[0]) < 0.5f)
+		if (fabsf(site->at[0]) < 0.7f)
 		{
 			// (the line, as in make_stretch: the picture goes on with the road)
-			slab.flipped = site->at[0] > 0.0f;
+			slab.lined = true;
+			slab.flipped = most > -least;
 			slab.place = LINE_AT + (slab.flipped ? -1.0f : 1.0f) * middle[0];
 			slab.along = (slab.flipped ? -1.0f : 1.0f) * middle[1];
 		}
