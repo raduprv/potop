@@ -769,11 +769,12 @@ void main()
 
 		road_earth = road_dirt(road, world_position.xz, road_pixel, road_verge, from_middle, road_rut, road_rut_slope);
 		road_between = 1.0 - smoothstep(0.75, 1.3, from_middle);
-		// (how much of the cells round it is grass: smooth over a cell,
+		// (how much of the cells round it has earth under what grows or
+		// lies there: smooth over a cell,
 		// where what shows changes at a line)
 		[[unroll]] for (int k = 0; k < 4; k++)
 		{
-			road_grass += slot_ids[k] == MATERIAL_GRASS ? slot_weights[k] : 0.0;
+			road_grass += slot_ids[k] == MATERIAL_GRASS || slot_ids[k] == MATERIAL_NEEDLES || slot_ids[k] == MATERIAL_LEAVES ? slot_weights[k] : 0.0;
 		}
 		// Its own earth, by the ground round it (as smooth); where it has
 		// not all of it, the wheels' tracks in what is there
@@ -949,10 +950,9 @@ void main()
 
 	// The trial road, how far it hides the ground, scattered into it at its
 	// sides: the loose earth (the dirt's crumbs, mostly in the road's color)
-	// between the ruts whatever it runs over; past them in place of the
-	// grass and, thinning, a little way out of it, a share of the road's own
-	// over anything else (sand trodden in, not another ground); then the
-	// ruts' beaten earth. Under the snow and the silt. Known before the
+	// between the ruts and, thinning, past them, scattered over the grass,
+	// the needles, the crust (not a veil: whole crumbs); then the ruts'
+	// beaten earth. Under the snow and the silt. Known before the
 	// ground is read: where the road hides it whole, it is not
 	float road_open_ground = 1.0;
 	float road_loose = 0.0;
@@ -970,14 +970,14 @@ void main()
 		{
 			float shown = chosen[k] >= 0 ? contributions[k] : 0.0;
 
-			grassy += chosen[k] == MATERIAL_GRASS ? shown : 0.0;
+			grassy += chosen[k] == MATERIAL_GRASS || chosen[k] == MATERIAL_NEEDLES || chosen[k] == MATERIAL_LEAVES ? shown : 0.0;
 			buried += chosen[k] == MATERIAL_SNOW || chosen[k] == MATERIAL_SILT ? shown : 0.0;
 		}
 		road_open_ground = clamp(1.0 - buried, 0.0, 1.0);
 		road_earth_shown = road_coverage(road_earth, crumbs, pixel_meters) * road_open_ground;
 		// (the crumbs turned about: not the same ones in both)
 		road_loose = max(max(grassy, road_between), road_coverage(smoothstep(0.0, 0.4, road_grass), crumbs, pixel_meters));
-		road_loose_hides = road_coverage(road_verge, 1.0 - crumbs, pixel_meters) * road_open_ground * mix(0.35, 1.0, road_loose);
+		road_loose_hides = road_coverage(road_verge, 1.0 - crumbs, pixel_meters) * road_open_ground;
 		ground_hidden = (1.0 - road_loose_hides) * (1.0 - road_earth_shown) < 0.004;
 	}
 	// The trial scatter's ground (scatter_test.h): how much turf there, how

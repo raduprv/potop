@@ -21,6 +21,10 @@
 // How much of the ground's color its earth takes, and over how many texels
 // either way that is smoothed (twice: some three meters)
 #define ROAD_TINT_SHARE 0.3f
+// ...where it is that ground itself, its crust crushed: nearly all of it,
+// somewhat darker than where no wheel went
+#define ROAD_TINT_CRUST_SHARE 0.75f
+#define ROAD_CRUST_TONE 0.86f
 #define ROAD_TINT_REACH_TEXELS 4
 
 // A piece (tools/rock_roadside.h: WAY_METERS along its z, WAY_HALF_WIDE)
@@ -226,12 +230,14 @@ static bool make_tint(const terrain_t *terrain, const material_set_t *materials,
 	{
 		float color[3];
 
+		bool crust = material == MATERIAL_CLAY || material == MATERIAL_ARID;
+
 		material_average(materials, material, color);
 		for (int k = 0; k < 3; k++)
 		{
 			float ratio = material == MATERIAL_GRASS ? 1.0f : color[k] / SDL_max(road_color[k], 0.01f);
 
-			material_tints[material][k] = SDL_min(1.0f + ROAD_TINT_SHARE * (ratio - 1.0f), ROAD_TINT_MOST);
+			material_tints[material][k] = SDL_min((1.0f + (crust ? ROAD_TINT_CRUST_SHARE : ROAD_TINT_SHARE) * (ratio - 1.0f)) * (crust ? ROAD_CRUST_TONE : 1.0f), ROAD_TINT_MOST);
 		}
 	}
 	for (int v = 0; v < ROAD_TEXTURE_SIDE; v++)

@@ -120,15 +120,16 @@ float road_dirt(vec4 road, vec2 world_xz, float pixel_meters, out float verge, o
 }
 
 // How much of its own earth the road has on a ground: all of it where there
-// is earth under what grows and falls there, some on hard dry ones, none on
-// sand and rock (sand under the sand: road_tracks alone)
+// is earth under what grows and falls there; on clay and arid ground most,
+// their crust crushed under the wheels (in their own color: road_test.c's
+// tint); none on sand and rock (sand under the sand: road_tracks alone)
 float road_own_earth(int material)
 {
 	if (material == MATERIAL_SAND || material == MATERIAL_ROCK)
 	{
 		return 0.0;
 	}
-	return material == MATERIAL_CLAY || material == MATERIAL_ARID ? 0.25 : 1.0;
+	return material == MATERIAL_CLAY || material == MATERIAL_ARID ? 0.85 : 1.0;
 }
 
 // How well the wheels mark it where it has none of the road's earth
