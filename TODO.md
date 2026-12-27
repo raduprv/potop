@@ -452,3 +452,49 @@ while iterating). `--soot`, `--stones`, `--smear` switch the layers.
   atlas of stones, no triplanar; the weeds with the plants' shader, fewer. Talked over only.
 - The near shadow map read from its still layer where nothing moves (no copy).
 - The sun's disc at dusk, lost in the haze and the exposure.
+
+## Loadator (talked over on 27 Dec, nothing written yet; Radu's idea)
+
+A program that finds an object's level of detail distances by itself. Other
+things come first.
+
+- A program of its own, not in the game: on the GPU, off screen, with the
+  engine's own shaders (not the CPU's renderer: no shadows, no sky's light,
+  other shading).
+- The sandbox: the object alone, a sky of one neutral colour, a plain
+  ground (a mean meadow's green brown: it matters for the farthest
+  distance). The sun fixed; no clouds, no wind, no auto exposure. The
+  hardest case: what passes there passes anywhere.
+- The reference: level 0, at many distances, from 4 sides, as the game
+  draws it (no supersampling), at 1440p and the game's field of view.
+- The measure: the reference drawn twice, the second time half a pixel
+  aside: how much it differs from itself is the noise. A level is good from
+  the distance where it differs from the reference by no more than so many
+  times that (one number, set by eye once, for all the objects). Not pixel
+  by pixel (the far leaves are not where the cards were): outline, lightness,
+  colour and speckle, a little blurred. And each level against the one
+  before it: the jump is what is seen in the game.
+- The farthest distance at which it is drawn at all: the last level is
+  "nothing", by the same measure (a dandelion is not to be drawn at 1 km).
+- Out: the distances for levels 1, 2, 3, the impostor and nothing, in
+  meters, with the resolution and the field of view they were found at; "level N is
+  good at no distance" where so. The first version only tells, writes
+  nothing. To try on an oak, a boulder and a house first.
+- It cannot tell what a level costs, only from where it may be used.
+- Later: how many triangles a level needs; a factor for woods (coarser
+  levels sooner where trees stand close).
+
+## Far trees of triangles: what is left of the trial (27 Dec)
+
+- Level 3 of triangles too (now cards again after level 2's triangles):
+  some 1000 larger ones and the trunk alone as a prism, how many told on the command
+  line (--leaf-triangles-far N,X); the same plant_far shader.
+- The distances live from the console (lod oak meters 40 90 200 400: levels
+  1, 2, 3, the impostor), to find them without starting the game again.
+- By default a plant is its impostor below 128 pixels, level 2 from 120:
+  level 2 is next to never drawn till the impostors are moved farther.
+- Then the real map, with all the leafy trees grown so.
+- The bear: its fur's shells draw the whole skin (67 thousand triangles)
+  again each; the shells on a coarse mesh, and levels of detail for animals.
+- The trees in a cloud's shadow come out near black beside the grass: is the
+  crown's shade counted twice (the grown one and the sky's map)?
