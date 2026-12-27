@@ -9373,7 +9373,9 @@ void objects_force_level(objects_t *objects, int type_index, int forced_level)
 	object_type_t *type = &objects->types.types[type_index];
 
 	type->forced_level = forced_level;
-	objects->gpu_tables_ready = false;
+	// (the draw tables made again; the geometry is the same, its shared
+	// buffers kept)
+	release_tables_keeping(objects, true);
 }
 
 void objects_set_highlight(objects_t *objects, int instance, const float color[3])
