@@ -14050,11 +14050,15 @@ void plant_stalk_color(const plant_recipe_t *recipe, int kind, float color_out[3
 	memcpy(color_out, kind >= 0 && plant_kind_is_tree(kind) ? plain_bark : plain_stalk, sizeof(float) * 3);
 }
 
-#define LEAF_TRIANGLES_THICKER 1.2f
+// The triangles' leaf in all, times the cards': at 1.2 the crown had holes
+// the cards have not (a triangle lies over others where it falls)
+#define LEAF_TRIANGLES_THICKER 1.7f
 static int leaf_triangles_wanted = 0;
+static float leaf_triangles_thicker = LEAF_TRIANGLES_THICKER;
 
-void plant_set_leaf_triangles(int count)
+void plant_set_leaf_triangles(int count, float thicker)
 {
+	leaf_triangles_thicker = thicker > 0.0f ? thicker : LEAF_TRIANGLES_THICKER;
 	leaf_triangles_wanted = count > 0 ? count : 0;
 }
 
@@ -14197,10 +14201,10 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 	mesh->leaf_triangle_indices = checked_realloc(NULL, sizeof(uint32_t) * (size_t)wanted * 3);
 	// (a little more than the cards have: far away their alpha is kept up,
 	// plant_body.glsl, and they look the thicker for it)
-	total *= LEAF_TRIANGLES_THICKER;
+	total *= leaf_triangles_thicker;
 	for (size_t t = 0; t < count; t++)
 	{
-		reached[t] *= LEAF_TRIANGLES_THICKER;
+		reached[t] *= leaf_triangles_thicker;
 	}
 	// (an even sided triangle's side, of its area)
 	size = sqrtf(total / (float)wanted * 4.0f / sqrtf(3.0f));
