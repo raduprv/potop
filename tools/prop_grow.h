@@ -225,6 +225,7 @@ typedef struct
 	bool weathered;                        // moss, lichen, snow on it (prop.frag)
 	bool cut_out;                          // holes where its color's alpha is low, seen from both sides (never solid)
 	bool collision_only;                   // never drawn
+	bool passable;                         // drawn, not in the way
 	float texture_meters;                  // triplanar: one repeat (meters)
 	char textures[3][PROP_PATH_LENGTH];    // the files it names (relative to data/); none: its factors alone
 	float base_color[3];                   // linear, times its texture (1 with one)

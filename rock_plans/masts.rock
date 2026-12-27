@@ -1,0 +1,26 @@
+# Along the old lines: high voltage pylons, their wires snapped,
+# telecommunication towers. rock_masts.h says how they are made; one set of
+# textures for all
+
+stone wood
+sheet masts
+moss 0
+lichen 0
+
+part pylon_danube 0 0
+mast pylon_danube seed 1
+
+part pylon_bent 100 0
+mast pylon_bent seed 2
+
+part pylon_portal 200 0
+mast pylon_portal seed 3
+
+part tower_lattice 0 100
+mast tower_lattice seed 4
+
+part tower_guyed 100 100
+mast tower_guyed seed 5
+
+part tower_pole 200 100
+mast tower_pole seed 6

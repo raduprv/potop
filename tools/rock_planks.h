@@ -39,6 +39,7 @@ typedef enum
 	PLANKS_HOUSEHOLD,                      // wicker, sackcloth, firewood: rock_household.h's
 	PLANKS_TIRES,                          // rock_roadside.h's
 	PLANKS_ROAD,
+	PLANKS_MASTS,                          // rock_masts.h's
 	PLANKS_COUNT,
 } planks_t;
 

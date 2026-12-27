@@ -33,6 +33,8 @@
 //   item KIND [seed N]           round_basket, long_basket, sack, tied_sack, open_sack, sack_pile, fire_logs, firewood
 //   sheet tires|road             what is left along a road, each from one sheet: rock_roadside.h
 //   litter KIND [seed N]         tire, tire_pile_3, tire_pile_5; road_slab, road_slab_line, road_slabs_heaved, road_chunks, road_stretch, road_stretch_line
+//   sheet masts                  pylons, telecommunication towers: rock_masts.h
+//   mast KIND [seed N]
 //   sheet machines               its machines, all from one sheet: rock_machines.h
 //   machine KIND [seed N]        drum, red_drum, jerrycan, red_jerrycan, solar_panel, diesel_generator, reactor
 //   sheet poles|wattle           all its limbs wrapped in one sheet of skins: rock_poles.h
@@ -74,6 +76,7 @@
 #include "rock_tent.h"
 #include "rock_goods.h"
 #include "rock_machines.h"
+#include "rock_masts.h"
 #include "rock_household.h"
 #include "rock_roadside.h"
 #include "rock_wood.h"
@@ -182,6 +185,8 @@ typedef struct
 	int item_count;
 	rock_litter_t litter[ROCK_MAX_LITTER];
 	int litter_count;
+	rock_mast_t masts[ROCK_MAX_MASTS];
+	int mast_count;
 	int wood_count;
 	rock_wood_t wood[ROCK_MAX_WOOD];
 	int nail_count;

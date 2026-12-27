@@ -2893,6 +2893,22 @@ bool rock_grow(const rock_plan_t *plan, const rock_settings_t *settings, prop_me
 		report_out->meshed_triangles = report_out->triangles[0];
 		return true;
 	}
+	if (plan->planks && plan->planks_sheet == PLANKS_MASTS)
+	{
+		if (plan->mast_count == 0 || plan->wood_count > 0 || plan->tent_count > 0 || plan->thing_count > 0 || plan->machine_count > 0 || plan->item_count > 0 || plan->litter_count > 0)
+		{
+			return rock_error("A sheet of masts is for them alone, one at least");
+		}
+		if (!masts_grow(plan->masts, plan->mast_count, settings->texture_size > 0 ? settings->texture_size : 2048, mesh_out, textures_out, report_out->triangles, report_out->errors))
+		{
+			return rock_error("Out of memory for the masts");
+		}
+		mesh_out->moss = plan->moss;
+		mesh_out->lichen = plan->lichen;
+		report_out->pieces = plan->mast_count;
+		report_out->meshed_triangles = report_out->triangles[0];
+		return true;
+	}
 	if (plan->planks && plan->planks_sheet == PLANKS_MACHINES)
 	{
 		if (plan->machine_count == 0 || plan->wood_count > 0 || plan->tent_count > 0 || plan->thing_count > 0)
@@ -3869,7 +3885,7 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 		}
 		else if (strcmp(key, "sheet") == 0)
 		{
-			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle", "canvas", "tarp", "striped", "striped_blue", "olive", "nylon", "goods", "machines", "household", "tires", "road" };
+			static const char *const names[PLANKS_COUNT] = { "planks", "tall_planks", "poles", "wattle", "canvas", "tarp", "striped", "striped_blue", "olive", "nylon", "goods", "machines", "household", "tires", "road", "masts" };
 
 			ok = false;
 			for (int s = 0; s < PLANKS_COUNT && line.count == 2; s++)
@@ -3993,6 +4009,34 @@ bool rock_plan_load(rock_plan_t *plan, const char *path)
 					grow_part(part, litter->at[0] + LITTER_REACH, litter->at[1] + LITTER_REACH);
 				}
 				plan->litter_count++;
+			}
+		}
+		else if (strcmp(key, "mast") == 0)
+		{
+			rock_part_t *part = plan->part_count > 0 ? &plan->parts[plan->part_count - 1] : NULL;
+			rock_mast_t *mast = &plan->masts[plan->mast_count < ROCK_MAX_MASTS ? plan->mast_count : 0];
+			float seed = 1.0f + (float)plan->mast_count;
+
+			stack = NULL;
+			fin = NULL;
+			crag = NULL;
+			ok = plan->mast_count < ROCK_MAX_MASTS && line.count >= 2 && mast_kind(line.words[1], &mast->kind);
+			line.at = 3;
+			if (ok && line.count > 2)
+			{
+				ok = line.count == 4 && strcmp(line.words[2], "seed") == 0 && next_number(&line, &seed);
+			}
+			if (ok)
+			{
+				mast->seed = (uint32_t)seed;
+				mast->at[0] = part != NULL ? part->at[0] : 0.0f;
+				mast->at[1] = part != NULL ? part->at[1] : 0.0f;
+				if (part != NULL)
+				{
+					grow_part(part, mast->at[0] - MAST_REACH, mast->at[1] - MAST_REACH);
+					grow_part(part, mast->at[0] + MAST_REACH, mast->at[1] + MAST_REACH);
+				}
+				plan->mast_count++;
 			}
 		}
 		else if (strcmp(key, "machine") == 0)
