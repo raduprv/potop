@@ -98,8 +98,13 @@ layout(location = 2) out vec2 texture_uv;
 layout(location = 3) out vec4 shadow_position;
 layout(location = 4) out vec4 near_shadow_position;
 layout(location = 5) flat out float fade;
+#ifdef PLANT_FAR
+layout(location = 6) out vec4 far_color;                // its colour, all told (linear); w: how much of it is green tissue
+layout(location = 8) flat out float leaf;               // 1 a leaf, 0 wood
+#else
 layout(location = 6) out vec4 world_tangent;
 layout(location = 8) out vec4 plant_info;               // plant_data, as given
+#endif
 layout(location = 11) out float haze;                   // how much the haze hides it (scene.glsl's haze_amount, per vertex: it changes slowly over a blade, a card, a picture)
 // How much of the sun gets to this leaf through its own crown (0..1; 1 for
 // bark): see crown_sun_at
@@ -143,6 +148,43 @@ float crown_sun_at(vec3 crown_normal, float out_in_crown, vec3 towards_sun)
 
 	return exp(-leaf_light.w * through_crown);
 }
+
+#if defined(PLANT_FAR) && defined(MATERIAL_TABLE)
+// The colour of the far foliage and wood: the vertex's own (its tangent's
+// three, tools/plant_grow.c), and what plant_body.glsl does to the near
+// ones' a pixel: the leaves' own shades and the new growth, the wood's moss
+// on its north side (as much as its patches come to over all of it)
+vec4 far_color_at(vec3 picture_color, vec3 normal)
+{
+	// (the material's: x: the moss, y: the lighter tips, z: 1 leaves)
+	vec4 parameters = draw_record_vec4(9u);
+	vec3 albedo = color_to_light(picture_color);
+
+	if (parameters.z > 0.5)
+	{
+		float tissue = leaf_tissue(albedo);
+
+		if (!plant_part_off(PLANT_PART_LEAF_COLOUR))
+		{
+			float tip = smoothstep(0.5, 0.97, plant_data.x) * parameters.y;
+			vec3 young = vec3(0.16, 0.34, 0.035) / 0.28 * dot(albedo, vec3(0.3, 0.59, 0.11)) * 1.25;
+
+			albedo *= 0.88 + 0.24 * plant_data.z;
+			albedo = mix(albedo, young, clamp(tip * 0.6, 0.0, 0.5));
+		}
+		return vec4(albedo, tissue);
+	}
+	if (parameters.x > 0.0 && !plant_part_off(PLANT_PART_MOSS_SNOW))
+	{
+		const float PATCHES = 0.65;           // the moss's patches, over all of it
+		float amount = parameters.x * smoothstep(-0.25, 0.5, dot(normal.xz, aurora.xy)) * (0.35 + 0.65 * clamp(plant_data.w, 0.0, 1.0))
+			* (0.45 + 0.55 * (1.0 - plant_data.y)) * PATCHES * (1.0 + 1.2 * (1.0 - sky_light));
+
+		albedo = mix(albedo, vec3(0.035, 0.055, 0.018), clamp(amount * 1.1, 0.0, 0.7));
+	}
+	return vec4(albedo, 0.0);
+}
+#endif
 
 // The sky seen at a vertex (without the colour of its light, which the
 // plants do not take: the ground's texture read only near the ground)
@@ -253,7 +295,9 @@ void main()
 	plant = draw_record_vec4(1u);
 	cut_out = draw_record_vec4(5u);
 #endif
+#ifndef PLANT_FAR
 	plant_info = plant_data;
+#endif
 #ifdef WRECK_SKIN
 	bool gone = !there();
 #else
@@ -266,7 +310,9 @@ void main()
 		world_position = vec3(0.0);
 		world_normal = vec3(0.0, 1.0, 0.0);
 		sky_light = 1.0;
+#ifndef PLANT_FAR
 		world_tangent = vec4(1.0, 0.0, 0.0, 1.0);
+#endif
 		crown_depth = 1.0;
 		texture_uv = vec2(0.0);
 		shadow_position = vec4(0.0);
@@ -300,8 +346,19 @@ void main()
 	world_normal = turned_normal;
 	// (over the ground: over the plant's foot)
 	sky_light = plant_sky_light(world_position, world_position.y - instance_placement.y);
+#ifdef PLANT_FAR
+#ifdef MATERIAL_TABLE
+	far_color = far_color_at(model_tangent.xyz * 0.5 + 0.5, turned_normal);
+#else
+	far_color = vec4(color_to_light(model_tangent.xyz * 0.5 + 0.5), 0.0);
+#endif
+	leaf = cut_out.x > 0.5 ? 1.0 : 0.0;
+	// (wood's is 1; a leaf's, 0: none told)
+	crown_depth = leaf > 0.5 && abs(model_tangent.w) > 1e-3 ? abs(model_tangent.w) : 1.0;
+#else
 	world_tangent = vec4(rotate(instance_rotation, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
+#endif
 #endif
 	texture_uv = model_uv;
 	fade = instance_fade;

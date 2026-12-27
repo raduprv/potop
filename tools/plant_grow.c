@@ -14053,7 +14053,14 @@ void plant_stalk_color(const plant_recipe_t *recipe, int kind, float color_out[3
 // The triangles' leaf in all, times the cards': at 1.2 the crown had holes
 // the cards have not (a triangle lies over others where it falls)
 #define LEAF_TRIANGLES_THICKER 1.9f
-#define PATCH_ENOUGH 0.6f              // of its size, what of the card a triangle shows: no larger looked for
+// How far round its place on the card a triangle's colour is taken (meters):
+// about a pixel there, where these are drawn (a tree of 12 m 120 pixels
+// high); wider, all of them are the leaves' mean and the crown is flat
+#define LEAF_COLOR_METERS 0.08f
+// How much the gaps between the leaves count in it (the atlas's colours go
+// on a little into them, then black): the cards' picture's smaller levels
+// have them in, and darken by it
+#define LEAF_COLOR_GAPS 0.5f
 static int leaf_triangles_wanted = 0;
 static float leaf_triangles_thicker = LEAF_TRIANGLES_THICKER;
 
@@ -14090,43 +14097,58 @@ static void random_in_triangle(float shares[3])
 	shares[2] = b;
 }
 
-// Whether what a triangle shows of the atlas (its corners' places drawn in
-// towards its middle, this share of the way left) is leaf, but for little
-// gaps between, and nowhere empty
-static bool mostly_leaf(const atlas_t *atlas, const float middle[2], float corners[3][2], float shown)
+// The atlas's colour round a place of it, so many texels each way: the mean
+// of the leaves there, the twigs between them and, less, the gaps
+// (LEAF_COLOR_GAPS; the leaves' alone was a fifth lighter than the cards), as the picture's smaller levels have
+// it (the mean of the sRGB values; linear out). False: nothing there, or
+// for the most part wood (redder than it is green)
+static bool leaf_color_round(const atlas_t *atlas, const float uv[2], int reach, float color_out[3])
 {
-	enum { STEPS = 12 };
-	int leaf = 0;
-	int looked = 0;
+	int middle_x = (int)floorf(uv[0] * (float)atlas->size);
+	int middle_y = (int)floorf(uv[1] * (float)atlas->size);
+	// (no more than some 16 x 16 of them looked at)
+	int step = reach / 8 > 1 ? reach / 8 : 1;
+	int leaves = 0;
+	float total = 0.0f;
 
-	for (int i = 0; i <= STEPS; i++)
+	memset(color_out, 0, sizeof(float) * 3);
+	for (int y = middle_y - reach; y <= middle_y + reach; y += step)
 	{
-		for (int j = 0; i + j <= STEPS; j++)
+		for (int x = middle_x - reach; x <= middle_x + reach; x += step)
 		{
-			float shares[3] = { (float)i / (float)STEPS, (float)j / (float)STEPS, (float)(STEPS - i - j) / (float)STEPS };
-			float uv[2];
-			int texel[2];
-			const uint8_t *color;
+			const uint8_t *texel;
 
-			for (int c = 0; c < 2; c++)
+			if (x < 0 || y < 0 || x >= atlas->size || y >= atlas->size)
 			{
-				float there = corners[0][c] * shares[0] + corners[1][c] * shares[1] + corners[2][c] * shares[2];
+				continue;
+			}
+			texel = &atlas->pixels[((size_t)y * (size_t)atlas->size + (size_t)x) * 4];
+			float weight = texel[3] >= 128 ? 1.0f : LEAF_COLOR_GAPS;
 
-				uv[c] = middle[c] + (there - middle[c]) * shown;
-				texel[c] = (int)floorf(uv[c] * (float)atlas->size);
-				texel[c] = texel[c] < 0 ? 0 : (texel[c] >= atlas->size ? atlas->size - 1 : texel[c]);
-			}
-			color = &atlas->pixels[((size_t)texel[1] * (size_t)atlas->size + (size_t)texel[0]) * 4];
-			if (color[3] < 128 && (color[0] | color[1] | color[2]) == 0)
+			for (int k = 0; k < 3; k++)
 			{
-				return false;
+				color_out[k] += (float)texel[k] / 255.0f * weight;
 			}
-			// (its wood is not: redder than it is green)
-			leaf += color[3] >= 128 && color[1] > color[0] ? 1 : 0;
-			looked++;
+			total += weight;
+			leaves += texel[3] >= 128 ? 1 : 0;
 		}
 	}
-	return leaf * 10 >= looked * 7;
+	for (int k = 0; k < 3 && leaves > 0; k++)
+	{
+		color_out[k] = powf(color_out[k] / total, 2.2f);
+	}
+	return leaves > 0 && color_out[1] > color_out[0];
+}
+
+// A colour (linear) as the far foliage's and wood's vertices have it: as a
+// picture's (sRGB), -1..1, in the tangent's three (plant_far_packed.vert):
+// neither has a normal map to need one
+static void far_color_to_tangent(const float color[3], float tangent_out[4])
+{
+	for (int k = 0; k < 3; k++)
+	{
+		tangent_out[k] = powf(fminf(fmaxf(color[k], 0.0f), 1.0f), 1.0f / 2.2f) * 2.0f - 1.0f;
+	}
 }
 
 // The foliage at level of detail 2 as triangles of the leaves' colour
@@ -14134,13 +14156,14 @@ static bool mostly_leaf(const atlas_t *atlas, const float middle[2], float corne
 // where a leaf is on a card, lying about as the card does; all of them
 // alike in area, and in all as much as the cards' leaves (their area, less
 // what is cut out of them): the crown is as thick as it was. Lit as the
-// card there, and with the card's picture that is there on it, not cut out
-// (the atlas has the leaves' colours in between them too): of one colour
-// each, the crown was flat beside the cards' speckled one
+// card there. Each of one colour, in its vertices (no texture is read for
+// it): that of a small patch of the card's picture where it stands, so they
+// differ as much as the picture does. (All of the
+// leaves' mean, the crown was flat beside the cards' speckled one)
 static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_vertex_t **vertices_out,
 	object_file_plant_vertex_t **plant_vertices_out, object_file_snow_vertex_t **snow_vertices_out)
 {
-	enum { COVER_TRIES = 48, PLACE_TRIES = 64, PATCH_TRIES = 40 };
+	enum { COVER_TRIES = 48, PLACE_TRIES = 64, COLOR_TRIES = 12 };
 	size_t first = 0;
 	size_t count = mesh->index_count[MATERIAL_FOLIAGE];
 	size_t source_vertices = mesh->vertex_count;
@@ -14232,12 +14255,11 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 		vec3 facing;
 		vec3 places[3];
 		float corner_shares[3][3];
-		float corner_uvs[3][2];
-		float shown = 0.0f;
+		float color[3] = { 0.0f, 0.0f, 0.0f };
+		int reach_texels;
 		float turn = random_unit() * 2.0f * PI_F;
 		float stretch = random_between(0.8f, 1.25f);
 		float middle_uv[2] = { 0.0f, 0.0f };
-		float shown_middle[2];
 
 		while (at + 1 < count && reached[at] < mark)
 		{
@@ -14270,7 +14292,6 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 			v3(corners[0]->position[0], corners[0]->position[1], corners[0]->position[2]));
 		other = sub(v3(corners[2]->position[0], corners[2]->position[1], corners[2]->position[2]),
 			v3(corners[0]->position[0], corners[0]->position[1], corners[0]->position[2]));
-		memcpy(shown_middle, middle_uv, sizeof(shown_middle));
 		edges[0] = along;
 		edges[1] = other;
 		facing = normalized(cross(along, other));
@@ -14278,8 +14299,7 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 		along = normalized(cross(facing, fabsf(facing.y) < 0.9f ? v3(0.0f, 1.0f, 0.0f) : v3(1.0f, 0.0f, 0.0f)));
 		other = cross(facing, along);
 		// Its corners: where they are, and the place of each on the card (its
-		// foot on the card's sheet, over the card's edge too): what of the
-		// card's picture is there
+		// foot on the card's sheet, over the card's edge too)
 		for (int k = 0; k < 3; k++)
 		{
 			float angle = turn + (float)k * 2.0f * PI_F / 3.0f;
@@ -14296,68 +14316,23 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 			corner_shares[k][1] = (dot(from, edges[0]) * bb - dot(from, edges[1]) * ab) / determinant;
 			corner_shares[k][2] = (dot(from, edges[1]) * aa - dot(from, edges[0]) * ab) / determinant;
 			corner_shares[k][0] = 1.0f - corner_shares[k][1] - corner_shares[k][2];
-			for (int c = 0; c < 2; c++)
-			{
-				corner_uvs[k][c] = corners[0]->uv[c] * corner_shares[k][0] + corners[1]->uv[c] * corner_shares[k][1]
-					+ corners[2]->uv[c] * corner_shares[k][2];
-			}
 		}
-		// What of the card's picture it shows, at the card's own scale and
-		// turn: round the place it stands at, or, where there is little
-		// leaf about that (a twig's bare wood: all of the triangle came out
-		// brown), round another of the card's: the one of some tried that
-		// shows the most, all of it drawn in towards its middle till it is
-		// within the picture (what is beside it in the atlas is another's)
-		// and nearly all leaf (the atlas has the leaves' colours only a few
-		// texels out into the gaps, black beyond)
-		for (int i = 0; i < PATCH_TRIES && shown < PATCH_ENOUGH; i++)
+		// Its colour: the leaf's round its place on the card; where that is
+		// a twig's bare wood, round another place of the card's
 		{
-			float tried_middle[2] = { middle_uv[0], middle_uv[1] };
-			float tried_uvs[3][2];
-			float tried_shown = 1.0f;
+			vec3 card = cross(edges[0], edges[1]);
+			float card_uv = fabsf((corners[1]->uv[0] - corners[0]->uv[0]) * (corners[2]->uv[1] - corners[0]->uv[1])
+				- (corners[2]->uv[0] - corners[0]->uv[0]) * (corners[1]->uv[1] - corners[0]->uv[1]));
+			float place_uv[2] = { middle_uv[0], middle_uv[1] };
 
-			if (i > 0)
+			reach_texels = (int)(LEAF_COLOR_METERS * (float)atlas->size * sqrtf(card_uv / fmaxf(sqrtf(dot(card, card)), 1e-9f)) + 0.5f);
+			for (int i = 0; i < COLOR_TRIES && !leaf_color_round(atlas, place_uv, reach_texels, color); i++)
 			{
 				random_in_triangle(shares);
 				for (int c = 0; c < 2; c++)
 				{
-					tried_middle[c] = corners[0]->uv[c] * shares[0] + corners[1]->uv[c] * shares[1] + corners[2]->uv[c] * shares[2];
+					place_uv[c] = corners[0]->uv[c] * shares[0] + corners[1]->uv[c] * shares[1] + corners[2]->uv[c] * shares[2];
 				}
-				if (!leaf_texel(atlas, tried_middle[0], tried_middle[1]))
-				{
-					continue;
-				}
-			}
-			for (int c = 0; c < 2; c++)
-			{
-				float inset = 2.0f / (float)atlas->size;
-				float least = fminf(corners[0]->uv[c], fminf(corners[1]->uv[c], corners[2]->uv[c])) + inset;
-				float largest = fmaxf(corners[0]->uv[c], fmaxf(corners[1]->uv[c], corners[2]->uv[c])) - inset;
-
-				tried_middle[c] = fminf(fmaxf(tried_middle[c], least), fmaxf(largest, least));
-				for (int k = 0; k < 3; k++)
-				{
-					float away = corner_uvs[k][c] - middle_uv[c];
-
-					tried_uvs[k][c] = tried_middle[c] + away;
-					if (away > 1e-9f)
-					{
-						tried_shown = fminf(tried_shown, fmaxf(largest - tried_middle[c], 0.0f) / away);
-					}
-					else if (away < -1e-9f)
-					{
-						tried_shown = fminf(tried_shown, fmaxf(tried_middle[c] - least, 0.0f) / -away);
-					}
-				}
-			}
-			while (tried_shown > shown && !mostly_leaf(atlas, tried_middle, tried_uvs, tried_shown))
-			{
-				tried_shown = tried_shown > 0.02f ? tried_shown * 0.85f : 0.0f;
-			}
-			if (tried_shown > shown)
-			{
-				shown = tried_shown;
-				memcpy(shown_middle, tried_middle, sizeof(shown_middle));
 			}
 		}
 		for (int k = 0; k < 3; k++)
@@ -14387,6 +14362,7 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 			vertex->position[2] = fminf(fmaxf(corner.z, mesh->minimum.z), mesh->maximum.z);
 			normal = normalized(normal);
 			memcpy(vertex->normal, &normal, sizeof(float) * 3);
+			far_color_to_tangent(color, vertex->tangent);
 			// (how deep in the crown: the tangent's sign and size)
 			vertex->tangent[3] = 0.0f;
 			plant->along = 0.0f;
@@ -14400,10 +14376,7 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 				plant->height += plants[c]->height * shares[c];
 				plant->extra += plants[c]->extra * shares[c];
 			}
-			for (int c = 0; c < 2; c++)
-			{
-				vertex->uv[c] = shown_middle[c] + (corner_uvs[k][c] - middle_uv[c]) * shown;
-			}
+			memcpy(vertex->uv, middle_uv, sizeof(middle_uv));
 			mesh->leaf_triangle_indices[n * 3 + k] = (uint32_t)to;
 		}
 	}
@@ -14530,76 +14503,32 @@ static void keep_far_rings(const far_ring_t *rings, int first, int last, float m
 	}
 }
 
-// The place of the bark's picture that is most like all of it: a patch of
-// it whose mean colour is nearest the whole's (one place for all the far
-// wood: a colour, not a picture)
-static void bark_mean_place(const char *path, float uv_out[2])
+// The bark's picture's mean (as its smallest level has it; linear), one colour for all the far wood;
+// without one, the wood's plain colour
+static void bark_mean_color(const char *path, const float plain[3], float color_out[3])
 {
-	enum { PATCHES = 32, TAKEN = 8 };
-	static float patches[PATCHES][PATCHES][3];
 	int width = 0;
 	int height = 0;
 	uint8_t *pixels = path[0] != '\0' ? load_image(path, &width, &height) : NULL;
-	float mean[3] = { 0.0f, 0.0f, 0.0f };
-	float nearest = 1e9f;
+	double sums[3] = { 0.0, 0.0, 0.0 };
+	size_t count = (size_t)width * (size_t)height;
 
-	uv_out[0] = 0.5f;
-	uv_out[1] = 0.5f;
-	if (pixels == NULL || width < PATCHES || height < PATCHES)
+	for (int k = 0; k < 3; k++)
 	{
-		stbi_image_free(pixels);
-		return;
+		color_out[k] = powf(plain[k], 2.2f);
 	}
-	for (int j = 0; j < PATCHES; j++)
+	if (pixels != NULL && count > 0)
 	{
-		for (int i = 0; i < PATCHES; i++)
+		for (size_t i = 0; i < count; i++)
 		{
-			// (round the patch's middle, where the place will be)
-			int middle_x = (2 * i + 1) * width / (2 * PATCHES);
-			int middle_y = (2 * j + 1) * height / (2 * PATCHES);
-
-			memset(patches[j][i], 0, sizeof(patches[j][i]));
-			for (int y = 0; y < TAKEN; y++)
-			{
-				for (int x = 0; x < TAKEN; x++)
-				{
-					int at_x = (middle_x + (x - TAKEN / 2) * width / (PATCHES * TAKEN) + width) % width;
-					int at_y = (middle_y + (y - TAKEN / 2) * height / (PATCHES * TAKEN) + height) % height;
-
-					for (int k = 0; k < 3; k++)
-					{
-						patches[j][i][k] += powf((float)pixels[((size_t)at_y * (size_t)width + (size_t)at_x) * 4 + (size_t)k] / 255.0f, 2.2f)
-							/ (float)(TAKEN * TAKEN);
-					}
-				}
-			}
 			for (int k = 0; k < 3; k++)
 			{
-				mean[k] += patches[j][i][k] / (float)(PATCHES * PATCHES);
+				sums[k] += (double)pixels[i * 4 + (size_t)k] / 255.0;
 			}
 		}
-	}
-	// (the patch's mean, and its very middle, both near: near by the
-	// middle's texels are what is read, from further off the patch)
-	for (int j = 0; j < PATCHES; j++)
-	{
-		for (int i = 0; i < PATCHES; i++)
+		for (int k = 0; k < 3; k++)
 		{
-			const uint8_t *texel = &pixels[((size_t)((2 * j + 1) * height / (2 * PATCHES)) * (size_t)width + (size_t)((2 * i + 1) * width / (2 * PATCHES))) * 4];
-			float apart = 0.0f;
-
-			for (int k = 0; k < 3; k++)
-			{
-				float whole = powf(mean[k], 1.0f / 2.2f);
-
-				apart += fabsf(powf(patches[j][i][k], 1.0f / 2.2f) - whole) + fabsf((float)texel[k] / 255.0f - whole);
-			}
-			if (apart < nearest)
-			{
-				nearest = apart;
-				uv_out[0] = ((float)i + 0.5f) / (float)PATCHES;
-				uv_out[1] = ((float)j + 0.5f) / (float)PATCHES;
-			}
+			color_out[k] = powf((float)(sums[k] / (double)count), 2.2f);
 		}
 	}
 	stbi_image_free(pixels);
@@ -14609,7 +14538,7 @@ static void bark_mean_place(const char *path, float uv_out[2])
 // knees) and the branches that grow out of it, no others; as few rings as
 // they need, lit smoothly round, all of one colour. In place of all its
 // bark there
-static bool add_far_wood(mesh_t *mesh, const plant_mesh_t *plant, const char *bark_path, object_file_vertex_t **vertices_out,
+static bool add_far_wood(mesh_t *mesh, const plant_mesh_t *plant, const char *bark_path, const float plain[3], object_file_vertex_t **vertices_out,
 	object_file_plant_vertex_t **plant_vertices_out, object_file_snow_vertex_t **snow_vertices_out)
 {
 	size_t most = plant->bone_count * PLANT_BONE_POINTS * FAR_TRUNK_SIDES;
@@ -14617,13 +14546,13 @@ static bool add_far_wood(mesh_t *mesh, const plant_mesh_t *plant, const char *ba
 	size_t index_count = 0;
 	int trunks = 0;
 	int branches = 0;
-	float uv[2];
+	float color[3];
 
 	if (plant->bones == NULL || plant->bone_count == 0 || mesh->plant_vertices == NULL)
 	{
 		return false;
 	}
-	bark_mean_place(bark_path, uv);
+	bark_mean_color(bark_path, plain, color);
 	*vertices_out = checked_realloc(NULL, sizeof(object_file_vertex_t) * (vertex_count + most));
 	*plant_vertices_out = checked_realloc(NULL, sizeof(object_file_plant_vertex_t) * (vertex_count + most));
 	memcpy(*vertices_out, mesh->vertices, sizeof(object_file_vertex_t) * vertex_count);
@@ -14694,10 +14623,10 @@ static bool add_far_wood(mesh_t *mesh, const plant_mesh_t *plant, const char *ba
 				vertex->position[1] = fminf(fmaxf(place.y, mesh->minimum.y), mesh->maximum.y);
 				vertex->position[2] = fminf(fmaxf(place.z, mesh->minimum.z), mesh->maximum.z);
 				memcpy(vertex->normal, &out, sizeof(float) * 3);
-				memcpy(vertex->tangent, &heading, sizeof(float) * 3);
+				far_color_to_tangent(color, vertex->tangent);
 				vertex->tangent[3] = 1.0f;
-				vertex->uv[0] = uv[0];
-				vertex->uv[1] = uv[1];
+				vertex->uv[0] = 0.5f;
+				vertex->uv[1] = 0.5f;
 				(*plant_vertices_out)[vertex_count] = plant->plant_vertices[rings[i].vertex];
 				vertex_count++;
 			}
@@ -14920,7 +14849,7 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 	if (leaf_triangles_wanted > 0 && mesh->tree)
 	{
 		add_leaf_triangles(&inner, &atlas->atlas, &leaf_vertices, &leaf_plant_vertices, &leaf_snow_vertices);
-		add_far_wood(&inner, mesh, recipe->bark[0], &wood_vertices, &wood_plant_vertices, &wood_snow_vertices);
+		add_far_wood(&inner, mesh, recipe->bark[0], recipe->stalk_color[0] >= 0.0f ? recipe->stalk_color : plain_bark, &wood_vertices, &wood_plant_vertices, &wood_snow_vertices);
 	}
 	bool written = write_pobj(path, &inner, &references, material_textures,
 		recipe->stalk_color[0] >= 0.0f ? recipe->stalk_color : (mesh->tree ? plain_bark : plain_stalk), mesh->plant_materials,

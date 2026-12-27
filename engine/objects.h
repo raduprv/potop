@@ -824,7 +824,7 @@ typedef struct
 	// the cut out leaves'. NULL: not made
 	gpu_pipeline_t *plant_depth_pipelines[2];
 	gpu_pipeline_t *plant_leaves_lit_pipeline;  // after the leaves' depth: lit where they are the nearest (plant_leaves_lit.frag)
-	gpu_pipeline_t *plant_leaf_triangles_pipeline; // the far foliage's triangles, not cut out (object_model.h, leaf_triangles; NULL: as the cut out ones)
+	gpu_pipeline_t *plant_far_pipeline;         // the far foliage's triangles and the far wood (object_model.h, leaf_triangles, far_wood; plant_far.frag)
 	// The props' (triplanar or weathered materials, object_format.h:
 	// prop.vert, prop.frag); their shadows are the others'
 	// (all of these: the vertices packed, the materials by the texture table)

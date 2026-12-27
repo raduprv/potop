@@ -342,7 +342,8 @@ static gpu_shader_t *load_material_shader(const char *name, uint32_t samplers, u
 	// Makefile's SHADOWS_TABLE_SHADERS; the plain table ones if not built)
 	if (gpu_rays_available() && (SDL_strcmp(name, "object.frag") == 0 || SDL_strcmp(name, "prop.frag") == 0
 		|| SDL_strcmp(name, "building.frag") == 0 || SDL_strcmp(name, "rock.frag") == 0
-		|| SDL_strcmp(name, "plant_leaves.frag") == 0 || SDL_strcmp(name, "plant_bark.frag") == 0 || SDL_strcmp(name, "plant_leaves_lit.frag") == 0))
+		|| SDL_strcmp(name, "plant_leaves.frag") == 0 || SDL_strcmp(name, "plant_bark.frag") == 0 || SDL_strcmp(name, "plant_leaves_lit.frag") == 0
+		|| SDL_strcmp(name, "plant_far.frag") == 0))
 	{
 		gpu_shader_t *shader;
 
@@ -708,13 +709,32 @@ static bool create_model_pipelines(objects_t *objects)
 				lit.depth_write = false;
 				lit.depth_compare = SDL_GPU_COMPAREOP_EQUAL;
 				objects->plant_leaves_lit_pipeline = gpu_make_pipeline(&lit, "plants' leaves (lit after their depth)");
-				// (the far foliage's triangles: the same shader, which
-				// discards nothing, their own depth tested and written
-				// before it runs)
-				lit.depth_write = true;
-				lit.depth_compare = info.depth_compare;
-				objects->plant_leaf_triangles_pipeline = gpu_make_pipeline(&lit, "plants' far leaves (triangles)");
 				gpu_release_shader(lit_fragment);
+			}
+		}
+		// The far foliage's triangles and the far wood's prisms: their
+		// colours in their vertices, no texture of theirs read; nothing
+		// discarded, so their depth is tested before they are shaded
+		{
+			gpu_shader_t *far_vertex = load_material_shader("plant_far_packed.vert", 2, 0, 2);
+			gpu_shader_t *far_fragment = load_material_shader("plant_far.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+
+			if (far_vertex != NULL && far_fragment != NULL)
+			{
+				gpu_pipeline_info_t far_info = info;
+
+				far_info.vertex_shader = far_vertex;
+				far_info.fragment_shader = far_fragment;
+				far_info.alpha_to_coverage = false;
+				objects->plant_far_pipeline = gpu_make_pipeline(&far_info, "plants' far leaves and wood");
+			}
+			if (far_vertex != NULL)
+			{
+				gpu_release_shader(far_vertex);
+			}
+			if (far_fragment != NULL)
+			{
+				gpu_release_shader(far_fragment);
 			}
 		}
 		for (int cut_out = 0; cut_out < 2 && shaders[10] != NULL; cut_out++)
@@ -756,6 +776,7 @@ static bool create_model_pipelines(objects_t *objects)
 			{ objects->building_pipeline, "the buildings are drawn unweathered" },
 			{ objects->plant_pipeline, "the plants are not drawn" },
 			{ objects->plant_alpha_pipeline, "the plants' leaves are not drawn" },
+			{ objects->plant_far_pipeline, "the far plants made of triangles are not drawn" },
 			{ objects->plant_shadow_pipeline, "the plants cast no shadows" },
 		};
 
@@ -2257,7 +2278,7 @@ void objects_destroy(objects_t *objects)
 	{
 		gpu_pipeline_t *plant_pipelines[7] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
 			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1], objects->plant_leaves_lit_pipeline,
-			objects->plant_leaf_triangles_pipeline };
+			objects->plant_far_pipeline };
 
 		for (int i = 0; i < 7; i++)
 		{
@@ -7181,12 +7202,18 @@ typedef enum
 {
 	DRAW_OTHERS,                      // all but the plants (the camera's: and the props)
 	DRAW_PLANTS,
-	DRAW_LEAF_TRIANGLES,              // the camera's only: the plants' far foliage as triangles (the shadows draw them with the plants' wood)
+	DRAW_FAR_PLANTS,                  // the camera's only: the plants' far foliage as triangles and their far wood (the shadows draw them with the plants' wood)
 	DRAW_PROPS,                       // the camera's only (the shadows draw them with the others)
 	DRAW_BUILDINGS,                   // the same
 	DRAW_CUT_OUT_ONE_SIDED,           // the camera's alpha tested: a building's, not double sided (its details)
 	DRAW_ROCKS,                       // the camera's only: the props that are stone
 } draw_kind_t;
+
+// Whether it is a plant's far foliage or wood (plant_far.frag draws both)
+static bool far_plant(const object_material_t *material)
+{
+	return material->leaf_triangles || material->far_wood;
+}
 
 // A material the buildings' pipeline draws (for the camera)
 static bool building_material(const objects_t *objects, const object_model_t *model, const object_material_t *material)
@@ -7519,7 +7546,7 @@ static bool camera_cut_out(const object_material_t *material)
 
 static uint8_t draw_class(bool camera, bool alpha_tested, bool plants, draw_kind_t kind)
 {
-	return (uint8_t)((alpha_tested ? 1u : 0u) | (plants ? 2u : 0u) | (camera && (!plants || kind == DRAW_LEAF_TRIANGLES) ? (uint32_t)kind << 2 : 0u));
+	return (uint8_t)((alpha_tested ? 1u : 0u) | (plants ? 2u : 0u) | (camera && (!plants || kind == DRAW_FAR_PLANTS) ? (uint32_t)kind << 2 : 0u));
 }
 
 // Each draw's class for the pass prepared, once before its draw_models
@@ -7562,7 +7589,7 @@ static void classify_draws(objects_t *objects)
 		}
 		objects->draw_classes[d] = draw_class(camera, camera ? camera_cut_out(material) : material->alpha_tested, plants,
 			!camera ? DRAW_OTHERS : (!plants ? camera_draw_kind(objects, model, material)
-				: (material->leaf_triangles ? DRAW_LEAF_TRIANGLES : DRAW_PLANTS)));
+				: (far_plant(material) ? DRAW_FAR_PLANTS : DRAW_PLANTS)));
 	}
 }
 
@@ -7884,7 +7911,7 @@ static uint32_t camera_class(bool alpha_tested, bool plants, draw_kind_t kind)
 {
 	if (plants)
 	{
-		return kind == DRAW_LEAF_TRIANGLES ? 8u : (alpha_tested ? 6u : 3u);
+		return kind == DRAW_FAR_PLANTS ? 8u : (alpha_tested ? 6u : 3u);
 	}
 	if (!alpha_tested)
 	{
@@ -7945,7 +7972,7 @@ static void assign_draw_classes(objects_t *objects, uint32_t *draws)
 			if ((draws[4 * d + 3] & DRAW_POOLED_CAMERA) != 0u)
 			{
 				camera = camera_class(camera_cut_out(material), plants, !plants ? camera_draw_kind(objects, model, material)
-					: (material->leaf_triangles ? DRAW_LEAF_TRIANGLES : DRAW_PLANTS));
+					: (far_plant(material) ? DRAW_FAR_PLANTS : DRAW_PLANTS));
 			}
 			if ((draws[4 * d + 3] & DRAW_POOLED) != 0u)
 			{
@@ -8013,7 +8040,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 {
 	int draw_calls = 0;
 	int bound_model = -1;
-	bool plants = kind == DRAW_PLANTS || kind == DRAW_LEAF_TRIANGLES;
+	bool plants = kind == DRAW_PLANTS || kind == DRAW_FAR_PLANTS;
 	bool buildings = kind == DRAW_BUILDINGS;
 	material_uniforms_t material_uniforms;
 
@@ -8193,7 +8220,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		{
 			continue;
 		}
-		if (camera_drawn(objects->prepared_pass) && plants && material->leaf_triangles != (kind == DRAW_LEAF_TRIANGLES))
+		if (camera_drawn(objects->prepared_pass) && plants && far_plant(material) != (kind == DRAW_FAR_PLANTS))
 		{
 			continue;
 		}
@@ -8692,11 +8719,13 @@ static void draw_plant_leaves(objects_t *objects, gpu_render_pass_t *pass, bool 
 		gpu_timer_mark_begin(GPU_PASS_PLANT_LEAVES);
 		gpu_timer_count_begin(GPU_PASS_PLANT_LEAVES);
 	}
-	// (the far ones' triangles first: they hide what is behind them, and
+	// (the far ones, triangles and their wood, first: they hide what is behind them, and
 	// cost a card nothing where something hides them)
-	gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1]
-		: (objects->plant_leaf_triangles_pipeline != NULL ? objects->plant_leaf_triangles_pipeline : objects->plant_alpha_pipeline));
-	objects->draw_call_count += draw_models(objects, pass, false, DRAW_LEAF_TRIANGLES);
+	if (plants_unlit || objects->plant_far_pipeline != NULL)
+	{
+		gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1] : objects->plant_far_pipeline);
+		objects->draw_call_count += draw_models(objects, pass, false, DRAW_FAR_PLANTS);
+	}
 	gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1]
 		: (after_depth ? objects->plant_leaves_lit_pipeline
 			: objects->plant_alpha_pipeline));

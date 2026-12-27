@@ -149,8 +149,8 @@ SUBGROUP_BINARIES = $(SUBGROUP_SHADERS:%=data/shaders/spirv/%.subgroups.spv)
 # textures from the texture table (common.glsl, MATERIAL_TABLE): what the
 # game draws the objects with (the plain ones draw the actors, the wrecks'
 # pieces and the tools' previews)
-TABLE_SHADERS = object.frag object_shadow.frag plant_leaves.frag plant_bark.frag plant_leaves_lit.frag plant_depth.frag prop.frag prop_shell.frag building.frag rock.frag \
-	prop_packed.vert object_packed.vert plant_packed.vert building_packed.vert \
+TABLE_SHADERS = object.frag object_shadow.frag plant_leaves.frag plant_bark.frag plant_leaves_lit.frag plant_far.frag plant_depth.frag prop.frag prop_shell.frag building.frag rock.frag \
+	prop_packed.vert object_packed.vert plant_packed.vert plant_far_packed.vert building_packed.vert \
 	object_shadow_packed.vert plant_shadow_packed.vert prop_shell_packed.vert
 TABLE_BINARIES = $(TABLE_SHADERS:%=data/shaders/spirv/%.table.spv)
 
@@ -164,7 +164,7 @@ COPY_BINARIES = data/shaders/spirv/ambient_occlusion.frag.copy.spv
 WINDOW_SHADERS = terrain.frag
 WINDOW_BINARIES = $(WINDOW_SHADERS:%=data/shaders/spirv/%.window.spv)
 SHADOWS_SHADERS = terrain.frag grass.frag scatter_stones.frag
-SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag plant_leaves.frag plant_bark.frag plant_leaves_lit.frag
+SHADOWS_TABLE_SHADERS = object.frag prop.frag building.frag rock.frag plant_leaves.frag plant_bark.frag plant_leaves_lit.frag plant_far.frag
 # (and the ones drawn without the table, the actors' and the wrecks' pieces': lights.h's lights_load_lit_shader)
 LIGHT_SHADERS = object.frag plant.frag
 SHADOWS_BINARIES = $(SHADOWS_SHADERS:%=data/shaders/spirv/%.shadows.spv) $(SHADOWS_TABLE_SHADERS:%=data/shaders/spirv/%.table.shadows.spv) \

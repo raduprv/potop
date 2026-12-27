@@ -185,10 +185,13 @@
 // A plant's foliage far away as triangles of the leaves' colour, not cut
 // out (tools/potop_plant's --leaf-triangles: a trial): told by its name.
 // Only levels of detail (OBJECT_MATERIAL_LOD_MESHES, no indices of its
-// own), at the levels its foliage's cards have none
+// own), at the levels its foliage's cards have none. Its colour is in its
+// vertices, in the tangent's three (as a picture's, sRGB, times 2 less 1);
+// the tangent's fourth is the foliage's
 #define OBJECT_FILE_LEAF_TRIANGLES_MATERIAL "leaf_triangles"
 // The wood at those levels: the trunk and the branches that grow out of it
-// as prisms of one colour, in place of all its bark there
+// as prisms of one colour (in their tangents too), in place of all its bark
+// there
 #define OBJECT_FILE_FAR_WOOD_MATERIAL "far_wood"
 
 // texture kinds
