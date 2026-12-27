@@ -649,10 +649,12 @@ typedef struct
 	float high;                            // its top, at its middle
 	float slope[2];                        // a meter along x, z
 	float ragged;                          // how far its edge strays (1: a big slab's)
+	float gap;                             // how wide the cracks round it are (1: a stretch's)
 	uint32_t cracks;                       // whose edges are bent the same way: those of one road fit each other still
 	float slants;                          // how far its sides are from upright (0..1)
 	float place, along;                    // of its middle on the sheet (meters)
 	bool flipped;                          // half a turn on it
+	bool way;                              // a way's: its cracks go on into the next one
 } slab_t;
 
 // Its edge that way: how far from its middle
@@ -676,7 +678,7 @@ static float slab_reach(const slab_t *slab, float angle)
 	at[0] = way[0] * nearest;
 	at[1] = way[1] * nearest;
 	// (inward alone: it must not reach into the piece beside it)
-	nearest -= slab->ragged * (0.009f * (0.8f + noise(at[0] * 9.0f, at[1] * 9.0f, 0.5f, slab->seed)) + 0.006f * (0.8f + noise(at[0] * 60.0f, at[1] * 60.0f, 0.5f, slab->seed + 2u)));
+	nearest -= slab->gap * slab->ragged * (0.009f * (0.8f + noise(at[0] * 9.0f, at[1] * 9.0f, 0.5f, slab->seed)) + 0.006f * (0.8f + noise(at[0] * 60.0f, at[1] * 60.0f, 0.5f, slab->seed + 2u)));
 	return fmaxf(nearest, 0.02f);
 }
 
@@ -684,6 +686,19 @@ static float slab_reach(const slab_t *slab, float angle)
 static void bend_crack(const slab_t *slab, float *x, float *z)
 {
 	const float scales[3] = { 2.4f, 7.5f, 22.0f }, sizes[3] = { 0.085f, 0.036f, 0.013f }, was[2] = { *x, *z };
+
+	if (slab->way)
+	{
+		// (the same again every WAY_METERS: the next piece's go on from it)
+		float turn = TURN * was[1] / WAY_METERS, c = cosf(turn) * WAY_METERS / TURN, s = sinf(turn) * WAY_METERS / TURN;
+
+		for (int k = 0; k < 3; k++)
+		{
+			*x += slab->ragged * sizes[k] * noise(was[0] * scales[k], c * scales[k], s * scales[k], slab->cracks + 2u * (uint32_t)k);
+			*z += slab->ragged * sizes[k] * noise(was[0] * scales[k], c * scales[k], s * scales[k], slab->cracks + 2u * (uint32_t)k + 1u);
+		}
+		return;
+	}
 
 	for (int k = 0; k < 3; k++)
 	{
@@ -880,6 +895,7 @@ static void slab_shape(slab_t *slab, uint32_t seed, float half_x, float half_z, 
 		slab->outline[i][1] = half_z * far * sinf(angle);
 	}
 	slab->ragged = fminf(fminf(half_x, half_z) / 0.45f, 1.0f);
+	slab->gap = 1.0f;
 	slab->cracks = seed + 11u;
 	slab->slants = 0.35f;
 	slab->thick = 0.17f;
@@ -1097,10 +1113,188 @@ static void make_stretch(assembly_t *assembly, bool line)
 }
 
 // ---------------------------------------------------------------------------
+// A whole road's piece, from side to side
+
+#define WAY_ENDS 10
+#define WAY_INSIDE 10
+#define WAY_MOST_SITES 64
+
+typedef enum
+{
+	WAY_WHOLE,                             // cracked through, all of it there
+	WAY_HOLED,                             // a hole on one side of the line
+	WAY_WORN                               // one side of it gone to pieces
+} way_look_t;
+
+typedef struct
+{
+	float at[2];                           // x, z from its first end
+	bool own;                              // not the piece's before it or after it
+	bool gone;
+	float sunk;
+} way_site_t;
+
+static void way_site(way_site_t *sites, int *count, float x, float z, bool own, bool gone, float sunk)
+{
+	if (*count < WAY_MOST_SITES)
+	{
+		sites[(*count)++] = (way_site_t){ { x, z }, own, gone, sunk };
+	}
+}
+
+static void make_way(assembly_t *assembly, way_look_t look)
+{
+	// (about where two meet, z from there: the same for them all; then those between)
+	static const float ends[WAY_ENDS][2] = { { -2.02f, -0.55f }, { -1.90f, 0.28f }, { -1.16f, -0.17f }, { -1.00f, 0.70f }, { -0.27f, -0.47f }, { 0.24f, 0.38f }, { 0.93f, -0.72f }, { 1.12f, 0.08f }, { 1.88f, -0.32f }, { 2.02f, 0.56f } };
+	static const float inside[WAY_INSIDE][2] = { { -1.98f, 1.12f }, { -1.88f, 1.90f }, { -1.10f, 1.48f }, { -1.02f, 2.28f }, { -0.27f, 1.20f }, { 0.26f, 1.98f }, { 1.06f, 0.92f }, { 1.14f, 1.72f }, { 1.90f, 1.36f }, { 1.98f, 2.12f } };
+	const uint32_t cracks = 7701u, seed = next_seed(assembly);
+	const float hole[2] = { 1.08f, 1.55f };
+	way_site_t sites[WAY_MOST_SITES];
+	int count = 0;
+
+	for (int k = 0; k < WAY_ENDS; k++)
+	{
+		way_site(sites, &count, ends[k][0], ends[k][1], ends[k][1] >= 0.0f, false, 0.0f);
+		way_site(sites, &count, ends[k][0], ends[k][1] + WAY_METERS, ends[k][1] < 0.0f, false, 0.0f);
+	}
+	for (int k = 0; k < WAY_INSIDE; k++)
+	{
+		float stray = fabsf(inside[k][0]) < 0.5f ? 0.03f : 0.15f, x = inside[k][0] + stray * random_signed(seed, 10u + (uint32_t)k), z = inside[k][1] + 0.13f * random_signed(seed, 30u + (uint32_t)k);
+
+		if (look == WAY_HOLED && hypotf(x - hole[0], z - hole[1]) < 0.55f)
+		{
+			continue;
+		}
+		if (look == WAY_WORN && x > 1.6f)
+		{
+			continue;
+		}
+		way_site(sites, &count, x, z, true, false, 0.0f);
+	}
+	if (look == WAY_HOLED)
+	{
+		// (small ones round it, sunk toward it; its middle empty)
+		way_site(sites, &count, hole[0], hole[1], true, true, 0.0f);
+		for (int k = 0; k < 7; k++)
+		{
+			float angle = TURN * ((float)k + 0.35f * random_signed(seed, 50u + (uint32_t)k)) / 7.0f, far = 0.44f + 0.07f * random_signed(seed, 60u + (uint32_t)k);
+
+			way_site(sites, &count, hole[0] + far * cosf(angle), hole[1] + 1.15f * far * sinf(angle), true, k == 2, 0.026f);
+		}
+	}
+	else if (look == WAY_WORN)
+	{
+		for (int k = 0; k < 15; k++)
+		{
+			float x = 1.66f + 0.30f * (float)(k % 3) + 0.10f * random_signed(seed, 50u + (uint32_t)k), z = 0.98f + 0.32f * (float)(k / 3) + 0.10f * random_signed(seed, 70u + (uint32_t)k);
+
+			way_site(sites, &count, x, z, true, random_of(seed, 90u + (uint32_t)k) < 0.16f + 0.26f * (float)(k % 3), 0.012f + 0.014f * (float)(k % 3));
+		}
+	}
+	for (int k = 0; k < count; k++)
+	{
+		const way_site_t *site = &sites[k];
+		// (an end's own chances: the same in every piece, so that its edge and its neighbors' go together)
+		uint32_t own = hash((uint32_t)(int)lroundf(site->at[0] * 100.0f), (uint32_t)(int)lroundf(site->at[1] * 100.0f), 5u, seed);
+		float side = site->at[0] < 0.0f ? -1.0f : 1.0f, edge = WAY_HALF_WIDE + 0.14f * random_signed(own, 40u);
+		float outline[SLAB_MOST_CORNERS][2] = { { -edge, -1.2f }, { edge, -1.2f }, { edge, WAY_METERS + 1.2f }, { -edge, WAY_METERS + 1.2f } }, middle[2] = { 0.0f, 0.0f }, least = 0.0f, most = 0.0f;
+		slab_t slab;
+		int corners = 4;
+
+		if (!site->own || site->gone)
+		{
+			continue;
+		}
+		for (int other = 0; other < count && corners > 2; other++)
+		{
+			float way[2] = { sites[other].at[0] - site->at[0], sites[other].at[1] - site->at[1] }, size = hypotf(way[0], way[1]);
+
+			if (other == k)
+			{
+				continue;
+			}
+			way[0] /= size;
+			way[1] /= size;
+			corners = cut_outline(outline, corners, way, 0.5f * (way[0] * (site->at[0] + sites[other].at[0]) + way[1] * (site->at[1] + sites[other].at[1])));
+		}
+		if (corners < 3)
+		{
+			continue;
+		}
+		// (its outer edge not one line)
+		if (fabsf(site->at[0]) > 1.6f)
+		{
+			float slant = 0.35f * random_signed(own, 41u), normal[2] = { side * cosf(slant), sinf(slant) };
+
+			corners = cut_outline(outline, corners, normal, normal[0] * side * (edge - 0.05f) + normal[1] * site->at[1]);
+			if (corners < 3)
+			{
+				continue;
+			}
+		}
+		for (int i = 0; i < corners; i++)
+		{
+			middle[0] += outline[i][0] / (float)corners;
+			middle[1] += outline[i][1] / (float)corners;
+		}
+		slab_shape(&slab, own, 0.4f, 0.4f, 6);
+		slab.corners = corners;
+		memcpy(slab.outline, outline, sizeof(outline));
+		memcpy(slab.middle, middle, sizeof(middle));
+		slab.ragged = 1.0f;
+		slab.gap = 0.30f + 0.55f * random_of(own, 42u);
+		slab.cracks = cracks;
+		slab.way = true;
+		slab.slants = 0.05f;
+		slab.high = 0.075f + 0.007f * random_signed(own, 30u) - site->sunk - 0.022f * smooth_step(1.5f, 2.3f, fabsf(middle[0]));
+		slab.slope[0] = 0.014f * random_signed(own, 31u) - 0.020f * middle[0] / WAY_HALF_WIDE;
+		slab.slope[1] = 0.014f * random_signed(own, 32u);
+		if (site->sunk > 0.0f)
+		{
+			slab.slope[0] += 0.06f * random_signed(own, 33u);
+			slab.slope[1] += 0.06f * random_signed(own, 34u);
+		}
+		for (int i = 0; i < corners; i++)
+		{
+			least = fminf(least, outline[i][0]);
+			most = fmaxf(most, outline[i][0]);
+		}
+		if (fabsf(site->at[0]) < 0.5f)
+		{
+			// (the line, as in make_stretch: the picture goes on with the road)
+			slab.flipped = site->at[0] > 0.0f;
+			slab.place = LINE_AT + (slab.flipped ? -1.0f : 1.0f) * middle[0];
+			slab.along = (slab.flipped ? -1.0f : 1.0f) * middle[1];
+		}
+		// (its middle the object's)
+		slab.middle[1] -= 0.5f * WAY_METERS;
+		for (int i = 0; i < corners; i++)
+		{
+			slab.outline[i][1] -= 0.5f * WAY_METERS;
+		}
+		make_slab(assembly, &slab);
+	}
+	if (look == WAY_HOLED)
+	{
+		for (int k = 0; k < 6; k++)
+		{
+			chunk(assembly, hole[0] + 0.30f * part_any(assembly), hole[1] - 0.5f * WAY_METERS + 0.34f * part_any(assembly), 0.035f + 0.055f * part_chance(assembly), -0.03f, 0.35f);
+		}
+	}
+	else if (look == WAY_WORN)
+	{
+		for (int k = 0; k < 14; k++)
+		{
+			chunk(assembly, 1.75f + 0.80f * part_chance(assembly), 1.05f * part_any(assembly), 0.030f + 0.065f * part_chance(assembly), -0.01f, 0.35f);
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
 
 bool litter_kind(const char *name, litter_kind_t *kind)
 {
-	static const char *const names[LITTER_KIND_COUNT] = { "tire", "tire_pile_3", "tire_pile_5", "road_slab", "road_slab_line", "road_slabs_heaved", "road_chunks", "road_stretch", "road_stretch_line" };
+	static const char *const names[LITTER_KIND_COUNT] = { "tire", "tire_pile_3", "tire_pile_5", "road_slab", "road_slab_line", "road_slabs_heaved", "road_chunks", "road_stretch", "road_stretch_line", "road_way", "road_way_holed", "road_way_worn" };
 
 	for (int k = 0; k < LITTER_KIND_COUNT; k++)
 	{
@@ -1134,6 +1328,9 @@ static void make_litter(assembly_t *assembly, const rock_litter_t *litter)
 		case LITTER_ROAD_CHUNKS: make_chunks(assembly); break;
 		case LITTER_ROAD_STRETCH: make_stretch(assembly, false); break;
 		case LITTER_ROAD_STRETCH_LINE: make_stretch(assembly, true); break;
+		case LITTER_ROAD_WAY: make_way(assembly, WAY_WHOLE); break;
+		case LITTER_ROAD_WAY_HOLED: make_way(assembly, WAY_HOLED); break;
+		case LITTER_ROAD_WAY_WORN: make_way(assembly, WAY_WORN); break;
 		default: break;
 	}
 }

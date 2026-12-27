@@ -21,6 +21,7 @@
 
 #include <stdbool.h>
 
+#include "objects.h"
 #include "terrain.h"
 #include "terrain_renderer.h"
 
@@ -34,7 +35,15 @@
 // towards -Z), in place of the one before. False: no memory, no texture
 bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, float z, float yaw_degrees);
 
+// Lays an old asphalt road's pieces over the one just laid (the same place
+// given), end to end, each turned and tilted to the ground under it: objects
+// of the types road_way_1.. (tools/rock_roadside.h's ways; objects.ini), a
+// map saved with them there keeps them. How many; 0: no such types
+int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x, float z, float yaw_degrees);
+
 // Takes it away
 void road_test_clear(terrain_t *terrain, terrain_renderer_t *renderer);
+// ...and every asphalt piece there is
+void road_test_clear_asphalt(objects_t *objects);
 
 #endif

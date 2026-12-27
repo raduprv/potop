@@ -2092,6 +2092,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		if (has_first && SDL_strcmp(first, "off") == 0)
 		{
 			road_test_clear(&potop->world.terrain, &potop->world.renderer);
+			road_test_clear_asphalt(&potop->world.objects);
 			SDL_Log("The trial road is gone");
 		}
 		else
@@ -2100,8 +2101,17 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			float pitch;
 
 			camera_get_heading(&potop->camera, &yaw, &pitch);
+			road_test_clear_asphalt(&potop->world.objects);
 			if (road_test_lay(&potop->world.terrain, &potop->world.renderer, potop->camera.eye_position.x, potop->camera.eye_position.z, yaw))
 			{
+				if (has_first && SDL_strcmp(first, "asphalt") == 0)
+				{
+					int pieces = road_test_lay_asphalt(&potop->world.terrain, &potop->world.objects, potop->camera.eye_position.x,
+						potop->camera.eye_position.z, yaw);
+
+					SDL_Log(pieces > 0 ? "%d pieces of asphalt on it: objects, a map saved now keeps them (road_test off takes them away)"
+						: "road_test asphalt: %d pieces, no road_way_1 to road_way_4 in objects.ini, or not their models", pieces);
+				}
 				SDL_Log("A trial road, 100 m from here onwards (road_test off: none; gpu_times' terrain and grass place tell what it costs)");
 			}
 			else

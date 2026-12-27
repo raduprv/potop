@@ -26,3 +26,17 @@ litter road_stretch seed 6
 
 part road_stretch_line 6 12
 litter road_stretch_line seed 7
+
+# A whole road, 3.2 m of it each along z: any of them goes on into any other
+
+part road_way_1 0 20
+litter road_way seed 11
+
+part road_way_2 8 20
+litter road_way seed 12
+
+part road_way_3 16 20
+litter road_way_holed seed 13
+
+part road_way_4 24 20
+litter road_way_worn seed 14

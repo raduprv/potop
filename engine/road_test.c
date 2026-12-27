@@ -28,6 +28,26 @@ typedef struct
 	float z;
 } road_point_t;
 
+// Its middle: an S, bending to one side and back
+static void road_points(road_point_t points[ROAD_POINT_COUNT], float x, float z, float yaw_degrees)
+{
+	const float segment_meters = ROAD_LENGTH_METERS / (float)(ROAD_POINT_COUNT - 1);
+	float yaw = yaw_degrees * SDL_PI_F / 180.0f;
+	float at_x = x - SDL_sinf(yaw) * ROAD_FIRST_METERS;
+	float at_z = z - SDL_cosf(yaw) * ROAD_FIRST_METERS;
+
+	for (int i = 0; i < ROAD_POINT_COUNT; i++)
+	{
+		float share = ((float)i + 0.5f) / (float)(ROAD_POINT_COUNT - 1);
+		float heading = yaw + ROAD_BEND_RADIANS * SDL_sinf(2.0f * SDL_PI_F * share);
+
+		points[i].x = at_x;
+		points[i].z = at_z;
+		at_x -= SDL_sinf(heading) * segment_meters;
+		at_z -= SDL_cosf(heading) * segment_meters;
+	}
+}
+
 // The nearest spot of the road to (x, z): how far to its side (positive to
 // its right), how far from its nearer end (negative past it), its side's
 // direction
@@ -218,7 +238,6 @@ void road_test_clear(terrain_t *terrain, terrain_renderer_t *renderer)
 
 bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, float z, float yaw_degrees)
 {
-	const float segment_meters = ROAD_LENGTH_METERS / (float)(ROAD_POINT_COUNT - 1);
 	const float texel_meters = 1.0f / ROAD_TEXTURE_TEXELS_PER_METER;
 	road_point_t points[ROAD_POINT_COUNT];
 	float minimum_x = 1e30f;
@@ -250,26 +269,13 @@ bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, fl
 		gpu_vram_name(renderer->road_texture, "road trial");
 	}
 
-	// Its middle: an S, bending to one side and back
+	road_points(points, x, z, yaw_degrees);
+	for (int i = 0; i < ROAD_POINT_COUNT; i++)
 	{
-		float yaw = yaw_degrees * SDL_PI_F / 180.0f;
-		float at_x = x - SDL_sinf(yaw) * ROAD_FIRST_METERS;
-		float at_z = z - SDL_cosf(yaw) * ROAD_FIRST_METERS;
-
-		for (int i = 0; i < ROAD_POINT_COUNT; i++)
-		{
-			float share = ((float)i + 0.5f) / (float)(ROAD_POINT_COUNT - 1);
-			float heading = yaw + ROAD_BEND_RADIANS * SDL_sinf(2.0f * SDL_PI_F * share);
-
-			points[i].x = at_x;
-			points[i].z = at_z;
-			minimum_x = SDL_min(minimum_x, at_x);
-			minimum_z = SDL_min(minimum_z, at_z);
-			maximum_x = SDL_max(maximum_x, at_x);
-			maximum_z = SDL_max(maximum_z, at_z);
-			at_x -= SDL_sinf(heading) * segment_meters;
-			at_z -= SDL_cosf(heading) * segment_meters;
-		}
+		minimum_x = SDL_min(minimum_x, points[i].x);
+		minimum_z = SDL_min(minimum_z, points[i].z);
+		maximum_x = SDL_max(maximum_x, points[i].x);
+		maximum_z = SDL_max(maximum_z, points[i].z);
 	}
 
 	// Its texture, the road in the middle of the window
@@ -326,4 +332,199 @@ bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, fl
 		}
 	}
 	return true;
+}
+
+// --- Asphalt ----------------------------------------------------------------
+
+// A piece (tools/rock_roadside.h: WAY_METERS along its z, WAY_HALF_WIDE)
+#define WAY_METERS 3.2f
+#define WAY_HALF_WIDE 2.35f
+#define WAY_KINDS 4
+#define WAY_MOST_PIECES 48
+#define WAY_ACROSS_SAMPLES 7
+#define WAY_ALONG_SAMPLES 5
+// The ground may come so far over a piece's foot (its top is some 7 cm
+// over it), and the road be raised at most so much to clear it
+#define WAY_GROUND_OVER_METERS 0.04f
+#define WAY_MOST_RAISED_METERS 0.30f
+// The object's own tilt (objects_update_rotation: its flatten times this)
+#define FLATTEN_RADIANS 1.4f
+
+// Where one piece ends and the next begins
+typedef struct
+{
+	float x;
+	float z;
+	float side_x;                  // the road's right there
+	float side_z;
+	float height;                  // the ground's there, the mean across the road
+	float roll;                    // its rise a meter to the right
+	float raised;
+} way_joint_t;
+
+static int way_types(const objects_t *objects, int types_out[WAY_KINDS])
+{
+	int count = 0;
+
+	for (int i = 0; i < WAY_KINDS; i++)
+	{
+		char name[32];
+		int type;
+
+		SDL_snprintf(name, sizeof(name), "road_way_%d", i + 1);
+		type = object_types_find(&objects->types, name);
+		if (type >= 0 && objects->types.types[type].model >= 0)
+		{
+			types_out[count++] = type;
+		}
+	}
+	return count;
+}
+
+// The road so many meters from its start (straight on past its end)
+static way_joint_t joint_at(const terrain_t *terrain, const road_point_t *points, float along)
+{
+	const float segment_meters = ROAD_LENGTH_METERS / (float)(ROAD_POINT_COUNT - 1);
+	int i = SDL_clamp((int)(along / segment_meters), 0, ROAD_POINT_COUNT - 2);
+	float share = along / segment_meters - (float)i;
+	float way_x = (points[i + 1].x - points[i].x) / segment_meters;
+	float way_z = (points[i + 1].z - points[i].z) / segment_meters;
+	way_joint_t joint = { 0 };
+	float square = 0.0f;
+
+	joint.x = points[i].x + share * (points[i + 1].x - points[i].x);
+	joint.z = points[i].z + share * (points[i + 1].z - points[i].z);
+	joint.side_x = -way_z;
+	joint.side_z = way_x;
+	for (int k = 0; k < WAY_ACROSS_SAMPLES; k++)
+	{
+		float across = WAY_HALF_WIDE * (2.0f * (float)k / (float)(WAY_ACROSS_SAMPLES - 1) - 1.0f);
+		float height = terrain_sample_height_meters(terrain, joint.x + joint.side_x * across, joint.z + joint.side_z * across);
+
+		joint.height += height / (float)WAY_ACROSS_SAMPLES;
+		joint.roll += height * across;
+		square += across * across;
+	}
+	joint.roll /= square;
+	return joint;
+}
+
+void road_test_clear_asphalt(objects_t *objects)
+{
+	int types[WAY_KINDS];
+	int type_count = way_types(objects, types);
+
+	for (int k = 0; k < objects->instance_count; k++)
+	{
+		for (int i = 0; i < type_count; i++)
+		{
+			if (objects->instances[k].type == types[i])
+			{
+				objects_kill(objects, k);
+				break;
+			}
+		}
+	}
+}
+
+int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x, float z, float yaw_degrees)
+{
+	road_point_t points[ROAD_POINT_COUNT];
+	way_joint_t joints[WAY_MOST_PIECES + 1];
+	int types[WAY_KINDS];
+	int type_count = way_types(objects, types);
+	int piece_count = 0;
+	int laid = 0;
+	int before = -1;
+	float along = 0.0f;
+
+	if (type_count == 0)
+	{
+		return 0;
+	}
+	road_points(points, x, z, yaw_degrees);
+	joints[0] = joint_at(terrain, points, 0.0f);
+	while (piece_count < WAY_MOST_PIECES && along + WAY_METERS <= ROAD_LENGTH_METERS)
+	{
+		// (a piece's length is along the slope: a shorter step over the map)
+		way_joint_t next = joint_at(terrain, points, along + WAY_METERS);
+		float rise = (next.height - joints[piece_count].height) / WAY_METERS;
+
+		along += WAY_METERS / SDL_sqrtf(1.0f + rise * rise);
+		joints[++piece_count] = joint_at(terrain, points, along);
+	}
+
+	// Raised where the ground between two joints would come through
+	for (int i = 0; i < piece_count; i++)
+	{
+		float most = 0.0f;
+
+		for (int j = 0; j < WAY_ALONG_SAMPLES; j++)
+		{
+			float share = (float)j / (float)(WAY_ALONG_SAMPLES - 1);
+			float height = joints[i].height + share * (joints[i + 1].height - joints[i].height);
+			float roll = 0.5f * (joints[i].roll + joints[i + 1].roll);
+
+			for (int k = 0; k < WAY_ACROSS_SAMPLES; k++)
+			{
+				float across = WAY_HALF_WIDE * (2.0f * (float)k / (float)(WAY_ACROSS_SAMPLES - 1) - 1.0f);
+				float at_x = joints[i].x + share * (joints[i + 1].x - joints[i].x) + joints[i].side_x * across;
+				float at_z = joints[i].z + share * (joints[i + 1].z - joints[i].z) + joints[i].side_z * across;
+
+				most = SDL_max(most, terrain_sample_height_meters(terrain, at_x, at_z) - height - roll * across - WAY_GROUND_OVER_METERS);
+			}
+		}
+		most = SDL_min(most, WAY_MOST_RAISED_METERS);
+		joints[i].raised = SDL_max(joints[i].raised, most);
+		joints[i + 1].raised = SDL_max(joints[i + 1].raised, most);
+	}
+
+	for (int i = 0; i < piece_count; i++)
+	{
+		const way_joint_t *from = &joints[i];
+		const way_joint_t *to = &joints[i + 1];
+		float way_x = to->x - from->x;
+		float way_z = to->z - from->z;
+		float length = SDL_sqrtf(way_x * way_x + way_z * way_z);
+		float from_height = from->height + from->raised;
+		float to_height = to->height + to->raised;
+		uint32_t chance = (uint32_t)i * 2654435761u ^ (uint32_t)(int32_t)(x * 16.0f) * 0x8DA6B343u ^ (uint32_t)(int32_t)(z * 16.0f) * 0xD8163841u;
+		int kind;
+
+		chance ^= chance >> 15;
+		chance *= 0x5BD1E995u;
+		chance ^= chance >> 13;
+		// (mostly the whole ones, the first two; the same not twice in a row)
+		kind = (int)((chance & 0xFFu) < 170u ? (chance >> 8) & 1u : 2u + ((chance >> 8) & 1u)) % type_count;
+		if (kind == before)
+		{
+			kind = (kind + 1) % type_count;
+		}
+		before = kind;
+		if (length < 0.1f || !objects_add(objects, terrain, types[kind], 0.5f * (from->x + to->x), 0.5f * (from->z + to->z), SDL_atan2f(way_x, way_z), 1.0f, 0))
+		{
+			continue;
+		}
+		{
+			object_instance_t *instance = &objects->instances[objects->instance_count - 1];
+			float rise = (to_height - from_height) / length;
+			float roll = 0.5f * (from->roll + to->roll);
+			// The ground's rise along x and z: what it is up the road and to its right
+			float right_x = -way_z / length;
+			float right_z = way_x / length;
+			float rise_x = rise * way_x / length + roll * right_x;
+			float rise_z = rise * way_z / length + roll * right_z;
+			float steep = SDL_sqrtf(rise_x * rise_x + rise_z * rise_z);
+
+			instance->lift_meters = 0.5f * (from_height + to_height) - instance->ground_height;
+			instance->y = instance->ground_height + instance->lift_meters;
+			// (it tips the way the ground falls)
+			instance->flatten = SDL_atanf(steep) / FLATTEN_RADIANS;
+			instance->flatten_yaw = SDL_atan2f(-rise_x, -rise_z);
+			objects_update_rotation(instance);
+			objects_touch(objects, objects->instance_count - 1);
+			laid++;
+		}
+	}
+	return laid;
 }

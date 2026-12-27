@@ -6,6 +6,12 @@
 //
 //   sheet road
 //   litter road_slab|road_slab_line|road_slabs_heaved|road_chunks|road_stretch|road_stretch_line [seed N]
+//   litter road_way|road_way_holed|road_way_worn [seed N]
+//
+// The ways are a whole road's, side to side, WAY_METERS of it along z: any
+// of them goes on into any other. The cracks run from one into the next
+// (each keeps the pieces whose middles are on its own side), so that no
+// seam runs across the road where they meet
 //
 // The slabs' feet are in the ground: their tops stand some centimeters over
 // it. A painted line runs along z
@@ -20,7 +26,9 @@
 #include "rock_planks.h"
 
 #define ROCK_MAX_LITTER 16
-#define LITTER_REACH 2.4f                  // none reaches farther from its middle (meters)
+#define LITTER_REACH 2.8f                  // none reaches farther from its middle (meters)
+#define WAY_METERS 3.2f                    // how long a way's piece is
+#define WAY_HALF_WIDE 2.35f
 
 typedef enum
 {
@@ -33,6 +41,9 @@ typedef enum
 	LITTER_ROAD_CHUNKS,
 	LITTER_ROAD_STRETCH,
 	LITTER_ROAD_STRETCH_LINE,
+	LITTER_ROAD_WAY,
+	LITTER_ROAD_WAY_HOLED,
+	LITTER_ROAD_WAY_WORN,
 	LITTER_KIND_COUNT,
 } litter_kind_t;
 
