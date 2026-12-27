@@ -486,9 +486,6 @@ things come first.
 
 ## Far trees of triangles: what is left of the trial (27 Dec)
 
-- Level 3 of triangles too (now cards again after level 2's triangles):
-  some 1000 larger ones and the trunk alone as a prism, how many told on the command
-  line (--leaf-triangles-far N,X); the same plant_far shader.
 - Voxels for level 3 were tried and taken out (b3cf964, 2849c42 in git; 28
   Dec): a square facing the eye for each full cell of 20 cm, 13 thousand an
   oak. They looked like the tree, but all the oaks at that level: 46 fps

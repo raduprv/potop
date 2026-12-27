@@ -2000,9 +2000,11 @@ typedef struct
 	// NULL: none), a material of their own
 	uint32_t *leaf_triangle_indices;
 	size_t leaf_triangle_index_count;
+	size_t leaf_triangle_far_index_count; // after those: level of detail 3's, fewer and larger (0: none)
 	// ...and its wood there as prisms (add_far_wood)
 	uint32_t *far_wood_indices;
 	size_t far_wood_index_count;
+	size_t far_trunk_index_count;      // after those: the trunk's alone, level of detail 3's (0: none)
 } mesh_t;
 
 #define BARK_LEVEL_STALK 255
@@ -11323,12 +11325,12 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 	}
 	if (mesh->leaf_triangle_index_count > 0)
 	{
-		header.index_count += (uint32_t)mesh->leaf_triangle_index_count;
+		header.index_count += (uint32_t)(mesh->leaf_triangle_index_count + mesh->leaf_triangle_far_index_count);
 		material_count++;
 	}
 	if (mesh->far_wood_index_count > 0)
 	{
-		header.index_count += (uint32_t)mesh->far_wood_index_count;
+		header.index_count += (uint32_t)(mesh->far_wood_index_count + mesh->far_trunk_index_count);
 		material_count++;
 	}
 	header.material_count = material_count;
@@ -11362,8 +11364,8 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		}
 		fwrite(mesh->indices[m], sizeof(uint32_t), written, file);
 	}
-	fwrite(mesh->leaf_triangle_indices, sizeof(uint32_t), mesh->leaf_triangle_index_count, file);
-	fwrite(mesh->far_wood_indices, sizeof(uint32_t), mesh->far_wood_index_count, file);
+	fwrite(mesh->leaf_triangle_indices, sizeof(uint32_t), mesh->leaf_triangle_index_count + mesh->leaf_triangle_far_index_count, file);
+	fwrite(mesh->far_wood_indices, sizeof(uint32_t), mesh->far_wood_index_count + mesh->far_trunk_index_count, file);
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		object_file_material_t material;
@@ -11434,11 +11436,12 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		}
 		fwrite(&material, sizeof(material), 1, file);
 	}
-	// The level 2 of its own of the leaves, then of the wood
+	// The levels 2 and 3 of their own of the leaves, then of the wood
 	for (int which = 0; which < 2; which++)
 	{
 		bool wood = which == 1;
 		size_t index_count = wood ? mesh->far_wood_index_count : mesh->leaf_triangle_index_count;
+		size_t far_index_count = wood ? mesh->far_trunk_index_count : mesh->leaf_triangle_far_index_count;
 		object_file_material_t material;
 
 		if (index_count == 0)
@@ -11451,7 +11454,8 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 			| (wood ? 0u : OBJECT_MATERIAL_DOUBLE_SIDED | OBJECT_MATERIAL_LIGHTING_NORMALS);
 		material.index_offset = offset;
 		material.lod_index_count[1] = (uint32_t)index_count;
-		offset += (uint32_t)index_count;
+		material.lod_index_count[2] = (uint32_t)far_index_count;
+		offset += (uint32_t)(index_count + far_index_count);
 		for (int k = 0; k < 4; k++)
 		{
 			material.base_color[k] = 1.0f;
@@ -14050,6 +14054,34 @@ void plant_stalk_color(const plant_recipe_t *recipe, int kind, float color_out[3
 	memcpy(color_out, kind >= 0 && plant_kind_is_tree(kind) ? plain_bark : plain_stalk, sizeof(float) * 3);
 }
 
+// Nothing left of a material at a level of detail (0 to 2: levels 1 to 3)
+static void empty_level(mesh_t *mesh, int m, int level)
+{
+	if (mesh->lod_meshes)
+	{
+		size_t before = mesh->index_count[m];
+		size_t after = 0;
+
+		for (int k = 0; k < 3; k++)
+		{
+			before += k < level ? mesh->lod_mesh_index_count[m][k] : 0;
+			after += k > level ? mesh->lod_mesh_index_count[m][k] : 0;
+		}
+		if (after > 0)
+		{
+			memmove(&mesh->indices[m][before], &mesh->indices[m][before + mesh->lod_mesh_index_count[m][level]], sizeof(uint32_t) * after);
+		}
+		mesh->lod_mesh_index_count[m][level] = 0;
+		return;
+	}
+	for (int k = 0; k < 3 && !mesh->lods[m]; k++)
+	{
+		mesh->lod_index_count[m][k] = (uint32_t)mesh->index_count[m];
+	}
+	mesh->lod_index_count[m][level] = 0;
+	mesh->lods[m] = true;
+}
+
 // The triangles' leaf in all, times the cards': at 1.2 the crown had holes
 // the cards have not (a triangle lies over others where it falls)
 #define LEAF_TRIANGLES_THICKER 1.9f
@@ -14061,13 +14093,22 @@ void plant_stalk_color(const plant_recipe_t *recipe, int kind, float color_out[3
 // on a little into them, then black): the cards' picture's smaller levels
 // have them in, and darken by it
 #define LEAF_COLOR_GAPS 0.5f
-static int leaf_triangles_wanted = 0;
-static float leaf_triangles_thicker = LEAF_TRIANGLES_THICKER;
+// Level of detail 3's, where not told how many
+#define LEAF_TRIANGLES_FAR 1000
+// (of levels 2 and 3)
+static int leaf_triangles_wanted[2] = { 0, LEAF_TRIANGLES_FAR };
+static float leaf_triangles_thicker[2] = { LEAF_TRIANGLES_THICKER, LEAF_TRIANGLES_THICKER };
 
 void plant_set_leaf_triangles(int count, float thicker)
 {
-	leaf_triangles_thicker = thicker > 0.0f ? thicker : LEAF_TRIANGLES_THICKER;
-	leaf_triangles_wanted = count > 0 ? count : 0;
+	leaf_triangles_thicker[0] = thicker > 0.0f ? thicker : LEAF_TRIANGLES_THICKER;
+	leaf_triangles_wanted[0] = count > 0 ? count : 0;
+}
+
+void plant_set_leaf_triangles_far(int count, float thicker)
+{
+	leaf_triangles_thicker[1] = thicker > 0.0f ? thicker : LEAF_TRIANGLES_THICKER;
+	leaf_triangles_wanted[1] = count > 0 ? count : 0;
 }
 
 // Whether the atlas's texel at u, v is there (not cut out)
@@ -14151,7 +14192,8 @@ static void far_color_to_tangent(const float color[3], float tangent_out[4])
 	}
 }
 
-// The foliage at level of detail 2 as triangles of the leaves' colour
+// The foliage at a level of detail (1: level 2, 2: level 3, fewer and
+// larger ones) as triangles of the leaves' colour
 // (plant_set_leaf_triangles), in place of its cards there. Each stands
 // where a leaf is on a card, lying about as the card does; all of them
 // alike in area, and in all as much as the cards' leaves (their area, less
@@ -14160,14 +14202,16 @@ static void far_color_to_tangent(const float color[3], float tangent_out[4])
 // it): that of a small patch of the card's picture where it stands, so they
 // differ as much as the picture does. (All of the
 // leaves' mean, the crown was flat beside the cards' speckled one)
-static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_vertex_t **vertices_out,
+static bool add_leaf_triangles(mesh_t *mesh, int level, const atlas_t *atlas, object_file_vertex_t **vertices_out,
 	object_file_plant_vertex_t **plant_vertices_out, object_file_snow_vertex_t **snow_vertices_out)
 {
 	enum { COVER_TRIES = 48, PLACE_TRIES = 64, COLOR_TRIES = 12 };
 	size_t first = 0;
 	size_t count = mesh->index_count[MATERIAL_FOLIAGE];
 	size_t source_vertices = mesh->vertex_count;
-	int wanted = leaf_triangles_wanted;
+	int wanted = leaf_triangles_wanted[level - 1];
+	float thicker = leaf_triangles_thicker[level - 1];
+	size_t index_first = level == 1 ? 0 : mesh->leaf_triangle_index_count;
 	uint32_t *cards;
 	float *reached;
 	float total = 0.0f;
@@ -14176,8 +14220,12 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 
 	if (mesh->lod_meshes)
 	{
-		first = count + mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][0];
-		count = mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][1];
+		first = count;
+		for (int k = 0; k < level; k++)
+		{
+			first += mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][k];
+		}
+		count = mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][level];
 	}
 	if (wanted <= 0 || count < 3 || mesh->plant_vertices == NULL || atlas->pixels == NULL)
 	{
@@ -14231,13 +14279,13 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 		*snow_vertices_out = calloc(source_vertices + (size_t)wanted * 3, sizeof(object_file_snow_vertex_t));
 		memcpy(*snow_vertices_out, mesh->snow_vertices, sizeof(object_file_snow_vertex_t) * source_vertices);
 	}
-	mesh->leaf_triangle_indices = checked_realloc(NULL, sizeof(uint32_t) * (size_t)wanted * 3);
+	mesh->leaf_triangle_indices = checked_realloc(mesh->leaf_triangle_indices, sizeof(uint32_t) * (index_first + (size_t)wanted * 3));
 	// (a little more than the cards have: far away their alpha is kept up,
 	// plant_body.glsl, and they look the thicker for it)
-	total *= leaf_triangles_thicker;
+	total *= thicker;
 	for (size_t t = 0; t < count; t++)
 	{
-		reached[t] *= leaf_triangles_thicker;
+		reached[t] *= thicker;
 	}
 	// (an even sided triangle's side, of its area)
 	size = sqrtf(total / (float)wanted * 4.0f / sqrtf(3.0f));
@@ -14325,7 +14373,7 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 				- (corners[2]->uv[0] - corners[0]->uv[0]) * (corners[1]->uv[1] - corners[0]->uv[1]));
 			float place_uv[2] = { middle_uv[0], middle_uv[1] };
 
-			reach_texels = (int)(LEAF_COLOR_METERS * (float)atlas->size * sqrtf(card_uv / fmaxf(sqrtf(dot(card, card)), 1e-9f)) + 0.5f);
+			reach_texels = (int)(LEAF_COLOR_METERS * (level == 1 ? 1.0f : 2.0f) * (float)atlas->size * sqrtf(card_uv / fmaxf(sqrtf(dot(card, card)), 1e-9f)) + 0.5f);
 			for (int i = 0; i < COLOR_TRIES && !leaf_color_round(atlas, place_uv, reach_texels, color); i++)
 			{
 				random_in_triangle(shares);
@@ -14377,31 +14425,18 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 				plant->extra += plants[c]->extra * shares[c];
 			}
 			memcpy(vertex->uv, middle_uv, sizeof(middle_uv));
-			mesh->leaf_triangle_indices[n * 3 + k] = (uint32_t)to;
+			mesh->leaf_triangle_indices[index_first + (size_t)(n * 3 + k)] = (uint32_t)to;
 		}
 	}
-	mesh->leaf_triangle_index_count = (size_t)wanted * 3;
+	*(level == 1 ? &mesh->leaf_triangle_index_count : &mesh->leaf_triangle_far_index_count) = (size_t)wanted * 3;
 	mesh->vertices = *vertices_out;
 	mesh->plant_vertices = *plant_vertices_out;
 	mesh->snow_vertices = *snow_vertices_out;
 	mesh->vertex_count = source_vertices + (size_t)wanted * 3;
-	printf("Level of detail 2's leaves: %d triangles of %.0f cm in place of %zu cut out ones (%.1f square meters of leaf)\n", wanted,
+	printf("Level of detail %d's leaves: %d triangles of %.0f cm in place of %zu cut out ones (%.1f square meters of leaf)\n", level + 1, wanted,
 		(double)(size * 100.0f), count, (double)total);
 	// The cards gone from that level
-	if (mesh->lod_meshes)
-	{
-		memmove(cards, &cards[count * 3], sizeof(uint32_t) * mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][2]);
-		mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][1] = 0;
-	}
-	else
-	{
-		for (int k = 0; k < 3 && !mesh->lods[MATERIAL_FOLIAGE]; k++)
-		{
-			mesh->lod_index_count[MATERIAL_FOLIAGE][k] = (uint32_t)mesh->index_count[MATERIAL_FOLIAGE];
-		}
-		mesh->lod_index_count[MATERIAL_FOLIAGE][1] = 0;
-		mesh->lods[MATERIAL_FOLIAGE] = true;
-	}
+	empty_level(mesh, MATERIAL_FOLIAGE, level);
 	free(reached);
 	return true;
 }
@@ -14547,6 +14582,8 @@ static bool add_far_wood(mesh_t *mesh, const plant_mesh_t *plant, const char *ba
 	int trunks = 0;
 	int branches = 0;
 	float color[3];
+	uint32_t *trunk_indices;
+	size_t trunk_index_count = 0;
 
 	if (plant->bones == NULL || plant->bone_count == 0 || mesh->plant_vertices == NULL)
 	{
@@ -14557,7 +14594,9 @@ static bool add_far_wood(mesh_t *mesh, const plant_mesh_t *plant, const char *ba
 	*plant_vertices_out = checked_realloc(NULL, sizeof(object_file_plant_vertex_t) * (vertex_count + most));
 	memcpy(*vertices_out, mesh->vertices, sizeof(object_file_vertex_t) * vertex_count);
 	memcpy(*plant_vertices_out, mesh->plant_vertices, sizeof(object_file_plant_vertex_t) * vertex_count);
-	mesh->far_wood_indices = checked_realloc(NULL, sizeof(uint32_t) * most * 6);
+	// (twice the room: the trunk's again after them all)
+	mesh->far_wood_indices = checked_realloc(NULL, sizeof(uint32_t) * most * 12);
+	trunk_indices = checked_realloc(NULL, sizeof(uint32_t) * most * 6);
 	for (size_t b = 0; b < plant->bone_count; b++)
 	{
 		const plant_bone_t *bone = &plant->bones[b];
@@ -14637,6 +14676,11 @@ static bool add_far_wood(mesh_t *mesh, const plant_mesh_t *plant, const char *ba
 
 				memcpy(&mesh->far_wood_indices[index_count], corners, sizeof(corners));
 				index_count += 6;
+				if (bone->trunk)
+				{
+					memcpy(&trunk_indices[trunk_index_count], corners, sizeof(corners));
+					trunk_index_count += 6;
+				}
 			}
 			before = first;
 			any = true;
@@ -14654,34 +14698,25 @@ static bool add_far_wood(mesh_t *mesh, const plant_mesh_t *plant, const char *ba
 	mesh->plant_vertices = *plant_vertices_out;
 	mesh->vertex_count = vertex_count;
 	mesh->far_wood_index_count = index_count;
+	// (level 3: the trunk alone, under its triangles)
+	if (mesh->leaf_triangle_far_index_count > 0)
+	{
+		memcpy(&mesh->far_wood_indices[index_count], trunk_indices, sizeof(uint32_t) * trunk_index_count);
+		mesh->far_trunk_index_count = trunk_index_count;
+	}
+	free(trunk_indices);
 	if (index_count == 0)
 	{
 		return false;
 	}
-	// The bark gone from that level
-	for (int which = 0; which < 2; which++)
+	// The bark gone from that level, and from level 3 where it has its own
+	for (int level = 1; level < (mesh->far_trunk_index_count > 0 ? 3 : 2); level++)
 	{
-		int m = which == 0 ? MATERIAL_TRUNK : MATERIAL_BARK;
-		size_t count = mesh->lod_meshes ? mesh->lod_mesh_index_count[m][1] : (mesh->lods[m] ? mesh->lod_index_count[m][1] : mesh->index_count[m]);
-
-		printf("Level of detail 2's %s: %zu triangles of bark gone\n", which == 0 ? "trunk" : "branches", count / 3);
-		if (mesh->lod_meshes)
-		{
-			uint32_t *own = &mesh->indices[m][mesh->index_count[m] + mesh->lod_mesh_index_count[m][0]];
-
-			memmove(own, &own[count], sizeof(uint32_t) * mesh->lod_mesh_index_count[m][2]);
-			mesh->lod_mesh_index_count[m][1] = 0;
-			continue;
-		}
-		for (int k = 0; k < 3 && !mesh->lods[m]; k++)
-		{
-			mesh->lod_index_count[m][k] = (uint32_t)mesh->index_count[m];
-		}
-		mesh->lod_index_count[m][1] = 0;
-		mesh->lods[m] = true;
+		empty_level(mesh, MATERIAL_TRUNK, level);
+		empty_level(mesh, MATERIAL_BARK, level);
 	}
-	printf("Level of detail 2's wood: %zu triangles, prisms (%d trunk%s and %d branches out of it)\n", index_count / 3, trunks,
-		trunks == 1 ? "" : "s", branches);
+	printf("Level of detail 2's wood: %zu triangles, prisms (%d trunk%s and %d branches out of it); level 3's: %zu, the trunk\n",
+		index_count / 3, trunks, trunks == 1 ? "" : "s", branches, mesh->far_trunk_index_count / 3);
 	return true;
 }
 
@@ -14842,13 +14877,17 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 	object_file_vertex_t *leaf_vertices = NULL;
 	object_file_plant_vertex_t *leaf_plant_vertices = NULL;
 	object_file_snow_vertex_t *leaf_snow_vertices = NULL;
+	object_file_vertex_t *far_leaf_vertices = NULL;
+	object_file_plant_vertex_t *far_leaf_plant_vertices = NULL;
+	object_file_snow_vertex_t *far_leaf_snow_vertices = NULL;
 	object_file_vertex_t *wood_vertices = NULL;
 	object_file_plant_vertex_t *wood_plant_vertices = NULL;
 	object_file_snow_vertex_t *wood_snow_vertices = NULL;
 
-	if (leaf_triangles_wanted > 0 && mesh->tree)
+	if (leaf_triangles_wanted[0] > 0 && mesh->tree)
 	{
-		add_leaf_triangles(&inner, &atlas->atlas, &leaf_vertices, &leaf_plant_vertices, &leaf_snow_vertices);
+		add_leaf_triangles(&inner, 1, &atlas->atlas, &leaf_vertices, &leaf_plant_vertices, &leaf_snow_vertices);
+		add_leaf_triangles(&inner, 2, &atlas->atlas, &far_leaf_vertices, &far_leaf_plant_vertices, &far_leaf_snow_vertices);
 		add_far_wood(&inner, mesh, recipe->bark[0], recipe->stalk_color[0] >= 0.0f ? recipe->stalk_color : plain_bark, &wood_vertices, &wood_plant_vertices, &wood_snow_vertices);
 	}
 	bool written = write_pobj(path, &inner, &references, material_textures,
@@ -14861,6 +14900,9 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 	free(leaf_vertices);
 	free(leaf_plant_vertices);
 	free(leaf_snow_vertices);
+	free(far_leaf_vertices);
+	free(far_leaf_plant_vertices);
+	free(far_leaf_snow_vertices);
 	free(inner.leaf_triangle_indices);
 	free(wood_vertices);
 	free(wood_plant_vertices);
