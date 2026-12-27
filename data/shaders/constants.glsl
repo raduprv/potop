@@ -18,4 +18,7 @@
 #define MATERIAL_ARID 11
 #define MATERIAL_COUNT 12
 // No material, a cover alone: a road there (materials.h)
+// The map's cover byte as the card has it, where a road runs: the cover's
+// number and this, or MATERIAL_ROAD where there is none (materials.h)
+#define MATERIAL_ROAD_OVER 128
 #define MATERIAL_ROAD 254

@@ -148,12 +148,28 @@ float road_coverage(float amount, float crumbs, float pixel_meters)
 	return smoothstep(crumbs - width, crumbs + width, amount * (1.0 + 2.0 * width) - width);
 }
 
+// A cell's cover byte: whether a road runs there; what the cell shows (its
+// cover, its base where it has none: the road itself is laid over)
+bool terrain_map_road(int cover)
+{
+	return cover >= MATERIAL_ROAD_OVER && cover <= MATERIAL_ROAD;
+}
+
+int terrain_map_shown(int cover, int base)
+{
+	if (cover >= MATERIAL_ROAD)
+	{
+		return min(base, MATERIAL_COUNT - 1);
+	}
+	return cover >= MATERIAL_ROAD_OVER ? cover - MATERIAL_ROAD_OVER : cover;
+}
+
 // The map's materials round a spot (grid_position: in cells): the four
 // cells about it, by how near (a cell's cover over its base); the same
 // material in two of them counts once. The spot is moved about a cell and
 // a half by noise first, so borders between cells wander instead of
-// following the grid. road: a road in one of them (its cells show their
-// base: the road itself is laid over, terrain.frag)
+// following the grid. road: a road in one of them (laid over what
+// they show, terrain.frag)
 void terrain_map_slots(sampler2D material_map, vec2 grid_position, float map_size, out int ids[MATERIAL_SLOTS],
 	out float weights[MATERIAL_SLOTS], out bool road)
 {
@@ -168,12 +184,13 @@ void terrain_map_slots(sampler2D material_map, vec2 grid_position, float map_siz
 	// (gather order: (0, 1), (1, 1), (1, 0), (0, 0))
 	vec4 nearness = vec4((1.0 - along.x) * along.y, along.x * along.y, along.x * (1.0 - along.y), (1.0 - along.x) * (1.0 - along.y));
 
-	road = any(equal(ivec4(covers), ivec4(MATERIAL_ROAD)));
+	road = false;
 	[[unroll]] for (int i = 0; i < 4; i++)
 	{
 		int cover = int(covers[i]);
 
-		ids[i] = cover < MATERIAL_ROAD ? cover : min(int(bases[i]), MATERIAL_COUNT - 1);
+		road = road || terrain_map_road(cover);
+		ids[i] = terrain_map_shown(cover, int(bases[i]));
 		weights[i] = nearness[i];
 	}
 	[[unroll]] for (int i = 1; i < 4; i++)

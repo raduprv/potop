@@ -59,7 +59,8 @@ struct terrain_upload_slot_s
 // The shaders' constants (constants.glsl) must still match
 _Static_assert(MATERIAL_GRASS == 0 && MATERIAL_DIRT == 1 && MATERIAL_ROCK == 2 && MATERIAL_SAND == 3 && MATERIAL_CLAY == 4
 	&& MATERIAL_SNOW == 5 && MATERIAL_SILT == 6 && MATERIAL_NEEDLES == 7 && MATERIAL_LEAVES == 8 && MATERIAL_TRAMPLED == 9
-	&& MATERIAL_TRAMPLED_DIRT == 10 && MATERIAL_ARID == 11 && MATERIAL_COUNT == 12, "update data/shaders/constants.glsl");
+	&& MATERIAL_TRAMPLED_DIRT == 10 && MATERIAL_ARID == 11 && MATERIAL_COUNT == 12 && MATERIAL_COUNT + MATERIAL_ROAD_OVER < MATERIAL_ROAD && MATERIAL_ROAD == 254
+	&& MATERIAL_ROAD_OVER == 128, "update data/shaders/constants.glsl");
 
 // The per frame block of terrain.frag (terrain_block), std140
 typedef struct
@@ -1143,14 +1144,15 @@ static void upload_materials(terrain_renderer_t *renderer, terrain_t *terrain, c
 				size_t index = (size_t)terrain_index(terrain, chunk_x * TERRAIN_CHUNK_SIZE, chunk_y * TERRAIN_CHUNK_SIZE + y);
 
 				SDL_memcpy(renderer->material_staging + (size_t)y * row_bytes, terrain->materials + index * TERRAIN_MATERIAL_BYTES, row_bytes);
-				// (a road in place of whatever cover the cell has)
+				// (a road told in the cover's byte, with the cover: MATERIAL_ROAD_OVER)
 				for (int x = 0; x < TERRAIN_CHUNK_SIZE; x++)
 				{
 					uint8_t *cell = &renderer->material_staging[(size_t)y * row_bytes + (size_t)x * TERRAIN_MATERIAL_BYTES];
 
 					if (cell[MATERIAL_MAP_SPARE] == MATERIAL_ROAD)
 					{
-						cell[MATERIAL_MAP_COVER] = MATERIAL_ROAD;
+						cell[MATERIAL_MAP_COVER] = cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? MATERIAL_ROAD
+							: (uint8_t)(cell[MATERIAL_MAP_COVER] + MATERIAL_ROAD_OVER);
 					}
 				}
 			}

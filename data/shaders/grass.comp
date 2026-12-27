@@ -324,12 +324,14 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 		// (the gather's order: (0, 1), (1, 1), (1, 0), (0, 0))
 		vec4 nearness = vec4((1.0 - within.x) * within.y, within.x * within.y, within.x * (1.0 - within.y), (1.0 - within.x) * (1.0 - within.y));
 		float grass_share = 0.0;
+		bool road_about = false;
 
 		for (int k = 0; k < 4; k++)
 		{
 			int cover = int(covers[k]);
-			int shown = cover < MATERIAL_ROAD ? cover : int(bases[k]);
+			int shown = terrain_map_shown(cover, int(bases[k]));
 
+			road_about = road_about || terrain_map_road(cover);
 			grass_share += shown == MATERIAL_GRASS ? nearness[k] : 0.0;
 		}
 		// (below a half: past the side, in the other ground)
@@ -342,7 +344,7 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 
 		// The trial road (terrain.frag draws it): none on its dirt,
 		// short between the ruts and beside them
-		if (road_window.w > 0.5 && any(equal(ivec4(covers), ivec4(MATERIAL_ROAD))))
+		if (road_window.w > 0.5 && road_about)
 		{
 			float verge;
 			float from_middle;

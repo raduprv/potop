@@ -62,6 +62,8 @@ typedef enum
 // A road there (the material map's cover as the GPU has it, no material:
 // the shaders draw the road over the base, road_test.h)
 #define MATERIAL_ROAD 254
+// (...with a cover there: the cover's number and this)
+#define MATERIAL_ROAD_OVER 128
 
 #define MATERIAL_MAX_VARIANTS 3
 // (each its variants, and a macro texture, a relief and a wet texture of its own)
