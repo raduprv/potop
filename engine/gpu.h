@@ -1,5 +1,5 @@
-// The GPU, through SDL_GPU (Vulkan on Linux, Android and Windows; Metal on
-// Macs; D3D12 possible). One device for the whole game, kept in `gpu`
+// The GPU, through the engine's own Vulkan 1.3 backend (gpu_backend.h,
+// gpu_vulkan.c). One device for the whole game, kept in `gpu`
 // below: the renderers draw into the passes the frame opens, and their
 // uploads wait in a staging area until the next copy pass.
 //
@@ -18,8 +18,8 @@
 // picture rendered into a texture is sampled with v = 0.5 - 0.5 * y.
 //
 // Shaders are GLSL, compiled to SPIR-V by `make shaders` into
-// data/shaders/spirv/ (see the Makefile); their resources follow SDL_GPU's
-// layout: vertex shaders take their textures from set 0 and uniform
+// data/shaders/spirv/ (see the Makefile); their resources follow a
+// fixed layout: vertex shaders take their textures from set 0 and uniform
 // blocks from set 1, fragment shaders from sets 2 and 3 (common.glsl has
 // macros for both).
 
@@ -59,11 +59,6 @@ typedef struct
 	SDL_GPUSampleCount scene_sample_count;
 	uint32_t scene_samples;
 	bool vsync;
-	// Vulkan 1.1 asked for (SDL 3.4's Vulkan options; not with older SDL,
-	// or if the device refused): the compute shaders' subgroup variants
-	// (*.comp.subgroups.spv: one atomic a subgroup, not one a thread) may
-	// be loaded
-	bool vulkan_11;
 
 	// The frame being recorded (NULL between frames)
 	SDL_GPUCommandBuffer *command_buffer;
@@ -307,13 +302,10 @@ typedef struct
 SDL_GPUGraphicsPipeline *gpu_make_pipeline(const gpu_pipeline_info_t *info, const char *name);
 
 // ---------------------------------------------------------------------------
-// Drawing inside a pass, without SDL_GPU's names (docs/claude/05_vulkan_plan.md:
-// the renderers are moved onto these one file at a time, and then the
-// GPU underneath changed from SDL_GPU to Vulkan without touching them).
-// While SDL_GPU is underneath, the types are SDL_GPU's own under other
-// names, so a file that has moved and one that has not hand each other
-// textures and passes as they are. Formats, compare operations and the
-// like keep SDL_GPU's constants for good: a vocabulary, not a dependency.
+// Drawing inside a pass (docs/claude/05_vulkan_plan.md). The types, the
+// formats, the compare operations and the like are SDL_GPU's handles and
+// constants under the layer's names: a vocabulary, not a dependency (none
+// of SDL's GPU library runs).
 
 typedef SDL_GPUTexture gpu_texture_t;
 typedef SDL_GPUBuffer gpu_buffer_t;
@@ -358,9 +350,8 @@ typedef struct gpu_group_t gpu_group_t;
 gpu_group_t *gpu_group_create(gpu_level_t level, const char *name);
 void gpu_group_release(gpu_group_t *group);
 // Where the group's textures (and its buffers) start among a stage's, as
-// its shaders number them: their X_FIRST (common.glsl), 0 unless set. Only
-// SDL_GPU needs it, which numbers a stage's textures in one row; under
-// Vulkan each level is a set of its own, counted from 0
+// its shaders number them: their X_FIRST (common.glsl), 0 unless set. A
+// stage's textures are numbered in one row
 void gpu_group_first_slots(gpu_group_t *group, gpu_stage_t stage, uint32_t first_texture, uint32_t first_buffer);
 // Slot (from 0, within the group) of a stage: a texture with the sampler
 // it is read through; a storage buffer the shaders read
@@ -407,8 +398,7 @@ void gpu_pass_viewport(gpu_render_pass_t *pass, float x, float y, float width, f
 void gpu_pass_scissor(gpu_render_pass_t *pass, int x, int y, int width, int height);
 
 // Moments marked in the frame's commands, read back as times on the card's
-// own clock (the engine's own Vulkan backend alone: SDL_GPU has no such
-// thing). gpu_timestamps_begin_frame, once a frame before any mark: begins
+// own clock (where the card has timers). gpu_timestamps_begin_frame, once a frame before any mark: begins
 // the frame's set and gives the times of the set marked some frames ago,
 // in nanoseconds, a slot each (0: not marked that frame, or not there
 // yet); false: no such clock here. gpu_timestamp marks a slot where the
@@ -420,7 +410,7 @@ bool gpu_timestamps_begin_frame(uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS]);
 void gpu_timestamp(uint32_t slot);
 
 // Whether anything of some draws reached the picture: the card asked (an
-// occlusion query; the engine's own Vulkan backend alone). A few slots a
+// occlusion query). A few slots a
 // frame. gpu_occlusion_begin_frame, once a frame before any pass: begins
 // the frame's set and gives the answers of a set of a few frames ago, a
 // slot each: known (the slot was asked that frame and its answer is
@@ -435,7 +425,7 @@ void gpu_occlusion_begin(uint32_t slot);
 void gpu_occlusion_end(uint32_t slot);
 
 // What the card did for some draws, counted by it (a pipeline statistics
-// query; the engine's own Vulkan backend alone, where the card has them):
+// query, where the card has them):
 // the triangles given, the vertices shaded, the triangles past the
 // clipping, the fragments shaded. As the occlusion's above:
 // gpu_statistics_begin_frame once a frame before any pass, giving the
@@ -456,7 +446,7 @@ bool gpu_statistics_begin_frame(bool known[GPU_STATISTICS_SLOTS], uint64_t count
 void gpu_statistics_begin(uint32_t slot);
 void gpu_statistics_end(uint32_t slot);
 
-// The texture table (the engine's own Vulkan backend alone): every texture
+// The texture table (a card without what it takes is refused): every texture
 // put in it can be read by any vertex or fragment shader, by the slot it
 // was given (common.glsl, TABLE_SET), with nothing bound for it by the
 // draw: a draw's material becomes a number. gpu_table_take gives the first
@@ -482,7 +472,6 @@ void gpu_statistics_end(uint32_t slot);
 // gpu_table_changes: counts up whenever a slot's texture or sampler is
 // released, for who keeps slots in records to know to look at them again
 #define GPU_TABLE_NONE 0xFFFFFFFFu
-bool gpu_table_available(void);
 uint32_t gpu_table_take(uint32_t count);
 bool gpu_table_put(uint32_t slot, gpu_texture_t *texture, gpu_sampler_t *sampler);
 void gpu_table_give_back(uint32_t first, uint32_t count);
@@ -509,12 +498,10 @@ gpu_texture_t *gpu_create_multisampled_texture(SDL_GPUTextureFormat format, uint
 // The plain way, for a renderer that draws a few times a frame (a pass
 // over the screen, a debug view): what its shaders read given slot by
 // slot, with no group to keep; a pass described with SDL_GPU's own
-// structs, which like its constants are the layer's vocabulary until the
-// Vulkan backend is the only one. What is bound this way stays bound
+// structs, which like its constants are the layer's vocabulary. What is bound this way stays bound
 // through the pass's pipelines until bound over. A renderer that draws
-// hundreds of times a frame keeps groups instead (the objects): under
-// Vulkan a group is a set written once, a plain bind a set written at the
-// draw.
+// hundreds of times a frame keeps groups instead, or the texture
+// table's numbers (the objects).
 typedef SDL_GPUBufferBinding gpu_buffer_binding_t;
 
 gpu_render_pass_t *gpu_pass_begin_described(const SDL_GPUColorTargetInfo *colors, uint32_t color_count, const SDL_GPUDepthStencilTargetInfo *depth);
@@ -536,10 +523,10 @@ void gpu_draw_indirect(gpu_render_pass_t *pass, gpu_buffer_t *arguments, uint32_
 // A group whose slots are not a row from a first one in some pipeline's
 // shaders: where each of its slots sits there, stage by stage, or
 // GPU_SLOT_NONE for one those shaders do not read. Kept with the pipeline
-// it describes (made once). Only SDL_GPU needs it, which numbers a
-// stage's textures in one row and the shaders' numbers grew by hand: the
+// it describes (made once). A stage's textures are
+// numbered in one row and the shaders' numbers grew by hand: the
 // material's color at 3, its maps at 5 to 7, the clouds' shadow between
-// them at 4. Under Vulkan a group is a set and the map is not looked at
+// them at 4
 #define GPU_SLOT_NONE (-1)
 
 typedef struct
@@ -785,7 +772,7 @@ void gpu_fence_release(gpu_fence_t *fence);
 void gpu_release_shader(gpu_shader_t *shader);
 void gpu_release_pipeline(gpu_pipeline_t *pipeline);
 
-// OpenGL style clip space (depth -1..1, what math3d makes) to SDL_GPU's
+// OpenGL style clip space (depth -1..1, what math3d makes) to the card's
 // (depth 0..1): for matrices that place vertices on the screen or in a
 // shadow map. Matrices only used to look things up keep OpenGL's
 void gpu_clip_matrix(const float gl[16], float out[16]);

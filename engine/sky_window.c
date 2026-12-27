@@ -55,7 +55,7 @@ static bool make_ready(sky_window_t *window)
 {
 	gpu_compute_layout_t layout;
 
-	if (window->failed || !gpu_rays_available() || !gpu_table_available())
+	if (window->failed || !gpu_rays_available())
 	{
 		return false;
 	}

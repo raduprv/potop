@@ -577,7 +577,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 	if (!world->rays_started)
 	{
 		world->rays_started = true;
-		if (gpu_rays_available() && gpu_table_available())
+		if (gpu_rays_available())
 		{
 			world->ray_scene.on = true;
 			// (and the local lights' shadows by them: the console's light_shadows off)

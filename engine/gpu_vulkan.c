@@ -363,8 +363,6 @@ struct SDL_GPUDevice
 	// then: a wait, and its compiler's threads busy): how many frames have
 	// been shown, how many pipelines were made since the first few hundred
 	uint64_t frames_shown;
-	bool table_wanted;                 // the card can: the device made with what it takes
-	bool table_available;
 	VkDescriptorSetLayout table_layout;
 	VkDescriptorPool table_pool;
 	VkDescriptorSet table_set;
@@ -1015,6 +1013,7 @@ static bool create_logical_device(void)
 	uint32_t found_count = 0;
 	bool swapchain = false;
 	bool rate_extension = false;
+	bool table_possible;
 	VkResult result;
 
 	vkGetPhysicalDeviceFeatures(vk->physical, &supported);
@@ -1039,12 +1038,13 @@ static bool create_logical_device(void)
 	features.features.shaderStorageImageExtendedFormats = supported.shaderStorageImageExtendedFormats;
 	features_13.dynamicRendering = VK_TRUE;
 	features_13.synchronization2 = VK_TRUE;
-	// The texture table, where the card has all it takes: an array of
-	// textures of no fixed size read by a number that changes within a
-	// draw, written while bound, its unused slots left empty
+	// The texture table (the objects are drawn by it: a card without what it
+	// takes is refused): an array of textures of no fixed size read by a
+	// number that changes within a draw, written while bound, its unused
+	// slots left empty
 	vkGetPhysicalDeviceFeatures2(vk->physical, &supported_2);
 	vkGetPhysicalDeviceProperties2(vk->physical, &properties_2);
-	vk->table_wanted = SDL_getenv("POTOP_NO_TABLE") == NULL && supported.shaderSampledImageArrayDynamicIndexing
+	table_possible = supported.shaderSampledImageArrayDynamicIndexing
 		&& supported_12.runtimeDescriptorArray && supported_12.shaderSampledImageArrayNonUniformIndexing
 		&& supported_12.descriptorBindingPartiallyBound && supported_12.descriptorBindingSampledImageUpdateAfterBind
 		&& supported_12.descriptorBindingUpdateUnusedWhilePending
@@ -1055,21 +1055,22 @@ static bool create_logical_device(void)
 		&& properties_12.maxPerStageDescriptorUpdateAfterBindSampledImages >= TABLE_SLOTS
 		&& properties_12.maxDescriptorSetUpdateAfterBindSamplers >= TABLE_SLOTS
 		&& properties_12.maxDescriptorSetUpdateAfterBindSampledImages >= TABLE_SLOTS;
+	if (!table_possible)
+	{
+		return fail("the card or its driver has not what the texture table takes (descriptor indexing)", VK_ERROR_FEATURE_NOT_PRESENT);
+	}
 	// (a call of as many draws as a buffer on the card says)
 	vk->indirect_count = supported_12.drawIndirectCount && supported.multiDrawIndirect;
 	features_12.drawIndirectCount = vk->indirect_count ? VK_TRUE : VK_FALSE;
-	if (vk->table_wanted)
-	{
-		features.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
-		features_12.descriptorIndexing = VK_TRUE;
-		features_12.runtimeDescriptorArray = VK_TRUE;
-		features_12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
-		features_12.descriptorBindingPartiallyBound = VK_TRUE;
-		features_12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
-		features_12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
-		features_12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
-		features_11.shaderDrawParameters = VK_TRUE;
-	}
+	features.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
+	features_12.descriptorIndexing = VK_TRUE;
+	features_12.runtimeDescriptorArray = VK_TRUE;
+	features_12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+	features_12.descriptorBindingPartiallyBound = VK_TRUE;
+	features_12.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+	features_12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+	features_12.descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE;
+	features_11.shaderDrawParameters = VK_TRUE;
 	vkEnumerateDeviceExtensionProperties(vk->physical, NULL, &found_count, NULL);
 	found = SDL_calloc(SDL_max(found_count, 1u), sizeof(*found));
 	vkEnumerateDeviceExtensionProperties(vk->physical, NULL, &found_count, found);
@@ -1103,7 +1104,7 @@ static bool create_logical_device(void)
 	// descriptor written while bound, as the table's others), ray query,
 	// buffers' addresses
 	vk->rays_wanted = false;
-	if (ray_extensions == 3 && vk->table_wanted && SDL_getenv("POTOP_NO_RAYS") == NULL)
+	if (ray_extensions == 3 && SDL_getenv("POTOP_NO_RAYS") == NULL)
 	{
 		VkPhysicalDeviceRayQueryFeaturesKHR query_supported = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
 		VkPhysicalDeviceAccelerationStructureFeaturesKHR structure_supported =
@@ -1248,9 +1249,8 @@ static bool create_uniform_layouts(void)
 	return vkCreateDescriptorPool(vk->device, &pool, NULL, &vk->uniform_pool) == VK_SUCCESS;
 }
 
-// The texture table's layout, pool and set (none where the card cannot:
-// the engine then draws as it did, by textures bound for each draw)
-static void create_table(void)
+// The texture table's layout, pool and set
+static bool create_table(void)
 {
 	// (the textures, and the draws' records: backend_table_records; where
 	// the rays are on, the scene's structure, read by the fragment
@@ -1279,31 +1279,33 @@ static void create_table(void)
 		VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT, 1, binding_count, pool_sizes };
 	VkDescriptorSetAllocateInfo allocate = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
 
-	if (!vk->table_wanted || vkCreateDescriptorSetLayout(vk->device, &layout, NULL, &vk->table_layout) != VK_SUCCESS)
+	if (vkCreateDescriptorSetLayout(vk->device, &layout, NULL, &vk->table_layout) != VK_SUCCESS)
 	{
 		vk->table_layout = VK_NULL_HANDLE;
-		return;
+		SDL_SetError("Vulkan: no layout for the texture table");
+		return false;
 	}
 	if (vkCreateDescriptorPool(vk->device, &pool, NULL, &vk->table_pool) != VK_SUCCESS)
 	{
 		vk->table_pool = VK_NULL_HANDLE;
-		return;
+		SDL_SetError("Vulkan: no pool for the texture table");
+		return false;
 	}
 	allocate.descriptorPool = vk->table_pool;
 	allocate.descriptorSetCount = 1;
 	allocate.pSetLayouts = &vk->table_layout;
-	vk->table_available = vkAllocateDescriptorSets(vk->device, &allocate, &vk->table_set) == VK_SUCCESS;
-	vk->rays = vk->rays_wanted && vk->table_available;
-}
-
-bool backend_table_available(SDL_GPUDevice *device)
-{
-	return device->table_available;
+	if (vkAllocateDescriptorSets(vk->device, &allocate, &vk->table_set) != VK_SUCCESS)
+	{
+		SDL_SetError("Vulkan: no room for the texture table");
+		return false;
+	}
+	vk->rays = vk->rays_wanted;
+	return true;
 }
 
 Uint32 backend_table_slots(SDL_GPUDevice *device)
 {
-	return device->table_available ? TABLE_SLOTS : 0;
+	return TABLE_SLOTS;
 }
 
 Uint32 backend_table_take(SDL_GPUDevice *device, Uint32 count)
@@ -1311,7 +1313,7 @@ Uint32 backend_table_take(SDL_GPUDevice *device, Uint32 count)
 	uint64_t oldest;
 	uint32_t run = 0;
 
-	if (!device->table_available || count == 0 || count > TABLE_SLOTS)
+	if (count == 0 || count > TABLE_SLOTS)
 	{
 		return SDL_MAX_UINT32;
 	}
@@ -1353,7 +1355,7 @@ bool backend_table_write(SDL_GPUDevice *device, Uint32 slot, SDL_GPUTexture *tex
 
 	// (only what rests readable by a shader: a slot is read with no pass
 	// told of it, nothing moves its texture there)
-	if (!device->table_available || slot >= TABLE_SLOTS || !device->table_used[slot] || texture->resting != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	if (slot >= TABLE_SLOTS || !device->table_used[slot] || texture->resting != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
 	{
 		return false;
 	}
@@ -1369,10 +1371,6 @@ bool backend_table_write(SDL_GPUDevice *device, Uint32 slot, SDL_GPUTexture *tex
 
 void backend_table_give_back(SDL_GPUDevice *device, Uint32 first, Uint32 count)
 {
-	if (!device->table_available)
-	{
-		return;
-	}
 	for (uint32_t slot = first; slot < TABLE_SLOTS && slot - first < count; slot++)
 	{
 		if (device->table_used[slot])
@@ -1388,7 +1386,7 @@ void backend_table_records(SDL_GPUDevice *device, SDL_GPUBuffer *buffer)
 	VkDescriptorBufferInfo info = { buffer != NULL ? buffer->buffer : VK_NULL_HANDLE, 0, VK_WHOLE_SIZE };
 	VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
 
-	if (!device->table_available || buffer == NULL)
+	if (buffer == NULL)
 	{
 		return;
 	}
@@ -1414,7 +1412,7 @@ void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word)
 	}
 }
 
-SDL_GPUDevice *backend_create_device(SDL_GPUShaderFormat format_flags, bool debug_mode, const char *name)
+SDL_GPUDevice *backend_create_device(bool debug_mode)
 {
 	if (vk != NULL)
 	{
@@ -1492,15 +1490,13 @@ SDL_GPUDevice *backend_create_device(SDL_GPUShaderFormat format_flags, bool debu
 			return NULL;
 		}
 	}
-	create_table();
-	SDL_Log("Vulkan: %s (the engine's own backend%s%s%s)", vk->properties.deviceName, vk->debug ? ", validated" : "",
-		vk->table_available ? "" : ", no texture table", vk->rays ? ", rays" : "");
+	if (!create_table())
+	{
+		backend_destroy_device(vk);
+		return NULL;
+	}
+	SDL_Log("Vulkan: %s%s%s", vk->properties.deviceName, vk->debug ? ", validated" : "", vk->rays ? ", rays" : "");
 	return vk;
-}
-
-SDL_GPUDevice *backend_create_device_with_properties(SDL_PropertiesID props)
-{
-	return backend_create_device(SDL_GPU_SHADERFORMAT_SPIRV, SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false), NULL);
 }
 
 const char *backend_get_device_driver(SDL_GPUDevice *device)
@@ -3147,7 +3143,7 @@ SDL_GPUGraphicsPipeline *backend_create_graphics_pipeline(SDL_GPUDevice *device,
 	// (the texture table after the stages' own sets, for the shaders that
 	// read it)
 	set_layouts[TABLE_SET] = device->table_layout;
-	layout_info.setLayoutCount = device->table_available ? TABLE_SET + 1 : 4;
+	layout_info.setLayoutCount = TABLE_SET + 1;
 	layout_info.pSetLayouts = set_layouts;
 	layout_info.pushConstantRangeCount = 1;
 	layout_info.pPushConstantRanges = &draw_word;
@@ -3305,7 +3301,7 @@ SDL_GPUComputePipeline *backend_create_compute_pipeline(SDL_GPUDevice *device, c
 	// (where the rays are on, the table's set after a compute shader's
 	// own three: the scene's structure, for one that sends rays)
 	set_layouts[COMPUTE_TABLE_SET] = device->table_layout;
-	layout_info.setLayoutCount = device->rays && device->table_available ? COMPUTE_TABLE_SET + 1 : 3;
+	layout_info.setLayoutCount = device->rays ? COMPUTE_TABLE_SET + 1 : 3;
 	layout_info.pSetLayouts = set_layouts;
 	if (pipeline->read_layout == VK_NULL_HANDLE || pipeline->write_layout == VK_NULL_HANDLE
 		|| vkCreateShaderModule(device->device, &module_info, NULL, &module) != VK_SUCCESS
@@ -3678,11 +3674,8 @@ void backend_bind_graphics_pipeline(SDL_GPURenderPass *render_pass, SDL_GPUGraph
 	command_buffer->graphics_pipeline = graphics_pipeline;
 	apply_depth_bias(command_buffer);
 	// (the texture table: the one set, with every layout)
-	if (vk->table_available)
-	{
-		vkCmdBindDescriptorSets(command_buffer->commands, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline->layout, TABLE_SET, 1, &vk->table_set,
-			0, NULL);
-	}
+	vkCmdBindDescriptorSets(command_buffer->commands, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline->layout, TABLE_SET, 1, &vk->table_set,
+		0, NULL);
 	// (another layout: its sets written and bound again from the slots)
 	for (int stage = 0; stage < 2; stage++)
 	{
@@ -3848,7 +3841,7 @@ void backend_bind_compute_pipeline(SDL_GPUComputePass *compute_pass, SDL_GPUComp
 	SDL_GPUCommandBuffer *command_buffer = (SDL_GPUCommandBuffer *)compute_pass;
 
 	vkCmdBindPipeline(command_buffer->commands, VK_PIPELINE_BIND_POINT_COMPUTE, compute_pipeline->pipeline);
-	if (vk->rays && vk->table_available)
+	if (vk->rays)
 	{
 		vkCmdBindDescriptorSets(command_buffer->commands, VK_PIPELINE_BIND_POINT_COMPUTE, compute_pipeline->layout, COMPUTE_TABLE_SET, 1,
 			&vk->table_set, 0, NULL);

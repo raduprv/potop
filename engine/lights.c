@@ -392,7 +392,7 @@ static void gather_indoor(gathered_light_t *list, int *count, int capacity, cons
 gpu_shader_t *lights_load_lit_shader(const char *name, uint32_t samplers, uint32_t storage_buffers, uint32_t uniform_buffers)
 {
 	// (the rays' scene is in the texture table's set: gpu_backend.h)
-	if (gpu_table_available() && gpu_rays_available())
+	if (gpu_rays_available())
 	{
 		char light_name[96];
 		gpu_shader_t *shader;

@@ -426,7 +426,7 @@ typedef struct
 	float shadow_penumbra;        // the ground's shadow in the near map sharp where the thing casting it stands, softer the further from it: times the real sun's (1: a centimeter a meter; 0: off, as it was)
 	bool shadow_penumbra_quick;   // the soft shadows' reads halved where all round is lit or dark, by a guess (a small shadow's edge may step; to compare)
 	float near_shadow_cloud_cutoff; // the near shadow map is neither drawn nor read while the clouds let less than this much of the sun onto all of its square (0: never)
-	bool gpu_subgroups;           // the compute shaders' subgroup variants where the device has Vulkan 1.1 (gpu.h; the Debug tab, to compare)
+	bool gpu_subgroups;           // the compute shaders' subgroup variants (the Debug tab, to compare)
 } render_settings_t;
 
 typedef struct

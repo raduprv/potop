@@ -1,7 +1,6 @@
 // GPU time of each part of the frame, by the card's own clock: two of the
-// frame's timestamps round each (gpu.h). On the engine's own Vulkan
-// backend (make GPU_BACKEND=vulkan); SDL_GPU has no timer queries, and
-// there everything here quietly does nothing and reports zeros
+// frame's timestamps round each (gpu.h). On a card with no
+// timer queries everything here quietly does nothing and reports zeros
 // (available says which). A part's time is from the moment the card
 // reaches its first command to the moment it has done its last, with
 // whatever else the card was busy with then: parts drawn in one pass

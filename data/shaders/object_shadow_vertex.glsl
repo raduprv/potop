@@ -1,4 +1,4 @@
-// object_shadow.vert's body (object_shadow_packed.vert: with PACKED_VERTICES)
+// object_shadow_packed.vert's body
 
 // Shadow map pass for 3D objects: the same placement as object.vert, seen
 // from the sun. The texture coordinates go along for the alpha test.

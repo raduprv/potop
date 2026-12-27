@@ -5,12 +5,12 @@
 // lights_fill_scene_group), a renderer
 // binds the whole group once a pass.
 //
-// Under SDL_GPU each family of shaders has these at numbers of its own
+// Each family of shaders has these at numbers of its own
 // (the objects' ground maps from 8, the water's sky from 9): a renderer
 // keeps a map (gpu_group_map_t) saying where each slot sits in its
 // shaders, built once with the functions below, and binds by it
-// (gpu_group_bind_mapped). Under Vulkan the group is set 0, the same in
-// every shader, and the maps go (docs/claude/05_vulkan_plan.md, 3.2.1).
+// (gpu_group_bind_mapped). (To come: the group a set of its own, the same
+// in every shader, and no maps: docs/claude/05_vulkan_plan.md, 3.2.1.)
 //
 // A group a view: the camera's and the water mirror's differ (the mirror
 // may leave the near shadows out), and a group that a pass was recorded

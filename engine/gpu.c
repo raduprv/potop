@@ -1,4 +1,4 @@
-// The GPU through SDL_GPU. See gpu.h.
+// The GPU layer over the engine's Vulkan backend (gpu_backend.h). See gpu.h.
 
 #include "gpu.h"
 #include "gpu_backend.h"
@@ -129,34 +129,7 @@ bool gpu_create(SDL_Window *window, bool vsync, float anisotropy)
 	bool debug = SDL_getenv("POTOP_GPU_DEBUG") != NULL;
 
 	SDL_zero(gpu);
-#if SDL_VERSION_ATLEAST(3, 4, 0)
-	// Vulkan 1.1 (the subgroup operations, core there: no feature to
-	// enable); the environment's POTOP_NO_VULKAN_11 leaves it at 1.0. If
-	// the device will not, as before
-	if (SDL_getenv("POTOP_NO_VULKAN_11") == NULL)
-	{
-		SDL_GPUVulkanOptions options;
-		SDL_PropertiesID properties = SDL_CreateProperties();
-
-		SDL_zero(options);
-		options.vulkan_api_version = (1u << 22) | (1u << 12);   // VK_MAKE_API_VERSION(0, 1, 1, 0)
-		SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
-		SDL_SetBooleanProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
-		SDL_SetStringProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, "vulkan");
-		SDL_SetPointerProperty(properties, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, &options);
-		gpu.device = backend_create_device_with_properties(properties);
-		SDL_DestroyProperties(properties);
-		gpu.vulkan_11 = gpu.device != NULL;
-		if (gpu.device == NULL)
-		{
-			SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "GPU: no Vulkan 1.1 device (%s); asking for the plain one", SDL_GetError());
-		}
-	}
-	if (gpu.device == NULL)
-#endif
-	{
-		gpu.device = backend_create_device(SDL_GPU_SHADERFORMAT_SPIRV, debug, NULL);
-	}
+	gpu.device = backend_create_device(debug);
 	if (gpu.device == NULL)
 	{
 		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "GPU: no device (Vulkan needed): %s", SDL_GetError());
@@ -1413,7 +1386,7 @@ static void forget_uploads(const SDL_GPUTexture *texture, const SDL_GPUBuffer *b
 
 // What nobody released by the time the device goes: said (each is a leak of
 // whoever made it) and released here, so that the device is left with
-// nothing of its own. SDL_GPU lets go of them by itself; Vulkan asks
+// nothing of its own, as Vulkan asks
 static void vram_release_left(void)
 {
 	int left = 0;
@@ -1662,8 +1635,8 @@ void gpu_vram_log(int most)
 }
 
 // ---------------------------------------------------------------------------
-// Groups, and drawing inside a pass (gpu.h). With SDL_GPU underneath a
-// group is the lists SDL_GPU is given at every bind, kept ready
+// Groups, and drawing inside a pass (gpu.h). A group is the
+// lists the backend is given at every bind, kept ready
 
 struct gpu_group_t
 {
@@ -1729,8 +1702,8 @@ void gpu_group_set_buffer(gpu_group_t *group, gpu_stage_t stage, uint32_t slot, 
 	group->buffer_count[stage] = SDL_max(group->buffer_count[stage], slot + 1);
 }
 
-// Whether every slot up to the last one set holds something (SDL_GPU binds
-// what it is given: an empty slot is a crash in the driver, not an error)
+// Whether every slot up to the last one set holds something (an
+// empty one is a mistake of whoever fills the group)
 static bool group_whole(const gpu_group_t *group)
 {
 	for (int stage = 0; stage < GPU_STAGE_COUNT; stage++)
@@ -1959,11 +1932,6 @@ bool gpu_timestamps_begin_frame(uint64_t nanoseconds[GPU_TIMESTAMP_SLOTS])
 {
 	SDL_memset(nanoseconds, 0, sizeof(uint64_t) * GPU_TIMESTAMP_SLOTS);
 	return gpu.device != NULL && gpu.command_buffer != NULL && backend_timestamps_begin_frame(gpu.command_buffer, nanoseconds, GPU_TIMESTAMP_SLOTS);
-}
-
-bool gpu_table_available(void)
-{
-	return gpu.device != NULL && backend_table_available(gpu.device);
 }
 
 uint32_t gpu_table_take(uint32_t count)

@@ -1,4 +1,4 @@
-// Included first by every shader (after #version). SDL_GPU wants each
+// Included first by every shader (after #version). The engine wants each
 // stage's resources in fixed descriptor sets (see gpu.h): these macros give
 // the right ones for the stage being compiled (the Makefile defines
 // VERTEX_SHADER, FRAGMENT_SHADER or COMPUTE_SHADER).
@@ -13,9 +13,9 @@
 // group's first (SCENE_FIRST, MATERIAL_FIRST, DRAW_FIRST, which the shader
 // defines before this file is included if they are not 0):
 //   layout(set = DRAW_SET, binding = DRAW_FIRST + 2) uniform sampler2D ...
-// For SDL_GPU the three are the stage's one set and the firsts the running
-// count, as the C side gives them to gpu_group_first_slots; for Vulkan
-// (VULKAN_SETS) each group is a set of its own counted from 0.
+// The three are the stage's one set and the firsts the running count, as
+// the C side gives them to gpu_group_first_slots; with VULKAN_SETS each
+// group is a set of its own counted from 0.
 
 #ifdef VERTEX_SHADER
 #define TEXTURE_SET 0
@@ -32,8 +32,7 @@
 #define UNIFORM_SET 2
 #endif
 
-// The texture table (gpu.h, gpu_table_*; the engine's own Vulkan backend
-// alone): every texture put in it, read by a number the shader is given,
+// The texture table (gpu.h, gpu_table_*): every texture put in it, read by a number the shader is given,
 // in a vertex or a fragment shader:
 //   #extension GL_EXT_nonuniform_qualifier : require
 //   layout(set = TABLE_SET, binding = 0) uniform sampler2D table_textures[];

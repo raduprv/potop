@@ -83,8 +83,6 @@ typedef struct
 {
 	gpu_buffer_t *vertex_buffer;
 	uint32_t vertex_offset;
-	gpu_buffer_t *tangent_buffer;
-	uint32_t tangent_offset;
 	gpu_buffer_t *plant_buffer;    // a plant's
 	uint32_t plant_offset;
 	gpu_buffer_t *index_buffer;
@@ -97,7 +95,7 @@ typedef struct
 	// impostor_make_thumbnail), set by the caller; NULL: its own buffers
 	const impostor_geometry_t *geometry;
 	gpu_pipeline_t *bake_pipeline;
-	gpu_pipeline_t *plant_bake_pipeline; // a plant's: its plant data too (impostor_bake_plant.vert)
+	gpu_pipeline_t *plant_bake_pipeline; // a plant's: its plant data too (impostor_bake_plant_packed.vert)
 	gpu_texture_t *color_target;  // a whole atlas, baked into
 	gpu_texture_t *depth_target;
 	gpu_readback_t *download;

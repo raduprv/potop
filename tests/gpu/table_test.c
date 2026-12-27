@@ -4,7 +4,7 @@
 // each (the call's word and the draw's place in it); one
 // taken out and another put in between two draws; a slot taken out not
 // given again while commands that read it may still run; slots taken side
-// by side, and what they hold forgotten when a texture is released. Where there is no table (SDL_GPU) there is nothing to test.
+// by side, and what they hold forgotten when a texture is released.
 // Run by run.sh.
 #include "gpu.h"
 #include <stdio.h>
@@ -85,13 +85,6 @@ int main(void)
 	{
 		printf("no device: %s\n", SDL_GetError());
 		return 2;
-	}
-	if (!gpu_table_available())
-	{
-		printf("no texture table on this backend: nothing to test\npassed\n");
-		gpu_destroy();
-		SDL_Quit();
-		return 0;
 	}
 	SDL_zero(info);
 	// (its one storage buffer: the draws' order, common.glsl)

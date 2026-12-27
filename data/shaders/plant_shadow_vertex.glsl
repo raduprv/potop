@@ -1,8 +1,8 @@
-// plant_shadow.vert's body (and wreck_plant_shadow.vert's, with WRECK_SKIN): see below
+// plant_shadow_packed.vert's body (and wreck_plant_shadow.vert's, with WRECK_SKIN): see below
 
 #include "common.glsl"
 
-// Shadow map pass for the plants (plant.vert): object_shadow.vert's (no
+// Shadow map pass for the plants (plant.vert): object_shadow_packed.vert's (no
 // seasons: plant_vertex.glsl; the snow baked into the model casts none).
 // WRECK_SKIN (wreck_plant_shadow.vert): a
 // breakable tree's own mesh while it stands, as plant_vertex.glsl's.

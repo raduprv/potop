@@ -89,55 +89,22 @@ typedef struct
 
 static const SDL_GPUVertexBufferDescription bake_vertex_buffers[2] =
 {
-	{ 0, sizeof(float) * 8, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // position, normal, uv
-	{ 1, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // tangent
-};
-static const SDL_GPUVertexAttribute bake_vertex_attributes[4] =
-{
-	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
-	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
-	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 6 },
-	{ 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
-};
-
-// A plant's: its plant buffer too (OBJECT_PLANT_VERTEX_FLOATS a vertex)
-static const SDL_GPUVertexBufferDescription plant_bake_vertex_buffers[3] =
-{
-	{ 0, sizeof(float) * 8, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
-	{ 1, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
-	{ 2, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // plant data
-};
-static const SDL_GPUVertexAttribute plant_bake_vertex_attributes[5] =
-{
-	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
-	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
-	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 6 },
-	{ 3, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
-	{ 4, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
-};
-
-// The same from the packed vertices (object_model.h, object_model_packed:
-// 20 bytes each, the tangent in them; the tangents' buffer is bound and
-// not read)
-static const SDL_GPUVertexBufferDescription packed_bake_vertex_buffers[2] =
-{
 	{ 0, OBJECT_MODEL_PACKED_BYTES, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
-	{ 2, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // a plant's data
+	{ 1, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },  // a plant's data
 };
-static const SDL_GPUVertexAttribute packed_bake_vertex_attributes[5] =
+static const SDL_GPUVertexAttribute bake_vertex_attributes[5] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_SHORT4_NORM, 0 },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 8 },
 	{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT2_NORM, 12 },
 	{ 3, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, 16 },
-	{ 4, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
+	{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 };
 
 bool impostor_baker_create(impostor_baker_t *baker)
 {
 	gpu_shader_t *vertex;
 	gpu_shader_t *fragment;
-	bool packed = object_model_packed();
 	SDL_GPUTransferBufferCreateInfo download_info;
 
 	SDL_zerop(baker);
@@ -145,7 +112,7 @@ bool impostor_baker_create(impostor_baker_t *baker)
 	{
 		return false;
 	}
-	vertex = gpu_load_shader(packed ? "impostor_bake_packed.vert" : "impostor_bake.vert", 0, 0, 1);
+	vertex = gpu_load_shader("impostor_bake_packed.vert", 0, 0, 1);
 	fragment = gpu_load_shader("impostor_bake.frag", 1, 0, 1);
 	if (vertex != NULL && fragment != NULL)
 	{
@@ -154,9 +121,9 @@ bool impostor_baker_create(impostor_baker_t *baker)
 		SDL_zero(info);
 		info.vertex_shader = vertex;
 		info.fragment_shader = fragment;
-		info.vertex_buffers = packed ? packed_bake_vertex_buffers : bake_vertex_buffers;
-		info.vertex_buffer_count = packed ? 1 : 2;
-		info.vertex_attributes = packed ? packed_bake_vertex_attributes : bake_vertex_attributes;
+		info.vertex_buffers = bake_vertex_buffers;
+		info.vertex_buffer_count = 1;
+		info.vertex_attributes = bake_vertex_attributes;
 		info.vertex_attribute_count = 4;
 		info.cull = SDL_GPU_CULLMODE_NONE;
 		info.depth_test = true;
@@ -164,14 +131,14 @@ bool impostor_baker_create(impostor_baker_t *baker)
 		info.color_format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 		baker->bake_pipeline = gpu_make_pipeline(&info, "impostor baking");
 		{
-			gpu_shader_t *plant_vertex = gpu_load_shader(packed ? "impostor_bake_plant_packed.vert" : "impostor_bake_plant.vert", 0, 0, 1);
+			gpu_shader_t *plant_vertex = gpu_load_shader("impostor_bake_plant_packed.vert", 0, 0, 1);
 
 			if (plant_vertex != NULL)
 			{
 				info.vertex_shader = plant_vertex;
-				info.vertex_buffers = packed ? packed_bake_vertex_buffers : plant_bake_vertex_buffers;
-				info.vertex_buffer_count = packed ? 2 : 3;
-				info.vertex_attributes = packed ? packed_bake_vertex_attributes : plant_bake_vertex_attributes;
+				info.vertex_buffers = bake_vertex_buffers;
+				info.vertex_buffer_count = 2;
+				info.vertex_attributes = bake_vertex_attributes;
 				info.vertex_attribute_count = 5;
 				baker->plant_bake_pipeline = gpu_make_pipeline(&info, "impostor baking (plants)");
 				gpu_release_shader(plant_vertex);
@@ -320,7 +287,7 @@ bool impostor_worth_one(const object_model_t *model)
 			return false;
 		}
 	}
-	if (triangles < IMPOSTOR_MINIMUM_TRIANGLES || !model->geometry || !model->tangents)
+	if (triangles < IMPOSTOR_MINIMUM_TRIANGLES || !model->geometry)
 	{
 		return false;
 	}
@@ -492,15 +459,12 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 		gpu_render_pass_t *pass;
 		// (from where the caller says its geometry is, or its own buffers)
 		const impostor_geometry_t *geometry = baker->geometry;
-		gpu_buffer_binding_t vertex_bindings[2] =
-		{
-			{ geometry != NULL ? geometry->vertex_buffer : model->vertex_buffer, geometry != NULL ? geometry->vertex_offset : 0 },
-			{ geometry != NULL ? geometry->tangent_buffer : model->tangent_buffer, geometry != NULL ? geometry->tangent_offset : 0 },
-		};
+		gpu_buffer_binding_t vertex_binding = { geometry != NULL ? geometry->vertex_buffer : model->vertex_buffer,
+			geometry != NULL ? geometry->vertex_offset : 0 };
 		gpu_buffer_binding_t index_binding = { geometry != NULL ? geometry->index_buffer : model->index_buffer,
 			geometry != NULL ? geometry->index_offset : 0 };
 
-		if (vertex_bindings[0].buffer == NULL || vertex_bindings[1].buffer == NULL || index_binding.buffer == NULL)
+		if (vertex_binding.buffer == NULL || index_binding.buffer == NULL)
 		{
 			return false;
 		}
@@ -528,16 +492,16 @@ static bool bake(impostor_baker_t *baker, const object_model_t *model, const pic
 		}
 		if (layout->plant)
 		{
-			gpu_buffer_binding_t plant_bindings[3] = { vertex_bindings[0], vertex_bindings[1],
+			gpu_buffer_binding_t plant_bindings[2] = { vertex_binding,
 				{ geometry != NULL ? geometry->plant_buffer : model->plant_buffer, geometry != NULL ? geometry->plant_offset : 0 } };
 
 			gpu_pass_pipeline(pass, baker->plant_bake_pipeline);
-			gpu_pass_vertex_bindings(pass, 0, plant_bindings, 3);
+			gpu_pass_vertex_bindings(pass, 0, plant_bindings, 2);
 		}
 		else
 		{
 			gpu_pass_pipeline(pass, baker->bake_pipeline);
-			gpu_pass_vertex_bindings(pass, 0, vertex_bindings, 2);
+			gpu_pass_vertex_bindings(pass, 0, &vertex_binding, 1);
 		}
 		gpu_pass_index_binding(pass, &index_binding, geometry != NULL ? SDL_GPU_INDEXELEMENTSIZE_32BIT : model->index_size);
 		for (int y = 0; y < layout->grid_y; y++)

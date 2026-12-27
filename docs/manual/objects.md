@@ -195,7 +195,7 @@ The grass objects (the `tuft`s of objects.ini) are still planted as they
 were: drop their `spawn_per_hectare` to leave the meadows to the blades.
 
 The plants (`potop_plant`'s, `.pobj` version 3 with `OBJECT_FILE_PLANT`)
-have shaders of their own (`plant.vert`, `plant.frag`, `plant_shadow.vert`,
+have shaders of their own (`plant.vert`, `plant.frag`, `plant_shadow_packed.vert`,
 `plant_body.glsl`), without the physically based shading (a plant has no use
 for it, and its foliage is most of what is drawn), and no impostors (their
 levels of detail do better far away). Each vertex knows what it is on the

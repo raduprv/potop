@@ -3,7 +3,10 @@
 **Done (27 Dec 2026): SDL_GPU is gone** from the engine, the game, the
 editor and the tools; `gpu_vulkan.c` is what `gpu.c` stands on, and
 `GPU_BACKEND` is not looked at any more. Only WreckingBall
-(`side_projects/wrecking_ball`) still has its own renderer on SDL_GPU. What
+(`side_projects/wrecking_ball`) still has its own renderer on SDL_GPU. Gone
+with it: the objects drawn by textures bound, a draw at a time, and their
+float vertices (every model's are packed); `POTOP_NO_TABLE` and
+`POTOP_NO_VULKAN_11`. What
 is below is kept as it was written.
 
 Status: a proposal (17 Dec 2026). No engine code has been written for it.
@@ -628,8 +631,9 @@ Steps, each one testable alone:
 
 1. **The texture table** in the backend and the layer (`gpu_table_*`,
    `TABLE_SET` in common.glsl), `tests/gpu/table_test`. *Done.* 16384
-   slots, graphics pipelines only; `POTOP_NO_TABLE=1` in the environment
-   turns it off (the objects then drawn by groups bound, as on SDL_GPU).
+   slots, graphics pipelines only. (Since 27 Dec required: a card without
+   what it takes is refused, and the objects' other way of being drawn,
+   by groups bound, is gone.)
 2. **The objects' materials in the table.** *Done, not yet seen running
    in the game by me.* A material's four textures side by side in the
    table (`material_slots` in objects.c), its first slot told to its
@@ -707,7 +711,7 @@ Steps, each one testable alone:
 4. **`find_cells` in compute.** What the CPU's walk of the cells makes
    for a pass, and where each part went (2026-12-17). *Written and the
    default where the draws go by the texture table; the CPU's walk for
-   every pass is kept for SDL_GPU, POTOP_NO_TABLE and POTOP_CPU_CELLS=1
+   every pass is kept for POTOP_CPU_CELLS=1
    (to measure the one against the other). Measured by Radu with the
    walk still beside it: 0.05 ms a frame more of the card over all the
    passes; the walk taken out not yet seen running by anyone:*

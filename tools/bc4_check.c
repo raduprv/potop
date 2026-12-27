@@ -12,7 +12,7 @@ int main(void)
 		printf("SDL: %s\n", SDL_GetError());
 		return 1;
 	}
-	device = backend_create_device(SDL_GPU_SHADERFORMAT_SPIRV, false, NULL);
+	device = backend_create_device(false);
 	if (device == NULL)
 	{
 		printf("No GPU: %s\n", SDL_GetError());

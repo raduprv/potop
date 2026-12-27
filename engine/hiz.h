@@ -27,9 +27,7 @@
 // the others, all in one group. The culling reads the buffer.
 //
 // (A compute shader sampling the depth right after the pass that wrote it
-// needs that waited for: the engine's own Vulkan backend does. SDL_GPU's
-// waits only for the vertex and fragment shaders there; objects flickered
-// with it)
+// needs that waited for, or objects flicker: the backend's barriers do it)
 
 #ifndef HIZ_H
 #define HIZ_H

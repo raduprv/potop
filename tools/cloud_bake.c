@@ -3380,7 +3380,7 @@ int main(int argc, char **argv)
 	}
 	if (!use_cpu)
 	{
-		device = backend_create_device(SDL_GPU_SHADERFORMAT_SPIRV, false, NULL);
+		device = backend_create_device(false);
 		if (device == NULL)
 		{
 			fprintf(stderr, "No GPU (%s): simulating on the CPU\n", SDL_GetError());

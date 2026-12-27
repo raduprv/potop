@@ -1,4 +1,4 @@
-// Nuklear on our side: the font, the drawing (through SDL_GPU)
+// Nuklear on our side: the font, the drawing (through gpu.h)
 // and the SDL events, including which of them the interface keeps for
 // itself.
 //

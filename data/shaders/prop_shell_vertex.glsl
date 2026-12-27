@@ -1,4 +1,4 @@
-// prop_shell.vert's body (prop_shell_packed.vert: with PACKED_VERTICES)
+// prop_shell_packed.vert's body
 
 // A shell of the moss under water on the rocks (prop_shell.frag): the prop
 // as prop.vert has it, lifted off its surface along the normal, one layer of

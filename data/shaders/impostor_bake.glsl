@@ -2,7 +2,7 @@
 // seen from the picture's direction with no perspective, its bounding
 // sphere filling the picture's cell (the viewport). Depth: 0 at the near
 // side of the sphere, 1 at the far side. A plant's (PLANT_BAKE,
-// impostor_bake_plant.vert): what plant.frag needs to tint its cards too
+// impostor_bake_plant_packed.vert): what plant.frag needs to tint its cards too
 // (plant_data).
 
 // (PACKED_BAKE, impostor_bake_packed.vert and impostor_bake_plant_packed.vert:

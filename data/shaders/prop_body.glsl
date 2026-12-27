@@ -463,7 +463,7 @@ vec3 water_moss_color(vec3 point, float wet)
 }
 
 // Its full height (m): what the parallax looks into (MOSS_SHELL's own
-// height comes from prop_shell.vert)
+// height comes from prop_shell_packed.vert)
 const float WATER_MOSS_DEPTH = 0.02;
 
 // A building's (BUILDING): the ambient light it lets in, how much rougher

@@ -430,13 +430,10 @@ while iterating). `--soot`, `--stones`, `--smear` switch the layers.
 
 ## Next (talked over on 22 and 23 Dec)
 
-- **The packed vertices** (object_model.h: 20 bytes a vertex for the floats' 48, where the draws have the texture
-  table) are what the models have on the card now, drawn by every pass, the rays' structures built from them. Left:
-  - SDL_GPU still has the floats, and every vertex shader of the objects its float twin: both go with SDL_GPU (the
-    tools draw with it still);
+- **The packed vertices** (object_model.h: 20 bytes a vertex for the floats' 48) are what the models have on the card,
+  the floats and their shaders gone with SDL_GPU (27 Dec), drawn by every pass, the rays' structures built from them. Left:
   - a plant's data (16 bytes a vertex) and the buildings' weathering (16) are floats beside the vertices: packed if
     the numbers say it is worth it;
-  - the pipelines for the floats are still made with the table, and never drawn with.
 - **The textures' large levels taken back down**: a formation's own maps (a tor: some 33 MB) stay sharp for ever once
   seen near. Radu's: a minute not asked for, looked at every 5 s, back to the small variant.
 - **The rock formations' cost** (four arches of 300 thousand triangles in one picture: rocks 1.8 ms):

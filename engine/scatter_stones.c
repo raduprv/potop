@@ -901,7 +901,7 @@ static bool make_pipelines(scatter_stones_t *stones)
 	SDL_zero(info);
 	info.vertex_shader = gpu_load_shader("scatter_stones.vert", 0, 0, 1);
 	// (as the blades': grass.c)
-	info.fragment_shader = gpu_table_available() && gpu_rays_available() ? gpu_load_shader("scatter_stones.frag.shadows", 5, LIGHTS_STORAGE_BUFFERS, 1) : NULL;
+	info.fragment_shader = gpu_rays_available() ? gpu_load_shader("scatter_stones.frag.shadows", 5, LIGHTS_STORAGE_BUFFERS, 1) : NULL;
 	if (info.fragment_shader == NULL)
 	{
 		info.fragment_shader = gpu_load_shader("scatter_stones.frag", 5, LIGHTS_STORAGE_BUFFERS, 1);

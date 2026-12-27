@@ -33,7 +33,7 @@
 typedef struct
 {
 	gpu_compute_pipeline_t *scatter_pipeline;
-	// Their subgroup variants (gpu.vulkan_11; NULL: none)
+	// Their subgroup variants (NULL: none)
 	gpu_compute_pipeline_t *scatter_subgroups_pipeline;
 	bool use_subgroups;            // this frame's say (render.gpu_subgroups)
 	gpu_pipeline_t *pipeline;

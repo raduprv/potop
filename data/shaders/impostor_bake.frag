@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 
-// Bakes one picture of an impostor (see impostor_bake.vert), in one of two
+// Bakes one picture of an impostor (see impostor_bake_packed.vert), in one of two
 // passes: the color (sRGB, as the model's texture has it, darkened where a
 // plant's crown is deep; alpha: covered), or the normal (in the model's
 // axes, * 0.5 + 0.5) and the depth (alpha).

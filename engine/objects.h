@@ -188,27 +188,9 @@ typedef struct
 	uint32_t uv_shift;
 } object_instance_t;
 
-// The pipelines for the packed vertices (objects_t's packed_pipelines),
-// each the twin of one for the floats: the camera's (the water's mirror
-// draws with them too) and the shadow maps'
-typedef enum
-{
-	OBJECTS_PACKED_OTHERS,             // pipeline
-	OBJECTS_PACKED_OTHERS_ALPHA,       // alpha_pipeline
-	OBJECTS_PACKED_OTHERS_ALPHA_CULLED,// alpha_culled_pipeline
-	OBJECTS_PACKED_PROPS,              // prop_pipeline
-	OBJECTS_PACKED_ROCKS,              // rock_pipeline
-	OBJECTS_PACKED_BUILDINGS,          // building_pipeline
-	OBJECTS_PACKED_PLANTS,             // plant_pipeline
-	OBJECTS_PACKED_PLANTS_ALPHA,       // plant_alpha_pipeline
-	OBJECTS_PACKED_PLANTS_LEAVES_LIT,  // plant_leaves_lit_pipeline
-	OBJECTS_PACKED_PLANTS_DEPTH,       // plant_depth_pipelines[0]
-	OBJECTS_PACKED_PLANTS_DEPTH_ALPHA, // plant_depth_pipelines[1]
-	OBJECTS_PACKED_SHADOWS,            // shadow_pipeline (the shadow maps': every layer of them)
-	OBJECTS_PACKED_PLANT_SHADOWS,      // plant_shadow_pipeline
-	OBJECTS_PACKED_MOSS_SHELLS,        // prop_shell_pipeline
-	OBJECTS_PACKED_PIPELINES
-} objects_packed_pipeline_t;
+// How many shared buffers there are (objects_t: the pool_ and the
+// plant_pool_ ones)
+#define OBJECTS_POOL_BUFFERS 6
 
 typedef struct
 {
@@ -252,18 +234,19 @@ typedef struct
 	int thumbnail_capacity;
 	int thumbnails_made;           // models looked at so far (they are made in order)
 	gpu_buffer_t *impostor_index_buffer;  // a square: two triangles
-	// The groups of resources its draws bind (gpu.h). A material's four
-	// textures: two groups a material of every model there is room for
-	// (model_capacity; OBJECT_MODEL_MAX_MATERIALS a model), with the plain
-	// sampler and with the buildings' sharper one, each made when first
-	// drawn. The impostors' atlases, for the camera and for the far shadow
-	// map. The occlusion's debug views' buffers
+	// The groups of resources its draws bind (gpu.h): the impostors'
+	// atlases, for the camera and for the far shadow map; the occlusion's
+	// debug views' buffers. And a material's four textures as a group, for
+	// who draws with them outside the objects' own draws
+	// (objects_bind_plant_material): two a material of every model there is
+	// room for (model_capacity; OBJECT_MODEL_MAX_MATERIALS a model), with the
+	// plain sampler and with the buildings' sharper one, each made when
+	// first asked for
 	gpu_group_t **material_groups;
 	int material_group_models;
-	// The same where there is a texture table (gpu.h, gpu_table_*: the
-	// engine's own Vulkan backend): instead of a group bound, the first of
-	// the material's four slots in the table, told to its draws as their
-	// word (GPU_TABLE_NONE: not in the table yet); as many as the groups
+	// The same in the texture table (gpu.h, gpu_table_*), for the objects'
+	// own draws: the first of the material's four slots (GPU_TABLE_NONE: not
+	// in the table yet); as many as the groups
 	uint32_t *material_slots;
 	// The draws' records there (gpu.h, gpu_table_records; common.glsl,
 	// draw_records): DRAW_RECORD_WORDS words a draw of the table, read by
@@ -431,7 +414,7 @@ typedef struct
 	gpu_buffer_t *argument_storage[OBJECTS_PASSES];
 	gpu_buffer_t *argument_buffers[OBJECTS_PASSES];   // copies of the above, for the indirect draws
 	gpu_compute_pipeline_t *cull_pipeline;
-	gpu_compute_pipeline_t *cull_subgroups_pipeline; // its subgroup variant (gpu.vulkan_11; NULL: none)
+	gpu_compute_pipeline_t *cull_subgroups_pipeline; // its subgroup variant (NULL: none)
 	bool use_subgroups;                // render.gpu_subgroups (taken at the draw: the next frame's culling)
 	const hiz_t *occlusion;            // the terrain's depth pyramid (the game's), for the camera's pass
 	gpu_compute_pipeline_t *update_pipeline;
@@ -476,28 +459,23 @@ typedef struct
 	gpu_buffer_t *pool_index_buffer;
 	int shadow_batch_count;
 	bool draws_told;                   // the draws' batching told in the log (once)
-	// The camera's: the buildings' models first in those, their tangents and
-	// weathering in two more buffers alike; their opaque materials' draws
+	// The camera's: the buildings' models first in those, their weathering in
+	// one more buffer alike; their opaque materials' draws
 	// first in the table (building_batch_count of them), sorted by material,
 	// so that the draws of one material (its textures, its look) in every
 	// building go in one call (DRAW_POOLED_CAMERA)
-	// (the tangents of every model in the shared buffers, not the
-	// buildings' alone, where pool_tangents_all: every draw of those models
-	// is then drawn from the shared buffers by the camera too, with no
-	// buffers bound a model, DRAW_POOLED_CAMERA)
-	gpu_buffer_t *pool_tangent_buffer;
+	// (every other draw of those models is drawn from the shared buffers
+	// by the camera too, with no buffers bound a model, DRAW_POOLED_CAMERA)
 	gpu_buffer_t *pool_weathering_buffer;
-	bool pool_tangents_all;
 	// The plants' shared buffers, of their own (a plant's vertices have
 	// their plant data beside them, which the others have not): their
-	// vertices, tangents, plant data and indices, a plant's draws drawn
+	// vertices, plant data and indices, a plant's draws drawn
 	// from them as the others' are from theirs. The models that were there
 	// when they were made (plant_pool_models: a plant come since is drawn
 	// from its own buffers). The models keep their own buffers besides
 	// until the tables are made: let go there where every draw of theirs
 	// is made from the shared buffers (upload_tables)
 	gpu_buffer_t *plant_pool_vertex_buffer;
-	gpu_buffer_t *plant_pool_tangent_buffer;
 	gpu_buffer_t *plant_pool_data_buffer;
 	gpu_buffer_t *plant_pool_index_buffer;
 	int plant_pool_models;
@@ -512,8 +490,9 @@ typedef struct
 	// (model_in_pool: 1 from when its geometry was copied in, 0 again when
 	// the model is loaded anew): the buffers before are kept, with their
 	// bases, from when the tables are let go until the new ones are made
-	// (the four shared ones, then the plants' four, as the fields above)
-	gpu_buffer_t *old_pool_buffers[8];
+	// (the three shared ones: vertices, indices, weathering; then the
+	// plants' three: vertices, data, indices)
+	gpu_buffer_t *old_pool_buffers[OBJECTS_POOL_BUFFERS];
 	uint32_t *old_pool_bases;
 	int old_pool_model_count;
 	uint8_t *model_in_pool;
@@ -838,17 +817,9 @@ typedef struct
 	gpu_pipeline_t *plant_leaves_lit_pipeline;  // after the leaves' depth: lit where they are the nearest (plant_leaves_lit.frag)
 	// The props' (triplanar or weathered materials, object_format.h:
 	// prop.vert, prop.frag); their shadows are the others'
+	// (all of these: the vertices packed, the materials by the texture table)
 	gpu_pipeline_t *prop_pipeline;
 	gpu_pipeline_t *rock_pipeline;      // stone's (prop.vert, rock.frag); NULL: drawn as the other props
-	// The pipelines for the packed vertices (object_model.h,
-	// object_model_packed: what the models' vertices are on the card with
-	// the texture table; objects_packed_pipeline_t; object_packed.vert,
-	// prop_packed.vert, building_packed.vert, plant_packed.vert and the
-	// shadows'), each drawn with in place of its twin for the floats then.
-	// All of them there: packed_ready (else an error told, and the objects
-	// come out wrong)
-	gpu_pipeline_t *packed_pipelines[OBJECTS_PACKED_PIPELINES];
-	bool packed_ready;
 	// No water near the eye this frame, the world says before the camera's
 	// draw (world_render.c, from the water looked for in view): the shells
 	// of the moss under water are not drawn at all. They went through
@@ -864,7 +835,7 @@ typedef struct
 	int shell_model_count;             // how many of them this frame
 	vec3_t camera_eye;                 // the camera's eye as objects_prepare last had it
 	gpu_pipeline_t *building_pipeline;  // the buildings' aged materials' (building.vert, building.frag); NULL: drawn as the others
-	gpu_pipeline_t *prop_shell_pipeline;   // the moss under water's shells (prop_shell.vert, prop_shell.frag; NULL: none)
+	gpu_pipeline_t *prop_shell_pipeline;   // the moss under water's shells (prop_shell_packed.vert, prop_shell.frag; NULL: none)
 	// How much snow lies on things now (0..1): the bark, the branches' sag,
 	// the props and the models (main.c: from the snowfall, as on the ground)
 	float snow_amount;

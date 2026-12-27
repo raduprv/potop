@@ -41,8 +41,7 @@ void backend_copy_buffer_to_buffer(SDL_GPUCopyPass *copy_pass, const SDL_GPUBuff
 void backend_copy_texture_to_texture(SDL_GPUCopyPass *copy_pass, const SDL_GPUTextureLocation *source, const SDL_GPUTextureLocation *destination, Uint32 w, Uint32 h, Uint32 d, bool cycle);
 SDL_GPUBuffer *backend_create_buffer(SDL_GPUDevice *device, const SDL_GPUBufferCreateInfo *createinfo);
 SDL_GPUComputePipeline *backend_create_compute_pipeline(SDL_GPUDevice *device, const SDL_GPUComputePipelineCreateInfo *createinfo);
-SDL_GPUDevice *backend_create_device(SDL_GPUShaderFormat format_flags, bool debug_mode, const char *name);
-SDL_GPUDevice *backend_create_device_with_properties(SDL_PropertiesID props);
+SDL_GPUDevice *backend_create_device(bool debug_mode);
 SDL_GPUGraphicsPipeline *backend_create_graphics_pipeline(SDL_GPUDevice *device, const SDL_GPUGraphicsPipelineCreateInfo *createinfo);
 SDL_GPUSampler *backend_create_sampler(SDL_GPUDevice *device, const SDL_GPUSamplerCreateInfo *createinfo);
 SDL_GPUShader *backend_create_shader(SDL_GPUDevice *device, const SDL_GPUShaderCreateInfo *createinfo);
@@ -121,12 +120,11 @@ void backend_statistics_end(SDL_GPUCommandBuffer *command_buffer, Uint32 slot);
 // Not SDL_GPU's either: the texture table, one set of every texture put in
 // it, bound with every graphics pipeline (set 4), a shader reading the one
 // whose slot it is given. backend_table_take gives the first of so many slots side by
-// side (UINT32_MAX: no table here, or no such room), backend_table_write
+// side (UINT32_MAX: no such room), backend_table_write
 // puts a texture in one taken; a slot given back is given out again only
 // once the commands that may read it have run. backend_table_slots: how
-// many there are (0: no table). backend_push_draw_word: a number the next
+// many there are. backend_push_draw_word: a number the next
 // draws' shaders read (common.glsl, draw_word), with nothing else changed
-bool backend_table_available(SDL_GPUDevice *device);
 Uint32 backend_table_slots(SDL_GPUDevice *device);
 Uint32 backend_table_take(SDL_GPUDevice *device, Uint32 count);
 bool backend_table_write(SDL_GPUDevice *device, Uint32 slot, SDL_GPUTexture *texture, SDL_GPUSampler *sampler);
@@ -138,7 +136,7 @@ void backend_push_draw_word(SDL_GPURenderPass *render_pass, Uint32 word);
 // whether there is such a call at all
 bool backend_draws_counted(SDL_GPUDevice *device);
 // Rays (gpu.h's gpu_rays_available and what follows it there, where the
-// structures and the instance are told; the engine's own backend alone).
+// structures and the instance are told).
 // The buildings are recorded into the command buffer given
 struct gpu_ray_structure;
 struct gpu_ray_instance;

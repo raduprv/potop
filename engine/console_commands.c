@@ -1712,7 +1712,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		if (!gpu_rays_available())
 		{
-			SDL_Log("rays: this card or backend has none (the engine's own backend: make GPU_BACKEND=vulkan)");
+			SDL_Log("rays: this card has none");
 		}
 		else
 		{
@@ -1790,7 +1790,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		if (!gpu_shading_rate_available())
 		{
-			SDL_Log("shading_rate: this card or backend has none (the engine's own backend: make GPU_BACKEND=vulkan)");
+			SDL_Log("shading_rate: this card has none");
 		}
 		else if (has_second && block != 1 && block != 2 && block != 4)
 		{
@@ -1842,7 +1842,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 
 		if (!timer->available)
 		{
-			SDL_Log("gpu_times: no timers on this backend (SDL_GPU has none: make GPU_BACKEND=vulkan)");
+			SDL_Log("gpu_times: this card has no timers");
 		}
 		else
 		{

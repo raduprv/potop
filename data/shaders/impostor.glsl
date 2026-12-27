@@ -2,7 +2,7 @@
 // a picture of itself, picked from a grid of pictures taken from all round
 // and above (a hemisphere). The grid is the hemisphere unfolded on a square
 // (hemi-octahedral): the picture at grid point (i, j) looks along
-// impostor_frame_direction(i, j). The baking (impostor_bake.vert) and the
+// impostor_frame_direction(i, j). The baking (impostor_bake_packed.vert) and the
 // drawing (impostor.vert) share what is here, so that both agree on where
 // each picture looks from and how it lies in its cell.
 
