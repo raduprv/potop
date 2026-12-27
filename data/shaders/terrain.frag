@@ -753,21 +753,52 @@ void main()
 	float road_between = 0.0;
 	float road_rut = 0.0;
 	vec2 road_rut_slope = vec2(0.0);
+	// (1: the road has its own earth there; less, its tracks alone the more)
+	float road_own = 1.0;
+	float road_track = 0.0;
+	float road_track_rim = 0.0;
+	vec2 road_track_slope = vec2(0.0);
 
 	terrain_map_slots(material_map_texture, grid_position, float(map_size), slot_ids, slot_weights, road_here);
 	// The trial road: its texture read only by its own cells
 	if (road_here && road_window.w > 0.5)
 	{
 		float from_middle;
+		float road_pixel = sqrt(max(dot(position_ddx, position_ddx), dot(position_ddy, position_ddy)));
+		vec4 road = textureLod(road_texture, road_uv(world_position.xz, road_window), 0.0);
 
-		road_earth = road_dirt(textureLod(road_texture, road_uv(world_position.xz, road_window), 0.0), world_position.xz,
-			sqrt(max(dot(position_ddx, position_ddx), dot(position_ddy, position_ddy))), road_verge, from_middle, road_rut, road_rut_slope);
+		road_earth = road_dirt(road, world_position.xz, road_pixel, road_verge, from_middle, road_rut, road_rut_slope);
 		road_between = 1.0 - smoothstep(0.75, 1.3, from_middle);
 		// (how much of the cells round it is grass: smooth over a cell,
 		// where what shows changes at a line)
 		[[unroll]] for (int k = 0; k < 4; k++)
 		{
 			road_grass += slot_ids[k] == MATERIAL_GRASS ? slot_weights[k] : 0.0;
+		}
+		// Its own earth, by the ground round it (as smooth); where it has
+		// not all of it, the wheels' tracks in what is there
+		{
+			float own = 0.0;
+			float marked = 0.0;
+
+			[[unroll]] for (int k = 0; k < 4; k++)
+			{
+				own += road_own_earth(slot_ids[k]) * slot_weights[k];
+				marked += road_marked(slot_ids[k]) * slot_weights[k];
+			}
+			road_own = clamp(own, 0.0, 1.0);
+			if (road_own < 0.999)
+			{
+				road_tracks(road, world_position.xz, road_pixel, road_track, road_track_rim, road_track_slope);
+				marked *= 1.0 - road_own;
+				road_track *= marked;
+				road_track_rim *= marked;
+				road_track_slope *= marked;
+				road_earth *= road_own;
+				road_verge *= road_own;
+				road_rut *= road_own;
+				road_rut_slope *= road_own;
+			}
 		}
 	}
 	// A rock face's relief here (gullies hold snow longer): read where
@@ -1081,6 +1112,23 @@ void main()
 	{
 		albedo *= 1.0 - 0.28 * road_rut * road_open_ground;
 		shading_normal = normalize(shading_normal - vec3(road_rut_slope.x, 0.0, road_rut_slope.y) * road_open_ground);
+	}
+	// Its tracks in a ground of no earth: packed smooth and darker down
+	// there, what they threw up loose and paler
+	if (road_track + road_track_rim > 0.0)
+	{
+		// (known only where the road's own earth was worked out: under
+		// the snow and the silt none of it)
+		float open = 1.0;
+
+		for (int k = 0; k < 3; k++)
+		{
+			open -= chosen[k] == MATERIAL_SNOW || chosen[k] == MATERIAL_SILT ? contributions[k] : 0.0;
+		}
+		open = clamp(open, 0.0, 1.0);
+		albedo *= (1.0 - 0.26 * road_track * open) * (1.0 + 0.07 * road_track_rim * open);
+		shading_normal = normalize(mix(shading_normal, normal, 0.45 * road_track * open)
+			- vec3(road_track_slope.x, 0.0, road_track_slope.y) * open);
 	}
 
 	// Global variation over every material: brightness from two unrelated

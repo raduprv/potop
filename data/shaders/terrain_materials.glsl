@@ -119,6 +119,63 @@ float road_dirt(vec4 road, vec2 world_xz, float pixel_meters, out float verge, o
 	return clamp(dirt, 0.0, 1.0);
 }
 
+// How much of its own earth the road has on a ground: all of it where there
+// is earth under what grows and falls there, some on hard dry ones, none on
+// sand and rock (sand under the sand: road_tracks alone)
+float road_own_earth(int material)
+{
+	if (material == MATERIAL_SAND || material == MATERIAL_ROCK)
+	{
+		return 0.0;
+	}
+	return material == MATERIAL_CLAY || material == MATERIAL_ARID ? 0.25 : 1.0;
+}
+
+// How well the wheels mark it where it has none of the road's earth
+float road_marked(int material)
+{
+	return material == MATERIAL_ROCK ? 0.1 : (material == MATERIAL_CLAY || material == MATERIAL_ARID ? 0.6 : 1.0);
+}
+
+// The wheels' tracks in a loose ground's own material (road: as road_dirt's,
+// and the same line): a hollow, wider and softer than in earth, and what
+// was pushed out of it lying along its sides; fainter in places, where the
+// wind filled them. deep, rim: how much of each there is (0..1); slope: the
+// ground's rise by the meter along x and z
+void road_tracks(vec4 road, vec2 world_xz, float pixel_meters, out float deep, out float rim, out vec2 slope)
+{
+	const float half_meters = 0.42;
+	const float depth_meters = 0.065;
+	const float rim_meters = 0.022;
+	const float rim_at = 1.30;
+	const float rim_half = 0.55;
+	float across = road.x * ROAD_REACH_METERS + (value_noise(world_xz * 0.17 + 3.1) - 0.5) * 0.5;
+	float ends = smoothstep(0.0, 3.0, road.y * ROAD_REACH_METERS);
+	float from_middle = abs(across);
+	float from_rut = from_middle - ROAD_RUT_METERS;
+
+	deep = 0.0;
+	rim = 0.0;
+	slope = vec2(0.0);
+	if (ends <= 0.0 || abs(from_rut) > half_meters * (rim_at + rim_half) + 0.1)
+	{
+		return;
+	}
+	// (its sides crumble in)
+	float into = (from_rut + (value_noise(world_xz * 5.3 + 1.7) - 0.5) * 0.16) / half_meters;
+	float hollow = max(1.0 - into * into, 0.0);
+	float over = (abs(into) - rim_at) / rim_half;
+	float ridge = max(1.0 - over * over, 0.0);
+	float kept = ends * mix(0.35, 1.0, smoothstep(0.25, 0.55, value_noise(world_xz * 0.31 + 23.0)));
+	float seen = kept * (1.0 - smoothstep(0.1, 0.4, pixel_meters));
+
+	deep = hollow * hollow * kept;
+	rim = ridge * ridge * kept * (0.6 + 0.8 * value_noise(world_xz * 2.7 + 41.0));
+	slope = normalize(road.zw + vec2(1e-5, 0.0)) * (across < 0.0 ? -1.0 : 1.0) * seen
+		* (4.0 * depth_meters * into * hollow / half_meters
+		- 4.0 * rim_meters * over * ridge * (into < 0.0 ? -1.0 : 1.0) / (rim_half * half_meters));
+}
+
 // The crumbs loose earth is scattered in (0..1 about a half; the half
 // itself where they are too small to see). Three reads: made once a pixel,
 // for every road_coverage there
