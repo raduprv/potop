@@ -38,6 +38,10 @@ make_texture --seed 1 --meters 2 wet_sand wet_sand_01
 # and plates: its seams lie on the cracks)
 make_texture --seed 1 --meters 3 clay clay_01
 make_texture --seed 1 --meters 3 mud mud_01
+# Silt, what a flood leaves: the same, thinner (its plates smaller); wet_silt_01
+# is materials.ini's wet_texture for it
+make_texture --seed 3 --meters 2 --plates 0.15 --color 0.54,0.44,0.34 clay silt_01
+make_texture --seed 3 --meters 2 --plates 0.15 --color 0.38,0.30,0.225 mud wet_silt_01
 
 # Bare earth, dry and soaked
 make_texture --seed 1 --meters 2 dirt dirt_01
