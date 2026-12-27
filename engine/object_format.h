@@ -194,13 +194,6 @@
 // there
 #define OBJECT_FILE_FAR_WOOD_MATERIAL "far_wood"
 
-// The foliage and the branches at level of detail 3 as voxels (a trial,
-// --far-voxels): a square each, its four corners at one place, spread by the
-// shader (plant_vertex.glsl): the uv which corner (0 or 1), the plant's
-// "along" its side (meters), "random" which are left out first when smaller
-// than a pixel; the colour in the tangent
-#define OBJECT_FILE_FAR_VOXELS_MATERIAL "far_voxels"
-
 // texture kinds
 #define OBJECT_TEXTURE_COLOR 0u           // sRGB
 #define OBJECT_TEXTURE_DATA 1u            // linear values (normals, orm)

@@ -489,6 +489,13 @@ things come first.
 - Level 3 of triangles too (now cards again after level 2's triangles):
   some 1000 larger ones and the trunk alone as a prism, how many told on the command
   line (--leaf-triangles-far N,X); the same plant_far shader.
+- Voxels for level 3 were tried and taken out (b3cf964, 2849c42 in git; 28
+  Dec): a square facing the eye for each full cell of 20 cm, 13 thousand an
+  oak. They looked like the tree, but all the oaks at that level: 46 fps
+  against 162 for the triangles of level 2, by the vertices (four a voxel, all of
+  them sent however far the tree). Only by a compute shader, a point each,
+  if ever. What was good of it holds for the triangles: shuffled, fewer
+  and larger the farther the tree.
 - The distances live from the console (lod oak meters 40 90 200 400: levels
   1, 2, 3, the impostor), to find them without starting the game again.
 - By default a plant is its impostor below 128 pixels, level 2 from 120:

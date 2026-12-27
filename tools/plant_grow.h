@@ -759,9 +759,6 @@ void plant_mesh_free(plant_mesh_t *mesh);
 // have their foliage at level of detail 2 as this many triangles of the
 // leaves' colour, not cut out, as much leaf in all as the cards they stand
 // for have (0: cards, as ever)
-// (with those triangles) level of detail 3 as voxels, a square each, so
-// large a side (meters; 0: none)
-void plant_set_far_voxels(float meters);
 void plant_set_leaf_triangles(int count, float thicker);   // thicker: their leaf in all, times the cards' (0: the usual)
 
 // Writes the object (a .pobj naming the atlas and the bark)

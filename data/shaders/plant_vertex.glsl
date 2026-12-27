@@ -86,7 +86,7 @@ vec4 cut_out;
 layout(std140, set = UNIFORM_SET, binding = 1) uniform wind_block
 {
 	vec4 wind;                     // xy: where it blows towards (x, z); z: how hard (0..1); w: time (seconds)
-	vec4 gusts;                    // x: 2 pi over the gusts' spacing (per meter); y: how fast they roll (m/s); z: how many pixels a meter is a meter off (the voxels)
+	vec4 gusts;                    // x: 2 pi over the gusts' spacing (per meter); y: how fast they roll (m/s)
 	vec4 plant;                    // x: its top's lean in a gale (meters at size 1); y: its leaves' shaking (meters); z: its lowest point; w: its height
 	vec4 cut_out;                  // x: 1 for a cut out material (the leaves shake); y: not used; z: its stiffness (0..1); w: 2 for its fruit (each shakes as one)
 };
@@ -169,8 +169,7 @@ vec4 far_color_at(vec3 picture_color, vec3 normal)
 			float tip = smoothstep(0.5, 0.97, plant_data.x) * parameters.y;
 			vec3 young = vec3(0.16, 0.34, 0.035) / 0.28 * dot(albedo, vec3(0.3, 0.59, 0.11)) * 1.25;
 
-			// (not the voxels': theirs is all in the colour)
-			albedo *= cut_out.y > 0.5 ? 1.0 : 0.88 + 0.24 * plant_data.z;
+			albedo *= 0.88 + 0.24 * plant_data.z;
 			albedo = mix(albedo, young, clamp(tip * 0.6, 0.0, 0.5));
 		}
 		return vec4(albedo, tissue);
@@ -304,22 +303,6 @@ void main()
 #else
 	bool gone = false;
 #endif
-#ifdef PLANT_FAR
-	// A voxel smaller than a pixel is drawn as one, and as many of them left
-	// out as make up for it: the crown stays as thick, of fewer and fewer
-	// the farther it is. Asked first of all (by the plant's own distance, all
-	// of its voxels and their corners alike): the most of them are left out
-	// far away, and nothing of what follows is worked out for those
-	float voxel_side = plant_data.x * instance_placement.w;
-
-	if (cut_out.y > 0.5)
-	{
-		float pixel = length(instance_placement.xyz - eye_position) / max(gusts.z, 1.0);
-
-		gone = voxel_side < pixel && plant_data.z * pixel * pixel > voxel_side * voxel_side;
-		voxel_side = max(voxel_side, pixel);
-	}
-#endif
 	// (its piece gone: out of view, all its corners, nothing of it drawn)
 	if (gone)
 	{
@@ -376,17 +359,6 @@ void main()
 	world_tangent = vec4(rotate(instance_rotation, model_tangent.xyz), model_tangent.w);
 	crown_depth = abs(model_tangent.w);
 #endif
-#endif
-#ifdef PLANT_FAR
-	// A voxel: its corner of the square facing the eye
-	if (cut_out.y > 0.5)
-	{
-		vec3 from_eye = world_position - eye_position;
-		vec3 right = normalize(vec3(-from_eye.z, 1e-6, from_eye.x));
-		vec3 up = normalize(cross(right, from_eye));
-
-		world_position += (right * (model_uv.x - 0.5) + up * (model_uv.y - 0.5)) * voxel_side;
-	}
 #endif
 	texture_uv = model_uv;
 	fade = instance_fade;

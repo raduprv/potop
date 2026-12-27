@@ -102,7 +102,6 @@ typedef struct
 	bool fruit;                    // a plant's fruit (its material named "fruit"): each shakes in the wind as one, as the leaves do
 	bool leaf_triangles;           // a plant's far foliage as triangles, not cut out (OBJECT_FILE_LEAF_TRIANGLES_MATERIAL)
 	bool far_wood;                 // a plant's far trunk and first branches as prisms (OBJECT_FILE_FAR_WOOD_MATERIAL)
-	bool far_voxels;               // a plant's farthest foliage as squares, one a voxel (OBJECT_FILE_FAR_VOXELS_MATERIAL)
 	bool snow_cover;               // a plant's snow baked in (OBJECT_FILE_SNOW_MATERIAL): the snow lying on its boughs
 } object_material_t;
 
