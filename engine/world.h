@@ -276,6 +276,7 @@ typedef struct
 	grass_t grass;                 // blades made on the GPU every frame (grass.h)
 	scatter_test_t scatter_test;   // the new scatter's trial (scatter_test.h)
 	scatter_stones_t scatter_stones; // the small stones lying about, a trial too (scatter_stones.h)
+	bool scatters_apart;           // the card chooses the two's one after the other, not side by side (console: scatter_beside)
 	grass_mask_t grass_mask;       // where they thin away round the things that stand (grass_mask.h)
 	ground_overlay_t ground_overlay; // snow on the ground (ground_overlay.h)
 	water_ice_t ice;               // the ice on the water (water_ice.h)

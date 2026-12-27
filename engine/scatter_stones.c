@@ -1197,6 +1197,9 @@ static uint32_t gather_groups(scatter_stones_t *stones, const frustum_t *frustum
 	return group_count;
 }
 
+// This frame's, from the gathering to the steps
+static cull_uniforms_t begun;
+
 static void dispatch(const scatter_stones_t *stones, const grass_world_t *world, cull_uniforms_t *uniforms, int mode, uint32_t groups)
 {
 	// (what is not there: anything stands in, not read)
@@ -1237,9 +1240,9 @@ void scatter_stones_prepare(scatter_stones_t *stones, const camera_t *camera, co
 	cull_uniforms_t uniforms;
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
 	uint32_t group_count;
-	gpu_copy_pass_t *copy;
 
 	stones->prepared = false;
+	stones->group_count = 0;
 	if (!stones->on || terrain->materials == NULL || gpu_commands() == NULL || world->scene == NULL || world->variation_texture == NULL
 		|| world->water_texture == NULL || world->far_shadow_texture == NULL || world->near_shadow_texture == NULL)
 	{
@@ -1279,25 +1282,46 @@ void scatter_stones_prepare(scatter_stones_t *stones, const camera_t *camera, co
 	uniforms.room[2] = SHOWN_ROOM_2;
 	uniforms.control[1] = STONE_DRAWS;
 	uniforms.control[2] = DRAW_COUNT;
-	// (the frame's uploads go up only after this: the tiles laid, the
-	// groups have to be there before the shader reads them)
-	gpu_flush_uploads();
-	dispatch(stones, world, &uniforms, MODE_BEGIN, (DRAW_COUNT + CULL_THREADS - 1) / CULL_THREADS);
-	dispatch(stones, world, &uniforms, MODE_CULL, group_count);
-	dispatch(stones, world, &uniforms, MODE_END, (DRAW_COUNT + CULL_THREADS - 1) / CULL_THREADS);
-	copy = gpu_copy_begin();
-	if (copy == NULL)
+	begun = uniforms;
+	stones->group_count = group_count;
+}
+
+void scatter_stones_step(scatter_stones_t *stones, const grass_world_t *world, scatter_step_t step)
+{
+	const uint32_t draw_groups = (DRAW_COUNT + CULL_THREADS - 1) / CULL_THREADS;
+
+	if (stones->group_count == 0)
 	{
 		return;
 	}
+	switch (step)
 	{
-		SDL_GPUBufferLocation source = { stones->count_buffer, 0 };
-		SDL_GPUBufferLocation destination = { stones->argument_buffer, 0 };
+		case SCATTER_STEP_BEGIN:
+			dispatch(stones, world, &begun, MODE_BEGIN, draw_groups);
+			break;
+		case SCATTER_STEP_CULL:
+			dispatch(stones, world, &begun, MODE_CULL, stones->group_count);
+			break;
+		case SCATTER_STEP_END:
+			dispatch(stones, world, &begun, MODE_END, draw_groups);
+			break;
+		case SCATTER_STEP_COPY:
+		{
+			gpu_copy_pass_t *copy = gpu_copy_begin();
+			SDL_GPUBufferLocation source = { stones->count_buffer, 0 };
+			SDL_GPUBufferLocation destination = { stones->argument_buffer, 0 };
 
-		gpu_copy_buffer_at(copy, &source, &destination, sizeof(uint32_t) * DRAW_COUNT * DRAW_ARGUMENT_WORDS);
+			if (copy != NULL)
+			{
+				gpu_copy_buffer_at(copy, &source, &destination, sizeof(uint32_t) * DRAW_COUNT * DRAW_ARGUMENT_WORDS);
+				gpu_copy_end(copy);
+				stones->prepared = true;
+			}
+			break;
+		}
+		default:
+			break;
 	}
-	gpu_copy_end(copy);
-	stones->prepared = true;
 }
 
 static void bind_shapes(const scatter_stones_t *stones, gpu_render_pass_t *pass)

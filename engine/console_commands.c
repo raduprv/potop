@@ -2147,6 +2147,11 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			SDL_Log("The ground is %s now, %.0f m round you", soil_kinds[soil].name, (double)radius_meters);
 		}
 	}
+	else if (SDL_strcmp(command, "scatter_beside") == 0)
+	{
+		potop->world.scatters_apart = has_first ? SDL_strcmp(first, "off") == 0 : !potop->world.scatters_apart;
+		SDL_Log("The scattered grass and stones are chosen %s", potop->world.scatters_apart ? "one after the other" : "side by side");
+	}
 	else if (SDL_strcmp(command, "scatter_stones") == 0)
 	{
 		scatter_stones_t *stones = &potop->world.scatter_stones;

@@ -11,6 +11,18 @@
 #include "math3d.h"
 #include "terrain.h"
 
+// The card's steps of choosing a frame's: each waits for the one before.
+// What one scatter does and what the other does at the same step have
+// nothing to do with each other: side by side (gpu.h, gpu_side_by_side)
+typedef enum
+{
+	SCATTER_STEP_BEGIN = 0,                // the lists emptied
+	SCATTER_STEP_CULL,                     // filled
+	SCATTER_STEP_END,                      // their draws' counts cut to what there is room for
+	SCATTER_STEP_COPY,                     // copied to where the draws read them
+	SCATTER_STEP_COUNT
+} scatter_step_t;
+
 // A spot's own number, the same every time (never 0): what chance starts from there
 uint32_t scatter_spot_hash(int32_t x, int32_t y);
 

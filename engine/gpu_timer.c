@@ -150,7 +150,7 @@ void gpu_timer_reset_recent(gpu_timer_t *timer)
 const char *gpu_timer_pass_name(gpu_pass_t pass)
 {
 	static const char *names[GPU_PASS_COUNT] = { "shadow", "near shadow", "terrain", "objects", "sky", "water", "post", "cull: tests",
-		"cull: order", "cull: mirror", "depth pyramid", "ao: find", "ao: history", "ao: apply", "near: moving", "taa", "clouds: dome", "clouds: shadow", "clouds: draw", "rays: build", "grass: place", "grass: draw", "scatter: place", "scatter: draw", "stones: place", "stones: draw", "stones: shade", "sky: fill", "water mirror", "actors", "fog", "particles, rain", "game's own", "ground work", "uploads",
+		"cull: order", "cull: mirror", "depth pyramid", "ao: find", "ao: history", "ao: apply", "near: moving", "taa", "clouds: dome", "clouds: shadow", "clouds: draw", "rays: build", "grass: place", "grass: draw", "scatter: place", "scatter: draw", "stones: draw", "stones: shade", "sky: fill", "water mirror", "actors", "fog", "particles, rain", "game's own", "ground work", "uploads",
 		"plants: bark", "plants: leaves", "leaves: depth", "impostors", "scene: resolve", "copy, puddles", "rocks", "buildings", "others", "others: cut out",
 		"props", "moss shells", "wreck", "hud", "whole frame" };
 

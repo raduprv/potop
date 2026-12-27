@@ -53,6 +53,7 @@ typedef struct
 	stone_tile_t *tiles;
 	void *laid;                            // the tiles laid in a frame, on their way to the card
 	uint32_t *groups;                      // group_buffer's, as they are gathered
+	uint32_t group_count;                  // this frame's (0: nothing to choose from)
 	bool prepared;                         // this frame's are chosen
 } scatter_stones_t;
 
@@ -70,10 +71,12 @@ void scatter_stones_forget(scatter_stones_t *stones);
 // how many. (Worked out from the ground alone, whether they are on or not)
 int scatter_stones_lying(const terrain_t *terrain, scatter_look_t look, float x, float z, float side_meters, float (*places_out)[3], int most);
 
-// Lays the tiles that are missing (a few a frame) and chooses this frame's
-// stones, before the scene's pass. look: the grass's
+// Lays the tiles that are missing (a few a frame) and gathers those in view,
+// before the scene's pass; the card chooses in steps, as scatter_test.h's. look: the grass's
 void scatter_stones_prepare(scatter_stones_t *stones, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
 	const grass_world_t *world, scatter_look_t look);
+
+void scatter_stones_step(scatter_stones_t *stones, const grass_world_t *world, scatter_step_t step);
 
 // Draws them, in the scene's pass (its block pushed)
 void scatter_stones_draw(scatter_stones_t *stones, gpu_render_pass_t *pass, const grass_world_t *world);

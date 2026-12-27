@@ -461,6 +461,46 @@ static bool near_square_clouded(world_t *world, const camera_t *camera)
 	return cutoff > 0.0f && most < (world->near_shadow_clouded ? cutoff * 1.1f : cutoff);
 }
 
+// The card chooses this frame's tufts and scattered stones: a step of the one
+// beside the same step of the other, each step waited for once for both
+// (console: scatter_beside off: one after the other, to compare)
+static void choose_scattered(world_t *world, const grass_world_t *grass_world)
+{
+	bool tufts = world->scatter_test.group_count > 0;
+	bool stones = world->scatter_stones.group_count > 0;
+
+	if (!tufts && !stones)
+	{
+		return;
+	}
+	// (the frame's uploads go up only after this: the tiles laid, the
+	// groups have to be there before the shaders read them)
+	gpu_flush_uploads();
+	gpu_timer_begin(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
+	if (world->scatters_apart)
+	{
+		for (int step = 0; step < SCATTER_STEP_COUNT; step++)
+		{
+			scatter_test_step(&world->scatter_test, grass_world, (scatter_step_t)step);
+		}
+		for (int step = 0; step < SCATTER_STEP_COUNT; step++)
+		{
+			scatter_stones_step(&world->scatter_stones, grass_world, (scatter_step_t)step);
+		}
+	}
+	else
+	{
+		for (int step = 0; step < SCATTER_STEP_COUNT; step++)
+		{
+			scatter_test_step(&world->scatter_test, grass_world, (scatter_step_t)step);
+			gpu_side_by_side(tufts);
+			scatter_stones_step(&world->scatter_stones, grass_world, (scatter_step_t)step);
+			gpu_side_by_side(false);
+		}
+	}
+	gpu_timer_end(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
+}
+
 static void render_frame(world_t *world, camera_t *camera, const world_render_options_t *options, int pixel_width, int pixel_height)
 {
 	int scene_width;
@@ -1562,20 +1602,19 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		grass_prepare_finish(&world->grass, culling);
 		world->renderer.scatter_look = world->scatter_test.on ? (int)world->scatter_test.look + 1 : 0;
 		world->scatter_test.prepared = false;
+		world->scatter_test.group_count = 0;
 		if (world->scatter_test.on && world->settings->objects.grass && !world->grass_hidden && !skipped(world, WORLD_SKIP_GRASS))
 		{
-			gpu_timer_begin(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
 			scatter_test_prepare(&world->scatter_test, camera, &world->terrain, &world->lit_render, &grass_world,
 				world->scatter_stones.on);
-			gpu_timer_end(&world->gpu_timer, GPU_PASS_SCATTER_PLACE);
 		}
 		world->scatter_stones.prepared = false;
+		world->scatter_stones.group_count = 0;
 		if (world->scatter_stones.on)
 		{
-			gpu_timer_begin(&world->gpu_timer, GPU_PASS_STONES_PLACE);
 			scatter_stones_prepare(&world->scatter_stones, camera, &world->terrain, &world->lit_render, &grass_world, world->scatter_test.look);
-			gpu_timer_end(&world->gpu_timer, GPU_PASS_STONES_PLACE);
 		}
+		choose_scattered(world, &grass_world);
 		trace_mark("grass");
 		// The big water's mirror (water_mirror.h), before the scene's own
 		// pass: the objects, the plants and the ground drawn from under the

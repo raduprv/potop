@@ -32,6 +32,7 @@
 #include "camera.h"
 #include "gpu.h"
 #include "grass.h"
+#include "scatter_ground.h"
 #include "settings.h"
 #include "terrain.h"
 
@@ -75,6 +76,7 @@ typedef struct
 	scatter_tile_t *tiles;
 	void *laid;                            // the tiles laid in a frame, on their way to the card
 	uint32_t *groups;                      // group_buffer's, as they are gathered
+	uint32_t group_count;                  // this frame's (0: nothing to choose from)
 	bool stones;                           // laid round the scattered stones (scatter_stones.h)
 	bool prepared;                         // this frame's are chosen
 } scatter_test_t;
@@ -89,11 +91,14 @@ void scatter_test_stop(scatter_test_t *scatter);
 // Another ground (a map loaded, made): every tile laid anew
 void scatter_test_forget(scatter_test_t *scatter);
 
-// Lays the tiles that are missing (a few a frame) and chooses this frame's
-// tufts, before the scene's pass. stones: the scattered stones are there
+// Lays the tiles that are missing (a few a frame) and gathers those in view,
+// before the scene's pass; then, the uploads sent (gpu_flush_uploads), the
+// card chooses this frame's tufts (scatter_test_step, every step in order). stones: the scattered stones are there
 // (scatter_stones.h): no tufts on them
 void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
 	const grass_world_t *world, bool stones);
+
+void scatter_test_step(scatter_test_t *scatter, const grass_world_t *world, scatter_step_t step);
 
 // Draws them, in the scene's pass (its block pushed), scene_height pixels high
 void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const camera_t *camera, uint32_t scene_height,
