@@ -81,7 +81,7 @@ void plant_preview_sky(float color_out[4])
 	color_out[3] = 1.0f;
 }
 
-static SDL_GPUTexture *solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+static gpu_texture_t *solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
 	uint8_t pixels[4 * 4 * 4];
 
@@ -95,7 +95,7 @@ static SDL_GPUTexture *solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 	return object_texture_upload(pixels, 4, 4);
 }
 
-static void release_buffer(SDL_GPUBuffer **buffer)
+static void release_buffer(gpu_buffer_t **buffer)
 {
 	if (*buffer != NULL)
 	{
@@ -104,7 +104,7 @@ static void release_buffer(SDL_GPUBuffer **buffer)
 	}
 }
 
-static void release_texture(SDL_GPUTexture **texture)
+static void release_texture(gpu_texture_t **texture)
 {
 	if (*texture != NULL)
 	{
@@ -187,8 +187,8 @@ static bool make_ground(plant_preview_t *preview)
 
 bool plant_preview_create(plant_preview_t *preview)
 {
-	SDL_GPUShader *vertex = gpu_load_shader("object.vert", 0, 0, 2);
-	SDL_GPUShader *fragment = gpu_load_shader("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_shader_t *vertex = gpu_load_shader("object.vert", 0, 0, 2);
+	gpu_shader_t *fragment = gpu_load_shader("object.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 	gpu_pipeline_info_t info;
 	bool ok = vertex != NULL && fragment != NULL;
 
@@ -212,17 +212,17 @@ bool plant_preview_create(plant_preview_t *preview)
 	}
 	if (vertex != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, vertex);
+		gpu_release_shader(vertex);
 	}
 	if (fragment != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 	}
 	// The plant itself: the plants' shaders, as the game draws it
 	if (ok)
 	{
-		SDL_GPUShader *plant_vertex = gpu_load_shader("plant.vert", 2, 0, 2);
-		SDL_GPUShader *plant_fragment = gpu_load_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+		gpu_shader_t *plant_vertex = gpu_load_shader("plant.vert", 2, 0, 2);
+		gpu_shader_t *plant_fragment = gpu_load_shader("plant.frag", OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
 
 		if (plant_vertex != NULL && plant_fragment != NULL)
 		{
@@ -242,11 +242,11 @@ bool plant_preview_create(plant_preview_t *preview)
 		}
 		if (plant_vertex != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, plant_vertex);
+			gpu_release_shader(plant_vertex);
 		}
 		if (plant_fragment != NULL)
 		{
-			SDL_ReleaseGPUShader(gpu.device, plant_fragment);
+			gpu_release_shader(plant_fragment);
 		}
 		ok = preview->plant_pipeline != NULL && preview->plant_alpha_pipeline != NULL;
 	}
@@ -282,10 +282,10 @@ bool plant_preview_create(plant_preview_t *preview)
 
 void plant_preview_destroy(plant_preview_t *preview)
 {
-	SDL_GPUBuffer **buffers[] = { &preview->vertex_buffer, &preview->tangent_buffer, &preview->index_buffer, &preview->instance_buffer,
+	gpu_buffer_t **buffers[] = { &preview->vertex_buffer, &preview->tangent_buffer, &preview->index_buffer, &preview->instance_buffer,
 		&preview->light_buffers[0], &preview->light_buffers[1], &preview->ground_vertex_buffer, &preview->ground_tangent_buffer,
 		&preview->ground_index_buffer };
-	SDL_GPUTexture **textures[] = { &preview->ground_texture, &preview->atlas_texture, &preview->bark_textures[0],
+	gpu_texture_t **textures[] = { &preview->ground_texture, &preview->atlas_texture, &preview->bark_textures[0],
 		&preview->bark_textures[1], &preview->bark_textures[2], &preview->bark_plain, &preview->shadow_dummy, &preview->neutral,
 		&preview->wood_textures[0], &preview->wood_textures[1], &preview->wood_textures[2] };
 
@@ -303,19 +303,19 @@ void plant_preview_destroy(plant_preview_t *preview)
 	}
 	if (preview->pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->pipeline);
+		gpu_release_pipeline(preview->pipeline);
 	}
 	if (preview->alpha_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->alpha_pipeline);
+		gpu_release_pipeline(preview->alpha_pipeline);
 	}
 	if (preview->plant_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->plant_pipeline);
+		gpu_release_pipeline(preview->plant_pipeline);
 	}
 	if (preview->plant_alpha_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->plant_alpha_pipeline);
+		gpu_release_pipeline(preview->plant_alpha_pipeline);
 	}
 	release_buffer(&preview->plant_buffer);
 	SDL_zerop(preview);
@@ -428,7 +428,7 @@ void plant_preview_set_atlas(plant_preview_t *preview, const plant_atlas_t *atla
 }
 
 // A picture from its file, as given or under the data directory (NULL: none)
-static SDL_GPUTexture *load_picture(const char *path, const char *data_directory)
+static gpu_texture_t *load_picture(const char *path, const char *data_directory)
 {
 	int width = 0;
 	int height = 0;
@@ -436,7 +436,7 @@ static SDL_GPUTexture *load_picture(const char *path, const char *data_directory
 	size_t size = 0;
 	void *bytes = SDL_LoadFile(path, &size);
 	uint8_t *pixels;
-	SDL_GPUTexture *texture = NULL;
+	gpu_texture_t *texture = NULL;
 
 	if (bytes == NULL)
 	{
@@ -511,12 +511,12 @@ void plant_preview_set_bark(plant_preview_t *preview, const char (*bark)[PLANT_P
 }
 
 // One material's draw (its textures, its uniforms)
-static void draw_part(SDL_GPURenderPass *pass, SDL_GPUTexture *color, SDL_GPUTexture *normal, SDL_GPUTexture *orm, bool alpha_tested,
+static void draw_part(gpu_render_pass_t *pass, gpu_texture_t *color, gpu_texture_t *normal, gpu_texture_t *orm, bool alpha_tested,
 	bool pbr, bool lighting_normals, const float wind_uniforms[16], uint32_t first_index, uint32_t index_count)
 {
 	material_uniforms_t material;
-	SDL_GPUTextureSamplerBinding color_binding = { color, gpu.linear_repeat };
-	SDL_GPUTextureSamplerBinding maps[3] =
+	gpu_sampled_texture_t color_binding = { color, gpu.linear_repeat };
+	gpu_sampled_texture_t maps[3] =
 	{
 		{ normal != NULL ? normal : object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat },
 		{ orm != NULL ? orm : object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat },
@@ -531,22 +531,22 @@ static void draw_part(SDL_GPURenderPass *pass, SDL_GPUTexture *color, SDL_GPUTex
 	material.alpha_tested = alpha_tested ? 1 : 0;
 	material.pbr = pbr ? 1 : 0;
 	material.lighting_normals = lighting_normals ? 1 : 0;
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material, sizeof(material));
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind_uniforms, sizeof(float) * 16);
-	SDL_BindGPUFragmentSamplers(pass, 3, &color_binding, 1);
-	SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
-	SDL_DrawGPUIndexedPrimitives(pass, index_count, 1, first_index, 0, 0);
+	gpu_push_block(GPU_STAGE_FRAGMENT, 1, &material, sizeof(material));
+	gpu_push_block(GPU_STAGE_VERTEX, 1, wind_uniforms, sizeof(float) * 16);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 3, &color_binding, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 5, maps, 3);
+	gpu_draw_indexed(pass, index_count, 1, first_index, 0, 0);
 }
 
 // A material of the plant, with the plants' shaders (plant.frag's
 // block, objects.c's)
-static void draw_plant_part(const plant_preview_t *preview, SDL_GPURenderPass *pass, SDL_GPUTexture *color, bool alpha_tested,
-	SDL_GPUTexture *normal, bool lighting_normals, const object_file_plant_material_t *plant, const plant_view_t *view,
+static void draw_plant_part(const plant_preview_t *preview, gpu_render_pass_t *pass, gpu_texture_t *color, bool alpha_tested,
+	gpu_texture_t *normal, bool lighting_normals, const object_file_plant_material_t *plant, const plant_view_t *view,
 	const float wind_uniforms[16], uint32_t first_index, uint32_t index_count, bool snow_cover)
 {
 	float fragment_uniforms[12];
-	SDL_GPUTextureSamplerBinding color_binding = { color, gpu.linear_repeat };
-	SDL_GPUTextureSamplerBinding maps[3] =
+	gpu_sampled_texture_t color_binding = { color, gpu.linear_repeat };
+	gpu_sampled_texture_t maps[3] =
 	{
 		{ normal != NULL ? normal : object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat },
 		{ object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat },
@@ -564,14 +564,14 @@ static void draw_plant_part(const plant_preview_t *preview, SDL_GPURenderPass *p
 	fragment_uniforms[7] = lighting_normals ? 1.0f : 0.0f;
 	fragment_uniforms[8] = normal != NULL ? 1.0f : 0.0f;
 	fragment_uniforms[10] = snow_cover ? 1.0f : 0.0f;
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, fragment_uniforms, sizeof(fragment_uniforms));
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind_uniforms, sizeof(float) * 16);
-	SDL_BindGPUFragmentSamplers(pass, 3, &color_binding, 1);
-	SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
-	SDL_DrawGPUIndexedPrimitives(pass, index_count, 1, first_index, 0, 0);
+	gpu_push_block(GPU_STAGE_FRAGMENT, 1, fragment_uniforms, sizeof(fragment_uniforms));
+	gpu_push_block(GPU_STAGE_VERTEX, 1, wind_uniforms, sizeof(float) * 16);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 3, &color_binding, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 5, maps, 3);
+	gpu_draw_indexed(pass, index_count, 1, first_index, 0, 0);
 }
 
-void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const plant_view_t *view)
+void plant_preview_draw(plant_preview_t *preview, gpu_render_pass_t *pass, const plant_view_t *view)
 {
 	scene_uniforms_t scene;
 	mat4_t projection;
@@ -582,14 +582,14 @@ void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const
 	float elevation = degrees_to_radians(view->sun_elevation_degrees);
 	float wind[16];
 	float sky[4];
-	SDL_GPUTextureSamplerBinding fixed[3] =
+	gpu_sampled_texture_t fixed[3] =
 	{
 		{ preview->shadow_dummy, gpu.shadow_compare },
 		// (the near map's: read as it is, shadows.glsl)
 		{ preview->shadow_dummy, gpu.nearest_clamp },
 		{ preview->neutral, gpu.linear_repeat },
 	};
-	SDL_GPUTextureSamplerBinding cloud_shadow = { preview->neutral, gpu.linear_repeat };
+	gpu_sampled_texture_t cloud_shadow = { preview->neutral, gpu.linear_repeat };
 
 	if (pass == NULL || preview->pipeline == NULL)
 	{
@@ -638,8 +638,8 @@ void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const
 	// The north, as the game has it (away from the noon sun): the moss
 	scene.aurora[0] = -SDL_cosf(azimuth);
 	scene.aurora[1] = -SDL_sinf(azimuth);
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, &scene, sizeof(scene));
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, &scene, sizeof(scene));
+	gpu_push_block(GPU_STAGE_VERTEX, 0, &scene, sizeof(scene));
+	gpu_push_block(GPU_STAGE_FRAGMENT, 0, &scene, sizeof(scene));
 
 	// The wind as the game's (objects.c)
 	SDL_zeroa(wind);
@@ -650,27 +650,27 @@ void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const
 	wind[4] = 2.0f * SDL_PI_F / 25.0f;
 	wind[5] = 2.0f + 10.0f * wind[2];
 
-	SDL_BindGPUFragmentSamplers(pass, 0, fixed, 3);
-	SDL_BindGPUFragmentSamplers(pass, 4, &cloud_shadow, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, fixed, 3);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 4, &cloud_shadow, 1);
 	// (the game's ground and water: none here, stand ins)
 	scene_ground_bind(pass, 8);
 	// (plant.vert's sky: none here, stand ins; the shadow map's dummy)
 	scene_ground_bind_sky_vertex(pass, 0);
-	SDL_BindGPUFragmentStorageBuffers(pass, 0, preview->light_buffers, 2);
+	gpu_pass_storage_buffers(pass, GPU_STAGE_FRAGMENT, 0, preview->light_buffers, 2);
 
 	// The ground
 	{
-		SDL_GPUBufferBinding bindings[3] =
+		gpu_buffer_binding_t bindings[3] =
 		{
 			{ preview->ground_vertex_buffer, 0 },
 			{ preview->instance_buffer, 0 },
 			{ preview->ground_tangent_buffer, 0 },
 		};
-		SDL_GPUBufferBinding index_binding = { preview->ground_index_buffer, 0 };
+		gpu_buffer_binding_t index_binding = { preview->ground_index_buffer, 0 };
 
-		SDL_BindGPUGraphicsPipeline(pass, preview->pipeline);
-		SDL_BindGPUVertexBuffers(pass, 0, bindings, 3);
-		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		gpu_pass_pipeline(pass, preview->pipeline);
+		gpu_pass_vertex_bindings(pass, 0, bindings, 3);
+		gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 		draw_part(pass, preview->ground_texture, NULL, NULL, false, false, false, wind, 0, 6);
 	}
 	if (!preview->has_plant)
@@ -678,24 +678,24 @@ void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const
 		return;
 	}
 	{
-		SDL_GPUBufferBinding bindings[4] =
+		gpu_buffer_binding_t bindings[4] =
 		{
 			{ preview->vertex_buffer, 0 },
 			{ preview->instance_buffer, 0 },
 			{ preview->tangent_buffer, 0 },
 			{ preview->plant_buffer, 0 },
 		};
-		SDL_GPUBufferBinding index_binding = { preview->index_buffer, 0 };
-		SDL_GPUTexture *bark = preview->bark_textures[0] != NULL ? preview->bark_textures[0] : preview->bark_plain;
+		gpu_buffer_binding_t index_binding = { preview->index_buffer, 0 };
+		gpu_texture_t *bark = preview->bark_textures[0] != NULL ? preview->bark_textures[0] : preview->bark_plain;
 
-		SDL_BindGPUVertexBuffers(pass, 0, bindings, 4);
-		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		gpu_pass_vertex_bindings(pass, 0, bindings, 4);
+		gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 		wind[8] = view->sway;
 		wind[9] = view->flutter;
 		wind[14] = view->stiffness;
 		wind[10] = preview->minimum[1];
 		wind[11] = preview->maximum[1] - preview->minimum[1];
-		SDL_BindGPUGraphicsPipeline(pass, preview->plant_pipeline);
+		gpu_pass_pipeline(pass, preview->plant_pipeline);
 		uint32_t counts[PLANT_MATERIAL_COUNT];
 
 		// What the level of detail keeps of each
@@ -719,7 +719,7 @@ void plant_preview_draw(plant_preview_t *preview, SDL_GPURenderPass *pass, const
 				preview->first_index[PLANT_MATERIAL_SNOW], counts[PLANT_MATERIAL_SNOW], true);
 		}
 		wind[12] = 1.0f;
-		SDL_BindGPUGraphicsPipeline(pass, preview->plant_alpha_pipeline);
+		gpu_pass_pipeline(pass, preview->plant_alpha_pipeline);
 		draw_plant_part(preview, pass, preview->atlas_texture, true, NULL, true, &preview->plant_materials[PLANT_MATERIAL_FOLIAGE], view, wind,
 			preview->first_index[PLANT_MATERIAL_FOLIAGE], counts[PLANT_MATERIAL_FOLIAGE], false);
 		draw_plant_part(preview, pass, preview->atlas_texture, true, NULL, false, &preview->plant_materials[PLANT_MATERIAL_FRUIT], view, wind,

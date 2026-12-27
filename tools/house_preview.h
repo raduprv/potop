@@ -22,28 +22,28 @@ typedef struct
 	uint32_t level_count[HOUSE_LEVELS];
 	uint32_t flags;
 	float texture_meters;                         // a repeat (OBJECT_MATERIAL_TRIPLANAR: laid on from the sides)
-	SDL_GPUTexture *textures[4];                  // color, normal, arm, emissive (NULL: from the factors; the cache's)
-	SDL_GPUTexture *solid[3];                     // color, arm, emissive from the factors (its own)
+	gpu_texture_t *textures[4];                  // color, normal, arm, emissive (NULL: from the factors; the cache's)
+	gpu_texture_t *solid[3];                     // color, arm, emissive from the factors (its own)
 } house_preview_material_t;
 
 typedef struct
 {
-	SDL_GPUGraphicsPipeline *object_pipeline;
-	SDL_GPUGraphicsPipeline *object_pipeline_two_sided;
-	SDL_GPUGraphicsPipeline *prop_pipeline;
-	SDL_GPUGraphicsPipeline *building_pipeline;
-	SDL_GPUBuffer *vertex_buffer;
-	SDL_GPUBuffer *tangent_buffer;
-	SDL_GPUBuffer *weathering_buffer;             // the vertices' baked weathering (building.vert)
-	SDL_GPUBuffer *index_buffer;
-	SDL_GPUBuffer *instance_buffer;
-	SDL_GPUBuffer *light_buffers[2];
-	SDL_GPUBuffer *ground_vertex_buffer;
-	SDL_GPUBuffer *ground_tangent_buffer;
-	SDL_GPUBuffer *ground_index_buffer;
-	SDL_GPUTexture *ground_texture;
-	SDL_GPUTexture *shadow_dummy;
-	SDL_GPUTexture *neutral;
+	gpu_pipeline_t *object_pipeline;
+	gpu_pipeline_t *object_pipeline_two_sided;
+	gpu_pipeline_t *prop_pipeline;
+	gpu_pipeline_t *building_pipeline;
+	gpu_buffer_t *vertex_buffer;
+	gpu_buffer_t *tangent_buffer;
+	gpu_buffer_t *weathering_buffer;             // the vertices' baked weathering (building.vert)
+	gpu_buffer_t *index_buffer;
+	gpu_buffer_t *instance_buffer;
+	gpu_buffer_t *light_buffers[2];
+	gpu_buffer_t *ground_vertex_buffer;
+	gpu_buffer_t *ground_tangent_buffer;
+	gpu_buffer_t *ground_index_buffer;
+	gpu_texture_t *ground_texture;
+	gpu_texture_t *shadow_dummy;
+	gpu_texture_t *neutral;
 	house_preview_material_t materials[HOUSE_MAX_MATERIALS];
 	int material_count;
 	float moss;
@@ -56,7 +56,7 @@ typedef struct
 	struct
 	{
 		char name[HOUSE_PATH_LENGTH];
-		SDL_GPUTexture *texture;
+		gpu_texture_t *texture;
 	} cache[HOUSE_PREVIEW_TEXTURE_CACHE];
 	int cache_count;
 } house_preview_t;
@@ -88,7 +88,7 @@ bool house_preview_set_mesh(house_preview_t *preview, const house_mesh_t *mesh, 
 // The textures read again from their files the next time (they were made
 // again)
 void house_preview_forget_textures(house_preview_t *preview);
-void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const house_view_t *view);
+void house_preview_draw(house_preview_t *preview, gpu_render_pass_t *pass, const house_view_t *view);
 void house_preview_sky(float color_out[4]);
 
 #endif

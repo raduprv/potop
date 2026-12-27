@@ -297,7 +297,7 @@ int main(int argument_count, char **arguments)
 			float sky[4];
 			int scene_width = 0;
 			int scene_height = 0;
-			SDL_GPURenderPass *pass;
+			gpu_render_pass_t *pass;
 			uint8_t *pixels = NULL;
 			uint32_t shot_width = 0;
 			uint32_t shot_height = 0;

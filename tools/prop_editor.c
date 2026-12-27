@@ -1289,7 +1289,7 @@ int main(int argument_count, char **arguments)
 			float sky[4];
 			int scene_width = 0;
 			int scene_height = 0;
-			SDL_GPURenderPass *pass;
+			gpu_render_pass_t *pass;
 			prop_view_t view;
 
 			prop_preview_sky(sky);
@@ -1299,7 +1299,7 @@ int main(int argument_count, char **arguments)
 				float panel_pixels = PANEL_WIDTH * editor.ui.scale * (float)pixel_width / (float)SDL_max(window_width, 1);
 				SDL_GPUViewport viewport = { panel_pixels, 0.0f, (float)scene_width - panel_pixels, (float)scene_height, 0.0f, 1.0f };
 
-				SDL_SetGPUViewport(pass, &viewport);
+				gpu_pass_viewport_of(pass, &viewport);
 				view_of(&editor, (int)viewport.w, scene_height, &view);
 				prop_preview_draw(&editor.preview, pass, &view);
 				render_target_end(&editor.target, pass);

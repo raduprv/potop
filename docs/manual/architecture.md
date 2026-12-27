@@ -31,8 +31,9 @@
 | `tools/potop_plant.c` | grows trees and small plants into `.pobj`, keeps the plant atlases (BC7, each picture's months in cells of their own) |
 | `post.c` | the frame's last pass: exposure, bloom, tone mapping (HDR) |
 | `daylight.c` | day and night: the sun's path, the moon, the sky's colors by the hour |
-| `gpu_timer.c` | GPU time per render pass (a stub until SDL_GPU has timer queries) |
-| `gpu.c` | the SDL_GPU device, uploads, samplers, pipelines, the frame (scene, interface, window, screenshots) |
+| `gpu_timer.c` | GPU time per render pass |
+| `gpu_vulkan.c` | the engine's own Vulkan backend under it (`gpu_backend.h`) |
+| `gpu.c` | the GPU layer: the device, uploads, samplers, pipelines, the frame (scene, interface, window, screenshots) |
 | `scene_uniforms.c` | the scene block every lit shader reads (camera, sun, fog, shadows, clouds, under water) |
 | `materials.c` | texture loading, procedural fallbacks, normal maps, texture arrays |
 | `material_map.c` | the material map: the bases baked from the terrain's rules, the objects' cover and shelter, the floods taking the cover |

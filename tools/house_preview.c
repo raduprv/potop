@@ -14,7 +14,8 @@
 #define GROUND_TEXTURE_SIZE 64
 // (placement, rotation, fade; then the model's look as objects_cull.comp
 // writes it: age, its spread, lichen, moss: building.vert's)
-#define INSTANCE_FLOATS 13
+// (the last four: zeros, no emissive group put out, no piece of a wreck)
+#define INSTANCE_FLOATS 17
 
 static const SDL_GPUVertexBufferDescription vertex_buffers[3] =
 {
@@ -22,7 +23,7 @@ static const SDL_GPUVertexBufferDescription vertex_buffers[3] =
 	{ 1, sizeof(float) * INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
 	{ 2, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 };
-static const SDL_GPUVertexAttribute vertex_attributes[7] =
+static const SDL_GPUVertexAttribute vertex_attributes[8] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
@@ -31,6 +32,7 @@ static const SDL_GPUVertexAttribute vertex_attributes[7] =
 	{ 4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
 	{ 5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, sizeof(float) * 8 },
 	{ 6, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
+	{ 7, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT2, sizeof(float) * 13 },
 };
 
 // The buildings' (building.vert): the same with the vertices' weathering
@@ -42,7 +44,7 @@ static const SDL_GPUVertexBufferDescription building_vertex_buffers[4] =
 	{ 2, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 	{ 3, sizeof(float) * 4, SDL_GPU_VERTEXINPUTRATE_VERTEX, 0 },
 };
-static const SDL_GPUVertexAttribute building_vertex_attributes[9] =
+static const SDL_GPUVertexAttribute building_vertex_attributes[11] =
 {
 	{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0 },
 	{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(float) * 3 },
@@ -53,6 +55,8 @@ static const SDL_GPUVertexAttribute building_vertex_attributes[9] =
 	{ 6, 2, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 7, 3, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
 	{ 8, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 9 },
+	{ 9, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 15 },
+	{ 10, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT, sizeof(float) * 13 },
 };
 
 // object.frag's material block
@@ -101,7 +105,7 @@ void house_preview_sky(float color_out[4])
 	color_out[3] = 1.0f;
 }
 
-static SDL_GPUTexture *solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+static gpu_texture_t *solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
 	uint8_t pixels[4 * 4 * 4];
 
@@ -178,12 +182,12 @@ static bool make_ground(house_preview_t *preview)
 	return true;
 }
 
-static SDL_GPUGraphicsPipeline *make_pipeline(const char *vertex_name, int vertex_uniforms, const char *fragment_name, bool two_sided,
+static gpu_pipeline_t *make_pipeline(const char *vertex_name, int vertex_uniforms, const char *fragment_name, bool two_sided,
 	bool building, const char *name)
 {
-	SDL_GPUShader *vertex = gpu_load_shader(vertex_name, 0, 0, (uint32_t)vertex_uniforms);
-	SDL_GPUShader *fragment = gpu_load_shader(fragment_name, OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-	SDL_GPUGraphicsPipeline *pipeline = NULL;
+	gpu_shader_t *vertex = gpu_load_shader(vertex_name, 0, 0, (uint32_t)vertex_uniforms);
+	gpu_shader_t *fragment = gpu_load_shader(fragment_name, OBJECT_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
+	gpu_pipeline_t *pipeline = NULL;
 
 	if (vertex != NULL && fragment != NULL)
 	{
@@ -195,7 +199,7 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const char *vertex_name, int verte
 		info.vertex_buffers = building ? building_vertex_buffers : vertex_buffers;
 		info.vertex_buffer_count = building ? 4 : 3;
 		info.vertex_attributes = building ? building_vertex_attributes : vertex_attributes;
-		info.vertex_attribute_count = building ? 9 : 7;
+		info.vertex_attribute_count = building ? 11 : 8;
 		info.cull = two_sided ? SDL_GPU_CULLMODE_NONE : SDL_GPU_CULLMODE_BACK;
 		info.depth_test = true;
 		info.depth_write = true;
@@ -203,11 +207,11 @@ static SDL_GPUGraphicsPipeline *make_pipeline(const char *vertex_name, int verte
 	}
 	if (vertex != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, vertex);
+		gpu_release_shader(vertex);
 	}
 	if (fragment != NULL)
 	{
-		SDL_ReleaseGPUShader(gpu.device, fragment);
+		gpu_release_shader(fragment);
 	}
 	return pipeline;
 }
@@ -247,7 +251,7 @@ bool house_preview_create(house_preview_t *preview)
 	return preview->shadow_dummy != NULL && preview->neutral != NULL && make_ground(preview);
 }
 
-static void release_buffer(SDL_GPUBuffer **buffer)
+static void release_buffer(gpu_buffer_t **buffer)
 {
 	if (*buffer != NULL)
 	{
@@ -256,7 +260,7 @@ static void release_buffer(SDL_GPUBuffer **buffer)
 	}
 }
 
-static void release_texture(SDL_GPUTexture **texture)
+static void release_texture(gpu_texture_t **texture)
 {
 	if (*texture != NULL)
 	{
@@ -285,7 +289,7 @@ static void release_house(house_preview_t *preview)
 }
 
 // A texture by its name (under the data directory): read once, kept
-static SDL_GPUTexture *cached_texture(house_preview_t *preview, const char *name, const char *data_directory)
+static gpu_texture_t *cached_texture(house_preview_t *preview, const char *name, const char *data_directory)
 {
 	char path[HOUSE_PATH_LENGTH * 2];
 	size_t size = 0;
@@ -294,7 +298,7 @@ static SDL_GPUTexture *cached_texture(house_preview_t *preview, const char *name
 	int height = 0;
 	int channels = 0;
 	uint8_t *pixels;
-	SDL_GPUTexture *texture = NULL;
+	gpu_texture_t *texture = NULL;
 
 	for (int i = 0; i < preview->cache_count; i++)
 	{
@@ -417,7 +421,7 @@ bool house_preview_set_mesh(house_preview_t *preview, const house_mesh_t *mesh, 
 	return true;
 }
 
-void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const house_view_t *view)
+void house_preview_draw(house_preview_t *preview, gpu_render_pass_t *pass, const house_view_t *view)
 {
 	scene_uniforms_t scene;
 	mat4_t projection;
@@ -428,14 +432,14 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 	float elevation = degrees_to_radians(view->sun_elevation_degrees);
 	float wind[16];
 	float sky[4];
-	SDL_GPUTextureSamplerBinding fixed[3] =
+	gpu_sampled_texture_t fixed[3] =
 	{
 		{ preview->shadow_dummy, gpu.shadow_compare },
 		// (the near map's: read as it is, shadows.glsl)
 		{ preview->shadow_dummy, gpu.nearest_clamp },
 		{ preview->neutral, gpu.linear_repeat },
 	};
-	SDL_GPUTextureSamplerBinding cloud_shadow = { preview->neutral, gpu.linear_repeat };
+	gpu_sampled_texture_t cloud_shadow = { preview->neutral, gpu.linear_repeat };
 	float snow = view->snow;
 
 	projection = mat4_perspective(degrees_to_radians(view->vertical_fov_degrees > 1.0f ? view->vertical_fov_degrees : 38.0f), SDL_max(view->aspect, 0.1f), 0.05f, 2000.0f);
@@ -470,19 +474,19 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 	scene.aurora[0] = -SDL_cosf(azimuth);
 	scene.aurora[1] = -SDL_sinf(azimuth);
 	scene.weather[1] = SDL_clamp(view->wetness, 0.0f, 1.0f);
-	SDL_PushGPUVertexUniformData(gpu.command_buffer, 0, &scene, sizeof(scene));
-	SDL_PushGPUFragmentUniformData(gpu.command_buffer, 0, &scene, sizeof(scene));
+	gpu_push_block(GPU_STAGE_VERTEX, 0, &scene, sizeof(scene));
+	gpu_push_block(GPU_STAGE_FRAGMENT, 0, &scene, sizeof(scene));
 	SDL_zeroa(wind);
-	SDL_BindGPUFragmentSamplers(pass, 0, fixed, 3);
-	SDL_BindGPUFragmentSamplers(pass, 4, &cloud_shadow, 1);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 0, fixed, 3);
+	gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 4, &cloud_shadow, 1);
 	scene_ground_bind(pass, 8);
-	SDL_BindGPUFragmentStorageBuffers(pass, 0, preview->light_buffers, 2);
+	gpu_pass_storage_buffers(pass, GPU_STAGE_FRAGMENT, 0, preview->light_buffers, 2);
 	// The ground
 	{
-		SDL_GPUBufferBinding bindings[3] = { { preview->ground_vertex_buffer, 0 }, { preview->instance_buffer, 0 }, { preview->ground_tangent_buffer, 0 } };
-		SDL_GPUBufferBinding index_binding = { preview->ground_index_buffer, 0 };
-		SDL_GPUTextureSamplerBinding color = { preview->ground_texture, gpu.linear_repeat };
-		SDL_GPUTextureSamplerBinding maps[3] =
+		gpu_buffer_binding_t bindings[3] = { { preview->ground_vertex_buffer, 0 }, { preview->instance_buffer, 0 }, { preview->ground_tangent_buffer, 0 } };
+		gpu_buffer_binding_t index_binding = { preview->ground_index_buffer, 0 };
+		gpu_sampled_texture_t color = { preview->ground_texture, gpu.linear_repeat };
+		gpu_sampled_texture_t maps[3] =
 		{
 			{ object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat },
 			{ object_default_texture(OBJECT_DEFAULT_ORM), gpu.linear_repeat },
@@ -491,27 +495,27 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 		object_uniforms_t material;
 
 		SDL_zero(material);
-		SDL_BindGPUGraphicsPipeline(pass, preview->object_pipeline);
-		SDL_BindGPUVertexBuffers(pass, 0, bindings, 3);
-		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-		SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &material, sizeof(material));
-		SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind, sizeof(wind));
-		SDL_BindGPUFragmentSamplers(pass, 3, &color, 1);
-		SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
-		SDL_DrawGPUIndexedPrimitives(pass, 6, 1, 0, 0, 0);
+		gpu_pass_pipeline(pass, preview->object_pipeline);
+		gpu_pass_vertex_bindings(pass, 0, bindings, 3);
+		gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		gpu_push_block(GPU_STAGE_FRAGMENT, 1, &material, sizeof(material));
+		gpu_push_block(GPU_STAGE_VERTEX, 1, wind, sizeof(wind));
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 3, &color, 1);
+		gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 5, maps, 3);
+		gpu_draw_indexed(pass, 6, 1, 0, 0, 0);
 	}
 	// The house, material by material, each through its shader
 	if (preview->has_house)
 	{
-		SDL_GPUBufferBinding bindings[4] =
+		gpu_buffer_binding_t bindings[4] =
 		{
 			{ preview->vertex_buffer, 0 }, { preview->instance_buffer, 0 }, { preview->tangent_buffer, 0 }, { preview->weathering_buffer, 0 },
 		};
-		SDL_GPUBufferBinding index_binding = { preview->index_buffer, 0 };
+		gpu_buffer_binding_t index_binding = { preview->index_buffer, 0 };
 		int level = SDL_clamp(view->detail, 0, 3);
 
-		SDL_BindGPUVertexBuffers(pass, 0, bindings, 4);
-		SDL_BindGPUIndexBuffer(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+		gpu_pass_vertex_bindings(pass, 0, bindings, 4);
+		gpu_pass_index_binding(pass, &index_binding, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 		for (int m = 0; m < preview->material_count; m++)
 		{
 			house_preview_material_t *material = &preview->materials[m];
@@ -519,8 +523,8 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 			bool weathered = (material->flags & OBJECT_MATERIAL_WEATHERED) != 0 && (material->flags & OBJECT_MATERIAL_ALPHA_TESTED) == 0;
 			bool aged = (material->flags & OBJECT_MATERIAL_AGED) != 0 && (material->flags & OBJECT_MATERIAL_ALPHA_TESTED) == 0;
 			bool two_sided = (material->flags & OBJECT_MATERIAL_DOUBLE_SIDED) != 0;
-			SDL_GPUTextureSamplerBinding color = { material->textures[0] != NULL ? material->textures[0] : material->solid[0], gpu.linear_repeat };
-			SDL_GPUTextureSamplerBinding maps[3] =
+			gpu_sampled_texture_t color = { material->textures[0] != NULL ? material->textures[0] : material->solid[0], gpu.linear_repeat };
+			gpu_sampled_texture_t maps[3] =
 			{
 				{ material->textures[1] != NULL ? material->textures[1] : object_default_texture(OBJECT_DEFAULT_NORMAL), gpu.linear_repeat },
 				{ material->textures[2] != NULL ? material->textures[2] : material->solid[1], gpu.linear_repeat },
@@ -565,8 +569,8 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 				uniforms.show[3] = view->dirt_meters;
 				uniforms.relief[0] = (material->flags & OBJECT_MATERIAL_THATCH) != 0 ? 1.0f : 0.0f;
 				uniforms.relief[1] = 0.08f;
-				SDL_BindGPUGraphicsPipeline(pass, preview->building_pipeline);
-				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
+				gpu_pass_pipeline(pass, preview->building_pipeline);
+				gpu_push_block(GPU_STAGE_FRAGMENT, 1, &uniforms, sizeof(uniforms));
 			}
 			else if (weathered && !collision)
 			{
@@ -580,8 +584,8 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 				uniforms.weathering[1] = preview->lichen;
 				uniforms.weathering[2] = snow;
 				uniforms.weathering[3] = preview->moss;
-				SDL_BindGPUGraphicsPipeline(pass, preview->prop_pipeline);
-				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
+				gpu_pass_pipeline(pass, preview->prop_pipeline);
+				gpu_push_block(GPU_STAGE_FRAGMENT, 1, &uniforms, sizeof(uniforms));
 			}
 			else
 			{
@@ -590,13 +594,13 @@ void house_preview_draw(house_preview_t *preview, SDL_GPURenderPass *pass, const
 				SDL_zero(uniforms);
 				uniforms.pbr = 1;
 				uniforms.alpha_tested = (material->flags & OBJECT_MATERIAL_ALPHA_TESTED) != 0 ? 1 : 0;
-				SDL_BindGPUGraphicsPipeline(pass, two_sided ? preview->object_pipeline_two_sided : preview->object_pipeline);
-				SDL_PushGPUFragmentUniformData(gpu.command_buffer, 1, &uniforms, sizeof(uniforms));
-				SDL_PushGPUVertexUniformData(gpu.command_buffer, 1, wind, sizeof(wind));
+				gpu_pass_pipeline(pass, two_sided ? preview->object_pipeline_two_sided : preview->object_pipeline);
+				gpu_push_block(GPU_STAGE_FRAGMENT, 1, &uniforms, sizeof(uniforms));
+				gpu_push_block(GPU_STAGE_VERTEX, 1, wind, sizeof(wind));
 			}
-			SDL_BindGPUFragmentSamplers(pass, 3, &color, 1);
-			SDL_BindGPUFragmentSamplers(pass, 5, maps, 3);
-			SDL_DrawGPUIndexedPrimitives(pass, count, 1, first, 0, 0);
+			gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 3, &color, 1);
+			gpu_pass_textures(pass, GPU_STAGE_FRAGMENT, 5, maps, 3);
+			gpu_draw_indexed(pass, count, 1, first, 0, 0);
 		}
 	}
 }
@@ -616,19 +620,19 @@ void house_preview_destroy(house_preview_t *preview)
 	release_texture(&preview->neutral);
 	if (preview->object_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->object_pipeline);
+		gpu_release_pipeline(preview->object_pipeline);
 	}
 	if (preview->object_pipeline_two_sided != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->object_pipeline_two_sided);
+		gpu_release_pipeline(preview->object_pipeline_two_sided);
 	}
 	if (preview->prop_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->prop_pipeline);
+		gpu_release_pipeline(preview->prop_pipeline);
 	}
 	if (preview->building_pipeline != NULL)
 	{
-		SDL_ReleaseGPUGraphicsPipeline(gpu.device, preview->building_pipeline);
+		gpu_release_pipeline(preview->building_pipeline);
 	}
 	SDL_zerop(preview);
 }

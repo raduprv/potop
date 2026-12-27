@@ -41,7 +41,8 @@ opens the settings, until it has a menu of its own.
 
 Needs a C11 compiler, `make`, `pkg-config`, **SDL3** (3.2.30 or newer, 3.4 recommended) and, to
 compile the shaders, **glslangValidator** (`glslang-tools` on Debian based
-systems). To run: a Vulkan driver (any GPU from about 2012 on; Mesa's
+systems), and the Vulkan headers and loader (`libvulkan-dev`). To run: a
+Vulkan 1.3 driver (Nvidia from the GTX 750 on; Mesa's
 `lavapipe` runs it in software, slowly, for machines without one:
 `mesa-vulkan-drivers`).
 
@@ -76,15 +77,10 @@ environment variable: passed as a make argument it does not reach
 pkg-config). The SDL library path is stored in the executable (rpath), so no
 `LD_LIBRARY_PATH` is needed to run it.
 
-Not older than 3.2.30 (the Makefile checks): from 3.2.24 to 3.2.28 SDL's
-Vulkan memory defragmentation, which runs once the window has changed size,
-marks the buffers it moves as index buffers, and from then on compute passes
-read stale data on NVIDIA cards (the water's depths went negative, culled
-objects were drawn from stale lists).
-
-SDL builds its Vulkan support without extra headers. `POTOP_GPU_DEBUG=1`
-in the environment turns on SDL_GPU's checks (and the Vulkan validation
-layers, where installed).
+The game and the tools draw with the engine's own Vulkan backend
+(`gpu_vulkan.c`); of SDL they take the window, the input and the sound.
+`POTOP_GPU_DEBUG=1` in the environment turns on the Vulkan validation
+layers, where installed.
 
 The game looks for `data/` in the working directory first, then next to the
 executable.

@@ -13,12 +13,12 @@
 
 typedef struct
 {
-	SDL_GPUGraphicsPipeline *ground_pipeline;     // object.vert, object.frag
-	SDL_GPUGraphicsPipeline *prop_pipeline;       // prop.vert, prop.frag
-	SDL_GPUGraphicsPipeline *wire_pipeline;       // the same, its triangles' edges (lines, over it)
-	SDL_GPUBuffer *vertex_buffer;                 // position, normal, uv
-	SDL_GPUBuffer *tangent_buffer;                // tangents (a fence's) or the weathering (a rock's)
-	SDL_GPUBuffer *index_buffer;
+	gpu_pipeline_t *ground_pipeline;     // object.vert, object.frag
+	gpu_pipeline_t *prop_pipeline;       // prop.vert, prop.frag
+	gpu_pipeline_t *wire_pipeline;       // the same, its triangles' edges (lines, over it)
+	gpu_buffer_t *vertex_buffer;                 // position, normal, uv
+	gpu_buffer_t *tangent_buffer;                // tangents (a fence's) or the weathering (a rock's)
+	gpu_buffer_t *index_buffer;
 	// Its materials: their indices at each level of detail (0: their own),
 	// their look, their textures (NULL: their factors', solid)
 	struct
@@ -28,23 +28,23 @@ typedef struct
 		bool triplanar;
 		bool weathered;
 		float texture_meters;
-		SDL_GPUTexture *textures[3];
+		gpu_texture_t *textures[3];
 		char texture_names[3][PROP_PATH_LENGTH];
-		SDL_GPUTexture *solid[2];             // its color and arm from its factors
+		gpu_texture_t *solid[2];             // its color and arm from its factors
 	} materials[PROP_MAX_MATERIALS];
 	int material_count;
 	float moss;
 	float lichen;
 	float minimum[3];
 	float maximum[3];
-	SDL_GPUBuffer *instance_buffer;
-	SDL_GPUBuffer *light_buffers[2];
-	SDL_GPUBuffer *ground_vertex_buffer;
-	SDL_GPUBuffer *ground_tangent_buffer;
-	SDL_GPUBuffer *ground_index_buffer;
-	SDL_GPUTexture *ground_texture;
-	SDL_GPUTexture *shadow_dummy;
-	SDL_GPUTexture *neutral;
+	gpu_buffer_t *instance_buffer;
+	gpu_buffer_t *light_buffers[2];
+	gpu_buffer_t *ground_vertex_buffer;
+	gpu_buffer_t *ground_tangent_buffer;
+	gpu_buffer_t *ground_index_buffer;
+	gpu_texture_t *ground_texture;
+	gpu_texture_t *shadow_dummy;
+	gpu_texture_t *neutral;
 	bool has_prop;
 } prop_preview_t;
 
@@ -74,7 +74,7 @@ void prop_preview_set_mesh(prop_preview_t *preview, const prop_mesh_t *mesh);
 // only when their names change, or if reload)
 void prop_preview_set_textures(prop_preview_t *preview, const prop_mesh_t *mesh, const char *data_directory, bool reload);
 
-void prop_preview_draw(prop_preview_t *preview, SDL_GPURenderPass *pass, const prop_view_t *view);
+void prop_preview_draw(prop_preview_t *preview, gpu_render_pass_t *pass, const prop_view_t *view);
 void prop_preview_sky(float color_out[4]);
 
 #endif

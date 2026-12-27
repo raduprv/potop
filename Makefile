@@ -58,9 +58,7 @@ ifeq ($(filter clean profile,$(MAKECMDGOALS)),)
 ifeq ($(SDL_LIBS),)
 $(error SDL3 not found by pkg-config; see README.md, "Building")
 endif
-# SDL 3.2.24 to 3.2.28 break on NVIDIA once the window changes size (their
-# Vulkan memory defragmentation marks moved buffers as index buffers, and
-# compute passes read stale data from then on): 3.2.30 at least
+# (nothing older has been tried with the engine for long)
 ifneq ($(shell $(PKG_CONFIG) --atleast-version=3.2.30 sdl3 && echo ok),ok)
 $(error SDL3 $(shell $(PKG_CONFIG) --modversion sdl3) is too old: 3.2.30 or newer is needed (3.4 recommended); see README.md, "Building")
 endif
@@ -68,18 +66,13 @@ endif
 
 CFLAGS += -std=c11 -Wall -Wextra -Wno-unused-parameter -g -MMD -MP
 
-# What the GPU layer (engine/gpu.c) stands on: SDL_GPU (sdl, the default),
-# or the engine's own Vulkan backend (make GPU_BACKEND=vulkan:
-# engine/gpu_vulkan.c, which needs the Vulkan headers and loader,
-# libvulkan-dev). The two files that differ are built again when it changes
-GPU_BACKEND ?= sdl
-ifeq ($(GPU_BACKEND),vulkan)
-	CFLAGS += -DGPU_BACKEND_VULKAN
-	LDLIBS += -lvulkan
-endif
-GPU_BACKEND_STAMP = build/gpu_backend.$(GPU_BACKEND)
+# The graphics card is spoken to by the engine's own Vulkan backend
+# (engine/gpu_vulkan.c): it needs the Vulkan headers and loader, the
+# libvulkan-dev package. (GPU_BACKEND, which once chose between it and
+# SDL_GPU, is not looked at any more)
+VULKAN_LIBS ?= -lvulkan
 CFLAGS += -Iengine -Iside_projects/common -Ithird_party -Ithird_party/box3d/include $(SDL_CFLAGS)
-LDLIBS += $(SDL_LIBS) -lm -lpthread
+LDLIBS += $(SDL_LIBS) $(VULKAN_LIBS) -lm -lpthread
 LDFLAGS += -Wl,-rpath,$(SDL_LIBRARY_DIRECTORY)
 
 # x86-64 CPUs since 2012 convert 16 bit floats in hardware (F16C); with it
@@ -155,7 +148,8 @@ SUBGROUP_BINARIES = $(SUBGROUP_SHADERS:%=data/shaders/spirv/%.subgroups.spv)
 
 # The objects' fragment shaders a second time, reading their materials'
 # textures from the texture table (common.glsl, MATERIAL_TABLE): what the
-# engine's own Vulkan backend draws the objects with
+# game draws the objects with (the plain ones draw the actors, the wrecks'
+# pieces and the tools' previews)
 TABLE_SHADERS = object.frag object_shadow.frag plant.frag plant_leaves.frag plant_bark.frag plant_leaves_lit.frag plant_depth.frag prop.frag prop_shell.frag building.frag rock.frag \
 	object.vert object_shadow.vert plant.vert plant_shadow.vert prop.vert prop_shell.vert building.vert prop_packed.vert \
 	object_packed.vert plant_packed.vert building_packed.vert \
@@ -168,7 +162,7 @@ RAYS_BINARIES = data/shaders/spirv/ambient_occlusion.frag.rays.spv
 COPY_BINARIES = data/shaders/spirv/ambient_occlusion.frag.copy.spv
 
 # (the terrain's a second time, reading the fine window of the sky's light
-# out of the texture table: sky_window.h, the engine's own backend's)
+# out of the texture table: sky_window.h)
 WINDOW_SHADERS = terrain.frag
 WINDOW_BINARIES = $(WINDOW_SHADERS:%=data/shaders/spirv/%.window.spv)
 SHADOWS_SHADERS = terrain.frag grass.frag scatter_stones.frag
@@ -242,12 +236,6 @@ $(EDITOR): $(EDITOR_OBJECTS) $(ENGINE_LIBRARY)
 
 build/%.o: engine/%.c | build
 	$(CC) $(CFLAGS) -c -o $@ $<
-
-$(GPU_BACKEND_STAMP): | build
-	@rm -f build/gpu_backend.*
-	@touch $@
-
-build/gpu.o build/gpu_vulkan.o: $(GPU_BACKEND_STAMP)
 
 build/editor/%.o: editor/%.c | build
 	@mkdir -p build/editor
@@ -363,33 +351,33 @@ build/bc7enc.o: third_party/bc7enc/bc7enc.c third_party/bc7enc/bc7enc.h | build
 
 # The plant editor: potop_plant in a window, the plant drawn with the
 # game's shaders (so it takes some of the game's own code)
-PLANT_EDITOR_GAME_OBJECTS = build/scene_ground.o build/gpu.o build/profile.o build/file_io.o build/object_model.o build/mesh_bvh.o build/dds.o build/settings.o \
+PLANT_EDITOR_GAME_OBJECTS = build/scene_ground.o build/gpu.o build/gpu_vulkan.o build/profile.o build/file_io.o build/object_model.o build/mesh_bvh.o build/dds.o build/settings.o \
 	build/ini_parser.o build/post.o build/render_target.o build/screenshot.o build/ui_backend.o build/nuklear_implementation.o \
 	build/miniz_implementation.o build/stb_implementation.o build/texture_cache.o build/bc7enc.o
 
 tools/plant_editor: tools/plant_editor.c tools/plant_preview.c tools/plant_preview.h tools/plant_grow.c tools/plant_grow.h \
 		engine/plant_atlas_file.h $(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/plant_editor.c tools/plant_preview.c \
-		tools/plant_grow.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread -lgomp
+		tools/plant_grow.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) $(VULKAN_LIBS) -lm -lpthread -lgomp
 
 # The prop editor: potop_prop in a window, drawn with the game's prop
 # shaders
 tools/prop_editor: tools/prop_editor.c tools/prop_preview.c tools/prop_preview.h tools/prop_grow.c tools/prop_grow.h \
 		$(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/prop_editor.c tools/prop_preview.c \
-		tools/prop_grow.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread -lgomp
+		tools/prop_grow.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) $(VULKAN_LIBS) -lm -lpthread -lgomp
 
 # The house viewer: potop_house's house drawn with the game's shaders into
 # PNG files, headless (for a machine without a screen)
 tools/house_view: tools/house_view.c tools/house_preview.c tools/house_preview.h $(HOUSE_SOURCES) $(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -O2 -Wno-format-truncation -Itools -o $@ tools/house_view.c tools/house_preview.c tools/house_grow.c \
-		tools/house_textures.c tools/house_atlas.c engine/module_file.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread -lgomp
+		tools/house_textures.c tools/house_atlas.c engine/module_file.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) $(VULKAN_LIBS) -lm -lpthread -lgomp
 
 # The house editor: potop_house in a window, drawn with the game's
 # building shaders
 tools/house_editor: tools/house_editor.c tools/house_preview.c tools/house_preview.h $(HOUSE_SOURCES) $(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -O2 -Wno-format-truncation -Itools -o $@ tools/house_editor.c tools/house_preview.c tools/house_grow.c \
-		tools/house_textures.c tools/house_atlas.c engine/module_file.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread -lgomp
+		tools/house_textures.c tools/house_atlas.c engine/module_file.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) $(VULKAN_LIBS) -lm -lpthread -lgomp
 
 # The stutter probe: frames timed over bare Vulkan, nothing of the engine's
 # or of SDL's GPU interface in between (it needs the Vulkan headers, the
@@ -401,8 +389,8 @@ tools/vulkan_stutter: tools/vulkan_stutter.c
 build/cgltf_implementation.o: tools/cgltf_implementation.c third_party/cgltf.h | build
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -w -c -o $@ $<
 
-tools/cloud_bake: tools/cloud_bake.c tools/vdb_read.c tools/vdb_read.h data/shaders/spirv/cloud_sim.comp.spv build/miniz_implementation.o
-	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Itools -o $@ tools/cloud_bake.c tools/vdb_read.c build/miniz_implementation.o -fopenmp $(SDL_LIBS) -lm
+tools/cloud_bake: tools/cloud_bake.c tools/vdb_read.c tools/vdb_read.h data/shaders/spirv/cloud_sim.comp.spv build/gpu_vulkan.o build/miniz_implementation.o
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Itools -o $@ tools/cloud_bake.c tools/vdb_read.c build/gpu_vulkan.o build/miniz_implementation.o -fopenmp $(LDFLAGS) $(SDL_LIBS) $(VULKAN_LIBS) -lm
 
 # The running game's time, by perf (see the top of this file)
 .PHONY: profile

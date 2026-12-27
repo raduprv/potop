@@ -66,6 +66,7 @@
 #include "vdb_read.h"
 #include "miniz.h"
 #pragma GCC diagnostic pop
+#include "gpu_backend.h"
 
 // The atlas's shape format (engine/cloud_weather.h)
 #define SHAPE_TEXELS 64
@@ -1242,7 +1243,7 @@ static SDL_GPUComputePipeline *load_simulation_pipeline(SDL_GPUDevice *device)
 	info.threadcount_x = 64;
 	info.threadcount_y = 1;
 	info.threadcount_z = 1;
-	pipeline = SDL_CreateGPUComputePipeline(device, &info);
+	pipeline = backend_create_compute_pipeline(device, &info);
 	free(code);
 	if (pipeline == NULL)
 	{
@@ -1259,19 +1260,19 @@ static void gpu_simulation_destroy(gpu_simulation_t *simulation)
 	}
 	if (simulation->transfer != NULL)
 	{
-		SDL_ReleaseGPUTransferBuffer(simulation->device, simulation->transfer);
+		backend_release_transfer_buffer(simulation->device, simulation->transfer);
 	}
 	if (simulation->picture != NULL)
 	{
-		SDL_ReleaseGPUTexture(simulation->device, simulation->picture);
+		backend_release_texture(simulation->device, simulation->picture);
 	}
 	if (simulation->fields != NULL)
 	{
-		SDL_ReleaseGPUBuffer(simulation->device, simulation->fields);
+		backend_release_buffer(simulation->device, simulation->fields);
 	}
 	if (simulation->pipeline != NULL)
 	{
-		SDL_ReleaseGPUComputePipeline(simulation->device, simulation->pipeline);
+		backend_release_compute_pipeline(simulation->device, simulation->pipeline);
 	}
 	memset(simulation, 0, sizeof(*simulation));
 }
@@ -1332,7 +1333,7 @@ static bool gpu_simulation_create(gpu_simulation_t *simulation, SDL_GPUDevice *d
 		memset(&info, 0, sizeof(info));
 		info.usage = SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
 		info.size = simulation->total_floats * (uint32_t)sizeof(float);
-		simulation->fields = SDL_CreateGPUBuffer(simulation->device, &info);
+		simulation->fields = backend_create_buffer(simulation->device, &info);
 	}
 	{
 		SDL_GPUTextureCreateInfo info;
@@ -1354,7 +1355,7 @@ static bool gpu_simulation_create(gpu_simulation_t *simulation, SDL_GPUDevice *d
 		info.height = (uint32_t)simulation->picture_height;
 		info.layer_count_or_depth = 1;
 		info.num_levels = 1;
-		simulation->picture = SDL_CreateGPUTexture(simulation->device, &info);
+		simulation->picture = backend_create_texture(simulation->device, &info);
 	}
 	{
 		SDL_GPUTransferBufferCreateInfo info;
@@ -1363,7 +1364,7 @@ static bool gpu_simulation_create(gpu_simulation_t *simulation, SDL_GPUDevice *d
 		info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
 		simulation->transfer_size = simulation->total_floats * (uint32_t)sizeof(float);
 		info.size = simulation->transfer_size;
-		simulation->transfer = SDL_CreateGPUTransferBuffer(simulation->device, &info);
+		simulation->transfer = backend_create_transfer_buffer(simulation->device, &info);
 	}
 	if (simulation->pipeline == NULL || simulation->fields == NULL || simulation->picture == NULL || simulation->transfer == NULL)
 	{
@@ -1371,7 +1372,7 @@ static bool gpu_simulation_create(gpu_simulation_t *simulation, SDL_GPUDevice *d
 		gpu_simulation_destroy(simulation);
 		return false;
 	}
-	printf("GPU (%s): %.0f MB for the simulation\n", SDL_GetGPUDeviceDriver(simulation->device),
+	printf("GPU (%s): %.0f MB for the simulation\n", backend_get_device_driver(simulation->device),
 		(double)simulation->total_floats * 4.0 / 1048576.0);
 	return true;
 }
@@ -1380,7 +1381,7 @@ static SDL_GPUCommandBuffer *commands(gpu_simulation_t *simulation)
 {
 	if (simulation->commands == NULL)
 	{
-		simulation->commands = SDL_AcquireGPUCommandBuffer(simulation->device);
+		simulation->commands = backend_acquire_command_buffer(simulation->device);
 	}
 	return simulation->commands;
 }
@@ -1394,12 +1395,12 @@ static void gpu_flush(gpu_simulation_t *simulation)
 	{
 		return;
 	}
-	fence = SDL_SubmitGPUCommandBufferAndAcquireFence(simulation->commands);
+	fence = backend_submit_command_buffer_and_acquire_fence(simulation->commands);
 	simulation->commands = NULL;
 	if (fence != NULL)
 	{
-		SDL_WaitForGPUFences(simulation->device, true, &fence, 1);
-		SDL_ReleaseGPUFence(simulation->device, fence);
+		backend_wait_for_fences(simulation->device, true, &fence, 1);
+		backend_release_fence(simulation->device, fence);
 	}
 }
 
@@ -1417,17 +1418,17 @@ static void dispatch(gpu_simulation_t *simulation, int mode, uint32_t count)
 	picture.texture = simulation->picture;
 	fields.buffer = simulation->fields;
 	simulation->uniforms.grid[3] = mode;
-	SDL_PushGPUComputeUniformData(buffer, 0, &simulation->uniforms, sizeof(simulation->uniforms));
-	pass = SDL_BeginGPUComputePass(buffer, &picture, 1, &fields, 1);
-	SDL_BindGPUComputePipeline(pass, simulation->pipeline);
+	backend_push_compute_uniform_data(buffer, 0, &simulation->uniforms, sizeof(simulation->uniforms));
+	pass = backend_begin_compute_pass(buffer, &picture, 1, &fields, 1);
+	backend_bind_compute_pipeline(pass, simulation->pipeline);
 	{
 		// Rows of work groups, for counts past what one row may hold
 		uint32_t groups = (count + 63) / 64;
 		uint32_t across = groups < 4096 ? (groups > 0 ? groups : 1) : 4096;
 
-		SDL_DispatchGPUCompute(pass, across, (groups + across - 1) / across, 1);
+		backend_dispatch_compute(pass, across, (groups + across - 1) / across, 1);
 	}
-	SDL_EndGPUComputePass(pass);
+	backend_end_compute_pass(pass);
 }
 
 // The uniforms' offsets from where the fields are now (they move as the
@@ -1468,7 +1469,7 @@ static void copy_into(float *all, int32_t offset, const float *field, size_t cou
 static void gpu_upload(gpu_simulation_t *simulation, const grid_t *grid)
 {
 	size_t cells = (size_t)grid->nx * grid->ny * grid->nz;
-	float *all = SDL_MapGPUTransferBuffer(simulation->device, simulation->transfer, false);
+	float *all = backend_map_transfer_buffer(simulation->device, simulation->transfer, false);
 	SDL_GPUCopyPass *pass;
 	SDL_GPUTransferBufferLocation source;
 	SDL_GPUBufferRegion destination;
@@ -1495,15 +1496,15 @@ static void gpu_upload(gpu_simulation_t *simulation, const grid_t *grid)
 	copy_into(all, simulation->exner, grid->exner, (size_t)grid->ny);
 	copy_into(all, simulation->level_pressure, grid->level_pressure, (size_t)grid->ny);
 	}
-	SDL_UnmapGPUTransferBuffer(simulation->device, simulation->transfer);
+	backend_unmap_transfer_buffer(simulation->device, simulation->transfer);
 	memset(&source, 0, sizeof(source));
 	memset(&destination, 0, sizeof(destination));
 	source.transfer_buffer = simulation->transfer;
 	destination.buffer = simulation->fields;
 	destination.size = simulation->total_floats * (uint32_t)sizeof(float);
-	pass = SDL_BeginGPUCopyPass(commands(simulation));
-	SDL_UploadToGPUBuffer(pass, &source, &destination, false);
-	SDL_EndGPUCopyPass(pass);
+	pass = backend_begin_copy_pass(commands(simulation));
+	backend_upload_to_buffer(pass, &source, &destination, false);
+	backend_end_copy_pass(pass);
 	gpu_flush(simulation);
 	simulation->flushed_ticks = SDL_GetTicksNS();
 	simulation->steps_since_flush = 0;
@@ -1521,7 +1522,7 @@ static void gpu_download(gpu_simulation_t *simulation, grid_t *grid)
 	memset(&info, 0, sizeof(info));
 	info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	info.size = simulation->total_floats * (uint32_t)sizeof(float);
-	download = SDL_CreateGPUTransferBuffer(simulation->device, &info);
+	download = backend_create_transfer_buffer(simulation->device, &info);
 	if (download == NULL)
 	{
 		return;
@@ -1535,21 +1536,21 @@ static void gpu_download(gpu_simulation_t *simulation, grid_t *grid)
 		source.buffer = simulation->fields;
 		source.size = info.size;
 		destination.transfer_buffer = download;
-		pass = SDL_BeginGPUCopyPass(commands(simulation));
-		SDL_DownloadFromGPUBuffer(pass, &source, &destination);
-		SDL_EndGPUCopyPass(pass);
+		pass = backend_begin_copy_pass(commands(simulation));
+		backend_download_from_buffer(pass, &source, &destination);
+		backend_end_copy_pass(pass);
 	}
 	gpu_flush(simulation);
-	all = SDL_MapGPUTransferBuffer(simulation->device, download, false);
+	all = backend_map_transfer_buffer(simulation->device, download, false);
 	if (all != NULL)
 	{
 		memcpy(grid->v, all + simulation->v, sizeof(float) * (size_t)grid->nx * (grid->ny + 1) * grid->nz);
 		memcpy(grid->theta, all + simulation->theta, sizeof(float) * cells);
 		memcpy(grid->vapor, all + simulation->vapor, sizeof(float) * cells);
 		memcpy(grid->water, all + simulation->water, sizeof(float) * cells);
-		SDL_UnmapGPUTransferBuffer(simulation->device, download);
+		backend_unmap_transfer_buffer(simulation->device, download);
 	}
-	SDL_ReleaseGPUTransferBuffer(simulation->device, download);
+	backend_release_transfer_buffer(simulation->device, download);
 }
 
 static void swap_offsets(int32_t *a, int32_t *b)
@@ -1771,7 +1772,7 @@ static bool gpu_read_picture(gpu_simulation_t *simulation, uint8_t *pixels_out)
 	memset(&info, 0, sizeof(info));
 	info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	info.size = (uint32_t)(simulation->picture_width * simulation->picture_height * 4);
-	download = SDL_CreateGPUTransferBuffer(simulation->device, &info);
+	download = backend_create_transfer_buffer(simulation->device, &info);
 	if (download == NULL)
 	{
 		return false;
@@ -1783,17 +1784,17 @@ static bool gpu_read_picture(gpu_simulation_t *simulation, uint8_t *pixels_out)
 	source.h = (uint32_t)simulation->picture_height;
 	source.d = 1;
 	destination.transfer_buffer = download;
-	pass = SDL_BeginGPUCopyPass(commands(simulation));
-	SDL_DownloadFromGPUTexture(pass, &source, &destination);
-	SDL_EndGPUCopyPass(pass);
+	pass = backend_begin_copy_pass(commands(simulation));
+	backend_download_from_texture(pass, &source, &destination);
+	backend_end_copy_pass(pass);
 	gpu_flush(simulation);
-	mapped = SDL_MapGPUTransferBuffer(simulation->device, download, false);
+	mapped = backend_map_transfer_buffer(simulation->device, download, false);
 	if (mapped != NULL)
 	{
 		memcpy(pixels_out, mapped, info.size);
-		SDL_UnmapGPUTransferBuffer(simulation->device, download);
+		backend_unmap_transfer_buffer(simulation->device, download);
 	}
-	SDL_ReleaseGPUTransferBuffer(simulation->device, download);
+	backend_release_transfer_buffer(simulation->device, download);
 	return mapped != NULL;
 }
 
@@ -1875,7 +1876,7 @@ static bool viewer_open(viewer_t *viewer, gpu_simulation_t *gpu)
 	{
 		// The GPU draws the picture and stretches it over the window
 		viewer->window = SDL_CreateWindow("cloud_bake", PICTURE_WIDTH * 2, PICTURE_HEIGHT * 2, SDL_WINDOW_RESIZABLE);
-		if (viewer->window == NULL || !SDL_ClaimWindowForGPUDevice(gpu->device, viewer->window))
+		if (viewer->window == NULL || !backend_claim_window_for_device(gpu->device, viewer->window))
 		{
 			fprintf(stderr, "No window (%s): running without watching\n", SDL_GetError());
 			if (viewer->window != NULL)
@@ -1913,7 +1914,7 @@ static void viewer_close(viewer_t *viewer)
 	if (viewer->gpu != NULL)
 	{
 		gpu_flush(viewer->gpu);
-		SDL_ReleaseWindowFromGPUDevice(viewer->gpu->device, viewer->window);
+		backend_release_window_from_device(viewer->gpu->device, viewer->window);
 		SDL_DestroyWindow(viewer->window);
 		memset(viewer, 0, sizeof(*viewer));
 		return;
@@ -1936,7 +1937,7 @@ static void viewer_draw_gpu(viewer_t *viewer, grid_t *grid, const char *title)
 	uint32_t height = 0;
 
 	gpu_render(gpu, grid, viewer->yaw, viewer->pitch, viewer->zoom);
-	if (SDL_AcquireGPUSwapchainTexture(commands(gpu), viewer->window, &swapchain, &width, &height) && swapchain != NULL)
+	if (backend_wait_and_acquire_swapchain_texture(commands(gpu), viewer->window, &swapchain, &width, &height) && swapchain != NULL)
 	{
 		SDL_GPUBlitInfo blit;
 
@@ -1949,7 +1950,7 @@ static void viewer_draw_gpu(viewer_t *viewer, grid_t *grid, const char *title)
 		blit.destination.h = height;
 		blit.load_op = SDL_GPU_LOADOP_DONT_CARE;
 		blit.filter = SDL_GPU_FILTER_LINEAR;
-		SDL_BlitGPUTexture(commands(gpu), &blit);
+		backend_blit_texture(commands(gpu), &blit);
 	}
 	gpu_flush(gpu);
 	SDL_SetWindowTitle(viewer->window, title);
@@ -3379,7 +3380,7 @@ int main(int argc, char **argv)
 	}
 	if (!use_cpu)
 	{
-		device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, NULL);
+		device = backend_create_device(SDL_GPU_SHADERFORMAT_SPIRV, false, NULL);
 		if (device == NULL)
 		{
 			fprintf(stderr, "No GPU (%s): simulating on the CPU\n", SDL_GetError());
@@ -3646,7 +3647,7 @@ int main(int argc, char **argv)
 	gpu_simulation_destroy(&gpu);
 	if (device != NULL)
 	{
-		SDL_DestroyGPUDevice(device);
+		backend_destroy_device(device);
 	}
 	grid_free(&grid);
 	SDL_Quit();

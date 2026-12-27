@@ -1,5 +1,11 @@
 # From SDL_GPU to Vulkan: the plan
 
+**Done (27 Dec 2026): SDL_GPU is gone** from the engine, the game, the
+editor and the tools; `gpu_vulkan.c` is what `gpu.c` stands on, and
+`GPU_BACKEND` is not looked at any more. Only WreckingBall
+(`side_projects/wrecking_ball`) still has its own renderer on SDL_GPU. What
+is below is kept as it was written.
+
 Status: a proposal (17 Dec 2026). No engine code has been written for it.
 Radu reads it and cuts what he does not want; after that it is the contract
 both Claude sessions work from. Sections 1 and 2 are settled with Radu; the

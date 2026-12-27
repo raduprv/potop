@@ -47,8 +47,7 @@ are engine/ui.c; both draw with the same backend, font and colors.
   neither changes the other. The editor reads `data/editor_settings.ini`
   over `data/settings.ini` (no fog: a map seen from above); **Restore**
   goes back to those.
-* **Diagnostics**: GPU time per pass (reads 0 for now: SDL_GPU has no timer
-  queries yet), terrain detail levels and uploads,
+* **Diagnostics**: GPU time per pass, terrain detail levels and uploads,
   objects drawn, water tiles and what the simulation costs per step, live.
 * **Inspector** (the inspect tool, in Debug): everything the simulation knows
   about the cell under the pointer. A click pins the cell (it stays shown

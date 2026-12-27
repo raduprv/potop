@@ -1,9 +1,7 @@
-// The engine's own Vulkan backend under the GPU layer (gpu_backend.h): what
-// gpu.c asks of SDL_GPU, done straight on Vulkan 1.3. Built in place of
-// SDL_GPU with GPU_BACKEND=vulkan (the Makefile); the window is still SDL's.
+// The engine's own Vulkan backend under the GPU layer (gpu_backend.h),
+// straight on Vulkan 1.3; the window is SDL's, nothing else of it is.
 //
-// It keeps SDL_GPU's meaning for every call, so that the layer above and
-// the renderers do not know which one is under them:
+// It keeps the meaning SDL_GPU, which was here before it, gave every call:
 //   - a shader's resources by set: a vertex shader's textures and buffers
 //     in set 0 and its uniform blocks in set 1, a fragment shader's in 2
 //     and 3; a compute shader's read in set 0, written in set 1, blocks in
@@ -28,10 +26,6 @@
 // SDL_GPU's handle types (SDL_GPUTexture, SDL_GPUBuffer, ...) are only
 // named by SDL's header; their bodies below are this backend's, and none of
 // them ever reaches SDL.
-
-// (the whole file is for that build alone: nothing of it otherwise, and no
-// Vulkan header asked of who builds on SDL_GPU)
-#ifdef GPU_BACKEND_VULKAN
 
 #include "gpu_backend.h"
 #include "gpu.h"
@@ -4908,5 +4902,3 @@ void backend_destroy_device(SDL_GPUDevice *device)
 	vk = NULL;
 	setup_buffer = NULL;
 }
-
-#endif

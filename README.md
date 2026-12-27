@@ -9,9 +9,8 @@ rendering. It is meant mainly for role playing games and first person
 shooters; the engine is a library (`engine/`, its API in `engine/potop.h`)
 that a game's own `main` calls.
 
-It draws through SDL_GPU: Vulkan on Linux, Android and Windows; Metal on
-Macs once the shaders are translated for it. Linux is where it is made and
-tested; Android comes next.
+It draws with Vulkan 1.3, through a backend of its own; SDL3 gives it the
+window, the input and the sound. Linux is where it is made and tested.
 
 ## What it does
 
@@ -68,9 +67,10 @@ tested; Android comes next.
 
 ## Getting started
 
-Needs a C11 compiler, `make`, `pkg-config`, **SDL3** (3.2.30 or newer) and
-**glslangValidator** for the shaders (`glslang-tools` on Debian based
-systems); to run, a Vulkan driver.
+Needs a C11 compiler, `make`, `pkg-config`, **SDL3** (3.2.30 or newer), the
+Vulkan headers and loader (`libvulkan-dev`) and **glslangValidator** for the
+shaders (`glslang-tools` on Debian based systems); to run, a Vulkan 1.3
+driver.
 
 ```sh
 make              # the engine, the game, the editor and the shaders
