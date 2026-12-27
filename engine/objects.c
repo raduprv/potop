@@ -3859,11 +3859,12 @@ static bool wood_tree(const objects_t *objects, const object_instance_t *instanc
 		&& instance->flatten <= 0.0f && objects->models[model].bounds_maximum.y * instance->scale >= WOOD_TREE_METERS;
 }
 
-static void find_woods(objects_t *objects)
+void objects_find_woods(objects_t *objects)
 {
 	int side = (int)SDL_ceilf((float)objects->grid_size * OBJECTS_GRID_CELL_METERS / WOOD_SQUARE_METERS);
 	uint8_t *trees = SDL_calloc((size_t)side * (size_t)side, 1);
 	bool *plants = SDL_calloc((size_t)SDL_max(objects->types.type_count, 1), sizeof(bool));
+	uint64_t start = SDL_GetTicksNS();
 	int tree_count = 0;
 	int wood_count = 0;
 
@@ -3926,12 +3927,8 @@ static void find_woods(objects_t *objects)
 			touch_slot(objects, instance->gpu_slot);
 		}
 	}
-	// (told when it is another map, not at every tree felled)
-	if (SDL_abs(tree_count - objects->wood_trees_told) > tree_count / 10)
-	{
-		objects->wood_trees_told = tree_count;
-		SDL_Log("Objects: %d trees, %d of them deep in a wood", tree_count, wood_count);
-	}
+	SDL_Log("Objects: %d trees, %d of them deep in a wood (found in %.1f ms)", tree_count, wood_count,
+		(double)(SDL_GetTicksNS() - start) * 1e-6);
 	SDL_free(trees);
 	SDL_free(plants);
 }
@@ -4024,7 +4021,6 @@ void objects_sort(objects_t *objects)
 		update_cell_bounds(objects, c);
 	}
 	make_type_runs(objects, cell_count);
-	find_woods(objects);
 
 	// The floating ones, which follow the water every frame
 	objects->floating_count = 0;

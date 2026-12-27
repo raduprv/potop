@@ -183,7 +183,8 @@ typedef struct
 	uint32_t module_id;
 	uint8_t module_part;
 	// A tree with others beside it: towards x (1), -x (2), z (4), -z (8)
-	// (find_woods, at every sort)
+	// (objects_find_woods, once a map is loaded or planted; one put down
+	// later: none)
 	uint8_t wood_sides;
 	// On fire (burning.h): its fire's slot + 1 (0: not burning), the
 	// shader told through its GPU record
@@ -557,7 +558,6 @@ typedef struct
 	float lod_full_detail_meters;      // nothing leaves its full detail nearer than this (objects.lod_full_detail_meters; 0: by its size alone)
 	float prop_lod_pixels;             // objects.prop_lod_pixels
 	float wood_lod_nearer;             // objects.wood_lod_nearer
-	int wood_trees_told;               // how many trees there were when the log last told of the woods
 	float cull_shrink;                 // objects.cull_shrink
 	float occlusion_shrink;            // objects.occlusion_shrink
 	// What lies wholly under the water is not drawn farther than this from
@@ -1336,6 +1336,10 @@ void objects_textures_now(objects_t *objects);
 // The models in view and how near each is, walked at the next frame, not
 // some frames later
 void objects_look_again(objects_t *objects);
+// Which trees stand in a wood, and on which of their sides others do
+// (object_instance_t.wood_sides): the whole list gone through twice, once a
+// map's objects are all there (loaded, planted, grown again)
+void objects_find_woods(objects_t *objects);
 // Every object of a type drawn at one level however far it is
 // (object_type_t.forced_level; 0: by the rules again). Goes for every type
 // that shares its model

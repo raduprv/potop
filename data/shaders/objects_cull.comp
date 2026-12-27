@@ -69,7 +69,7 @@ layout(local_size_x = 256) in;
 #define FLAG_TUMBLES 0x01000000u   // free or laid down: turned any way, boxed by its whole reach
 #define FLAG_SPINS 0x02000000u     // turning all the time (a mill's wheel): not in the far map nor the sky's occlusion, which are kept
 #define FLAG_STRAY 0x04000000u     // a stray: looked at in the order's tail only
-// A tree with others beside it towards x, -x, z, -z (objects.c, find_woods)
+// A tree with others beside it towards x, -x, z, -z (objects_find_woods)
 #define FLAG_WOOD_X 0x08000000u
 #define FLAG_WOOD_MINUS_X 0x10000000u
 #define FLAG_WOOD_Z 0x20000000u
