@@ -12,7 +12,7 @@
 #include "scatter_ground.h"
 #include "scatter_stones.h"
 
-#define KIND_COUNT 6
+#define KIND_COUNT 9
 #define SHAPES_PER_KIND 6
 #define LEVEL_COUNT 3
 #define SHAPE_COUNT (KIND_COUNT * SHAPES_PER_KIND)
@@ -137,6 +137,11 @@ typedef enum
 	KIND_BROAD,
 	KIND_LAID,
 	KIND_SHORT,
+	// An arid ground's own (soils.h's arid), whatever the map's look: dead
+	// bunches, far between
+	KIND_ARID_BUNCH,
+	KIND_ARID_STUB,
+	KIND_ARID_FALLEN,
 	KIND_CLUMP                             // far off: one for all the tufts of some two square meters
 } tuft_kind_name_t;
 
@@ -147,6 +152,9 @@ static const tuft_kind_t kinds[KIND_COUNT] =
 	{ 8, 5, 0.030f, 0.12f, 0.18f, 0.0187f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
 	{ 10, 7, 0.050f, 0.08f, 0.18f, 0.0103f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
 	{ 13, 8, 0.040f, 0.05f, 0.07f, 0.0086f, 4.0f, 32.0f, 0.55f, 0.22f, 0.0f, false, 0 },
+	{ 22, 10, 0.055f, 0.15f, 0.20f, 0.0062f, 3.0f, 30.0f, 0.55f, 1.0f, 0.14f, false, 2 },
+	{ 14, 9, 0.045f, 0.045f, 0.07f, 0.0064f, 8.0f, 46.0f, 0.40f, 1.0f, 0.10f, false, 0 },
+	{ 13, 8, 0.050f, 0.11f, 0.16f, 0.0064f, 38.0f, 46.0f, 0.50f, 1.0f, 0.42f, false, 1 },
 	// (always of the last level: three in ten of these, each 3.3 times as wide)
 	{ 38, 10, 0.75f, 0.22f, 0.30f, 0.0215f, 4.0f, 24.0f, 0.45f, 0.12f, 0.0f, false, 0 },
 };
@@ -204,13 +212,25 @@ typedef struct
 	float dark[3];                         // a blade: anything between these two
 	float light[3];
 	float stalk[3];
+	float straw[3];                        // a dry blade: between these two, or old
+	float pale_straw[3];
+	float old[3];
 } look_t;
 
 // (turf_from, turf_to: terrain_materials.glsl's scatter_turf has the same)
 static const look_t looks[SCATTER_LOOK_COUNT] =
 {
-	{ "green", 0.12f, 1, 0.24f, 0.48f, 0.12f, 0.70f, { 0.17f, 0.21f, 0.09f }, { 0.27f, 0.37f, 0.13f }, { 0.46f, 0.56f, 0.25f }, { 0.55f, 0.57f, 0.32f } },
-	{ "dry", 1.0f, 3, 0.36f, 0.66f, 0.05f, 0.85f, { 0.25f, 0.23f, 0.13f }, { 0.40f, 0.44f, 0.21f }, { 0.50f, 0.52f, 0.27f }, { 0.66f, 0.59f, 0.39f } },
+	{ "green", 0.12f, 1, 0.24f, 0.48f, 0.12f, 0.70f, { 0.17f, 0.21f, 0.09f }, { 0.27f, 0.37f, 0.13f }, { 0.46f, 0.56f, 0.25f }, { 0.55f, 0.57f, 0.32f },
+		{ 0.60f, 0.53f, 0.34f }, { 0.72f, 0.64f, 0.43f }, { 0.42f, 0.35f, 0.24f } },
+	{ "dry", 1.0f, 3, 0.36f, 0.66f, 0.05f, 0.85f, { 0.25f, 0.23f, 0.13f }, { 0.40f, 0.44f, 0.21f }, { 0.50f, 0.52f, 0.27f }, { 0.66f, 0.59f, 0.39f },
+		{ 0.60f, 0.53f, 0.34f }, { 0.72f, 0.64f, 0.43f }, { 0.42f, 0.35f, 0.24f } },
+};
+
+// What grows on arid ground, on any map: as straw as it gets
+static const look_t arid_look =
+{
+	"arid", 1.0f, 2, 0.50f, 0.72f, 0.004f, 0.060f, { 0.45f, 0.35f, 0.24f }, { 0.44f, 0.43f, 0.24f }, { 0.55f, 0.52f, 0.31f }, { 0.74f, 0.65f, 0.50f },
+	{ 0.66f, 0.56f, 0.42f }, { 0.79f, 0.71f, 0.57f }, { 0.48f, 0.39f, 0.31f }
 };
 
 // scatter_test.comp's block (std140)
@@ -511,9 +531,9 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 	const vec3_t green = color_of(look->dark[0], look->dark[1], look->dark[2]);
 	const vec3_t pale_green = color_of(look->light[0], look->light[1], look->light[2]);
 	const vec3_t stalk_color = color_of(look->stalk[0], look->stalk[1], look->stalk[2]);
-	const vec3_t straw = color_of(0.60f, 0.53f, 0.34f);
-	const vec3_t pale_straw = color_of(0.72f, 0.64f, 0.43f);
-	const vec3_t old = color_of(0.42f, 0.35f, 0.24f);
+	const vec3_t straw = color_of(look->straw[0], look->straw[1], look->straw[2]);
+	const vec3_t pale_straw = color_of(look->pale_straw[0], look->pale_straw[1], look->pale_straw[2]);
+	const vec3_t old = color_of(look->old[0], look->old[1], look->old[2]);
 	uint32_t shape_first = mesh->vertex_count;
 	float heavy_side;
 	int blade_count;
@@ -590,8 +610,9 @@ float scatter_test_turf(scatter_look_t which, float x, float z)
 // past that, under what stands there, by the trial road as it says. By how much of
 // the ground round about shows grass, the cells moved as the terrain moves
 // them (terrain_materials.glsl's soil_warped_position, terrain_map_slots).
-// all_grass: it is known that all of it does
-static float growth_at(const terrain_t *terrain, float x, float z, bool all_grass)
+// all_grass: it is known that all of it does. ground: the ground asked for,
+// in place of the grass (MATERIAL_ARID: its own tufts)
+static float growth_at(const terrain_t *terrain, float x, float z, material_type_t ground, bool all_grass)
 {
 	float reach_cells = EDGE_METERS / terrain->cell_size_meters;
 	float grid_x = x / terrain->cell_size_meters;
@@ -633,7 +654,7 @@ static float growth_at(const terrain_t *terrain, float x, float z, bool all_gras
 				SDL_clamp(cell_z, 0, terrain->size - 1)) * TERRAIN_MATERIAL_BYTES];
 
 			all += nearness;
-			grassy += cell[MATERIAL_MAP_BASE] == MATERIAL_GRASS && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? nearness : 0.0f;
+			grassy += cell[MATERIAL_MAP_BASE] == ground && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? nearness : 0.0f;
 		}
 	}
 	// (a half at a straight side: whole on its own ground)
@@ -641,8 +662,9 @@ static float growth_at(const terrain_t *terrain, float x, float z, bool all_gras
 }
 
 // How much of the ground in a tile and round it, as far as growth_at looks,
-// shows grass: 0 none, 1 all of it, between them some
-static float tile_grass(const terrain_t *terrain, const layer_t *layer, const scatter_tile_t *tile)
+// shows grass: 0 none, 1 all of it, between them some; arid_out: the same of
+// arid ground
+static float tile_grass(const terrain_t *terrain, const layer_t *layer, const scatter_tile_t *tile, float *arid_out)
 {
 	// (the most the cells are moved, then the sides' reach)
 	int32_t margin = (int32_t)SDL_ceilf(1.35f + SDL_max(EDGE_METERS / terrain->cell_size_meters, 1.0f)) + 1;
@@ -650,6 +672,7 @@ static float tile_grass(const terrain_t *terrain, const layer_t *layer, const sc
 	int32_t first_z = (int32_t)SDL_floorf((float)tile->z * layer->tile_meters / terrain->cell_size_meters) - margin;
 	int32_t side = (int32_t)SDL_ceilf(layer->tile_meters / terrain->cell_size_meters) + 2 * margin + 1;
 	int32_t grassy = 0;
+	int32_t arid = 0;
 
 	for (int32_t j = 0; j < side; j++)
 	{
@@ -659,8 +682,10 @@ static float tile_grass(const terrain_t *terrain, const layer_t *layer, const sc
 				SDL_clamp(first_z + j, 0, terrain->size - 1)) * TERRAIN_MATERIAL_BYTES];
 
 			grassy += cell[MATERIAL_MAP_BASE] == MATERIAL_GRASS && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? 1 : 0;
+			arid += cell[MATERIAL_MAP_BASE] == MATERIAL_ARID && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? 1 : 0;
 		}
 	}
+	*arid_out = (float)arid / (float)(side * side);
 	return (float)grassy / (float)(side * side);
 }
 
@@ -695,6 +720,23 @@ static int kind_at(const look_t *look, float x, float z, float turf)
 	return chance < 0.40f ? KIND_FINE : (chance < 0.52f ? KIND_BROAD : (chance < 0.62f ? KIND_LAID : (chance < 0.66f ? KIND_TALL : KIND_SHORT)));
 }
 
+// Which of the arid ground's stands there: alone mostly the small ones
+static int arid_kind(float patch)
+{
+	float chance = random_unit();
+	float bunches = 0.25f + 0.30f * patch;
+
+	return chance < bunches ? KIND_ARID_BUNCH : (chance < bunches + 0.20f ? KIND_ARID_FALLEN : KIND_ARID_STUB);
+}
+
+// How thick the arid ground's tufts stand there (0..1): some meters of them
+// together, hardly any between
+static float arid_patch(float x, float z)
+{
+	return smooth(arid_look.turf_from, arid_look.turf_to, 0.7f * noise_lattice_value(x * 0.13f + 53.0f, z * 0.13f + 17.0f)
+		+ 0.3f * noise_lattice_value(x * 0.61f + 3.0f, z * 0.61f + 29.0f));
+}
+
 // The ground's a tile's tufts are placed by (as far round it as growth_at looks)
 static uint32_t tile_revision(const terrain_t *terrain, const layer_t *layer, const scatter_tile_t *tile)
 {
@@ -711,19 +753,22 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 	const float spot_meters = layer->tile_meters / (float)layer->spots;
 	uint32_t count = 0;
 	uint32_t next[256];
-	float grass_share = tile_grass(terrain, layer, tile);
+	float arid_share;
+	float grass_share = tile_grass(terrain, layer, tile, &arid_share);
 	float taken[MOST_STONES][3];
 	int taken_count = 0;
 
 	SDL_zeroa(tile->below);
 	tile->lowest = 1e9f;
 	tile->highest = -1e9f;
-	if (stones && !layer->clumps && grass_share > 0.0f)
+	// (none of the arid ground's far off: too few to make a clump of)
+	arid_share = layer->clumps ? 0.0f : arid_share;
+	if (stones && !layer->clumps && grass_share + arid_share > 0.0f)
 	{
 		taken_count = scatter_stones_lying(terrain, (scatter_look_t)(look - looks), (float)tile->x * layer->tile_meters, (float)tile->z * layer->tile_meters,
 			layer->tile_meters, taken, MOST_STONES);
 	}
-	for (int32_t j = 0; j < layer->spots && grass_share > 0.0f; j++)
+	for (int32_t j = 0; j < layer->spots && grass_share + arid_share > 0.0f; j++)
 	{
 		for (int32_t i = 0; i < layer->spots; i++)
 		{
@@ -734,24 +779,46 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 			float size;
 			float rise[2];
 			int shape;
+			bool arid = false;
 			tuft_t *tuft;
 
 			random_state = scatter_spot_hash(tile->x * layer->spots + i, tile->z * layer->spots + j);
 			x = (float)tile->x * layer->tile_meters + ((float)i + random_unit()) * spot_meters;
 			z = (float)tile->z * layer->tile_meters + ((float)j + random_unit()) * spot_meters;
-			turf = scatter_test_turf((scatter_look_t)(look - looks), x, z);
+			turf = 0.0f;
+			growth = 0.0f;
 			// (one chance for both: a spot too bare already is not looked at further)
 			{
-				float chance = random_unit() / ((layer->clumps ? 0.95f * turf + 0.001f : look->bare_chance + look->turf_chance * turf));
+				float drawn = random_unit();
+				float chance;
 
-				if (chance > 1.0f || count == (uint32_t)layer->capacity)
+				if (count == (uint32_t)layer->capacity)
 				{
 					continue;
 				}
-				growth = growth_at(terrain, x, z, grass_share >= 1.0f);
-				if (chance >= growth)
+				if (arid_share > 0.0f && drawn < arid_look.bare_chance + arid_look.turf_chance)
 				{
-					continue;
+					turf = arid_patch(x, z);
+					growth = growth_at(terrain, x, z, MATERIAL_ARID, arid_share >= 1.0f);
+					arid = drawn < (arid_look.bare_chance + arid_look.turf_chance * turf) * growth;
+				}
+				if (!arid)
+				{
+					if (grass_share <= 0.0f)
+					{
+						continue;
+					}
+					turf = scatter_test_turf((scatter_look_t)(look - looks), x, z);
+					chance = drawn / ((layer->clumps ? 0.95f * turf + 0.001f : look->bare_chance + look->turf_chance * turf));
+					if (chance > 1.0f)
+					{
+						continue;
+					}
+					growth = growth_at(terrain, x, z, MATERIAL_GRASS, grass_share >= 1.0f);
+					if (chance >= growth)
+					{
+						continue;
+					}
 				}
 			}
 			{
@@ -769,7 +836,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 					continue;
 				}
 			}
-			shape = (layer->clumps ? KIND_CLUMP : kind_at(look, x, z, turf)) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
+			shape = (arid ? arid_kind(turf) : (layer->clumps ? KIND_CLUMP : kind_at(look, x, z, turf))) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
 			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf) * (0.6f + 0.4f * growth);
 			tuft = &placed[count++];
 			tuft->x = x;
@@ -923,7 +990,7 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 			draw[2] = mesh.index_count;
 			draw[3] = mesh.vertex_count;
 			// (the clumps have one, the last)
-			add_tuft(&mesh, &looks[look], shape / SHAPES_PER_KIND, shape % SHAPES_PER_KIND, shape / SHAPES_PER_KIND == KIND_CLUMP ? 2 : level);
+			add_tuft(&mesh, shape / SHAPES_PER_KIND >= KIND_ARID_BUNCH && shape / SHAPES_PER_KIND <= KIND_ARID_FALLEN ? &arid_look : &looks[look], shape / SHAPES_PER_KIND, shape % SHAPES_PER_KIND, shape / SHAPES_PER_KIND == KIND_CLUMP ? 2 : level);
 			draw[0] = mesh.index_count - draw[2];
 			draw[1] = 0;
 			draw[4] = shown_first;
