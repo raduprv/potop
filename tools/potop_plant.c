@@ -145,7 +145,7 @@ static void usage(void)
 		"  --fruit-cluster N[,M]   N to M together (1)\n"
 		"  --fruit-per-branch X    clusters per finest branch or twig (1)\n"
 		"  --fruit-zone Z          top, outer, all (the kind's)\n"
-		"  --leaf-triangles N[,X]  a trial: at level of detail 2 the foliage as N triangles, not cut out cards, X times their leaf in all (1.7)\n"
+		"  --leaf-triangles N[,X]  a trial: at level of detail 2 the foliage as N triangles, not cut out cards, X times their leaf in all (1.9)\n"
 		"  --atlas NAME            another atlas than the kind's (data/textures/NAME.ini)\n"
 		"  --data DIR              the game's data directory (data)\n"
 		"  --wreck FILE [--wreck-thinnest M] [--wreck-segment M]   trees: the wood also as a wreck (WreckingBall)\n"
