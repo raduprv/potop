@@ -1,7 +1,7 @@
 // The game's application: the engine started, then a frame at a time the
 // player's input, the game's rules, the engine's frame (potop.h)
 //
-//     potop [--map NAME | --new] [--seed N] [--width W --height H] [--houses [CATEGORY]] [--single TYPE COUNT]
+//     potop [--map NAME | --new] [--seed N] [--width W --height H] [--houses [CATEGORY]] [--single TYPE [COUNT]]
 //           [--put TYPE X,Z[;X,Z...]]... [--take X,Z@SECONDS[;...]] [--push X,Z,IX,IZ@SECONDS] [--set SECTION.KEY=VALUE]... [--hour H]
 //           [--sim SECONDS [--sim-step S]] [--trace FILE]
 //           [--walk_test TYPE X,Z[;X,Z...] [--walk_from X,Z] [--walk_run] [--walk_effort stroll|errand] [--walk_chase SPEED[,PAUSE]]]
@@ -10,11 +10,11 @@
 // and nothing else is asked (--new, --seed, --houses, --sim: a new one)
 // --houses: no map, small flat ground with every house (objects.ini's
 // category "buildings", or "fable", or the one named) in rows
-// --single TYPE COUNT: no map, flat ground 1024 cells a side (the
+// --single TYPE [COUNT]: no map, flat ground 1024 cells a side (the
 // settings' cell size) with COUNT of the one object type on it, scattered
-// (the same each time: a fixed seed), as many as asked, the player in the
-// middle: one model alone, to measure and tune it; --single-still with
-// it: none turned at random (all the same way, a test of what depends on
+// (the same each time: a fixed seed), as many as asked (200), the player in the
+// middle: one model alone, to measure and tune it; --single-still
+// with it, or in its place: none turned at random (all the same way, a test of what depends on
 // the way it is seen from)
 // --put: with --houses, objects of the type put down at the points too (a
 // test's trunks and stones)
@@ -56,6 +56,8 @@ static int walk_test_effort = POTOP_EFFORT_ALL;
 static float walk_chase_speed = 0.0f;
 static float walk_chase_pause = 0.0f;
 
+#define SINGLE_COUNT 200               // --single without a count
+
 static void read_command_line(potop_options_t *options, int argument_count, char **arguments)
 {
 	for (int i = 1; i < argument_count; i++)
@@ -79,26 +81,32 @@ static void read_command_line(potop_options_t *options, int argument_count, char
 			options->new_map = true;
 			continue;
 		}
+		// (a type and how many, SINGLE_COUNT if not said; --single-still: each
+		// turned the same, none at random, with a type of its own or beside
+		// --single)
+		if (SDL_strcmp(argument, "--single") == 0 || SDL_strcmp(argument, "--single-still") == 0)
+		{
+			options->single_still = options->single_still || SDL_strcmp(argument, "--single-still") == 0;
+			if (value != NULL && SDL_strncmp(value, "--", 2) != 0)
+			{
+				options->single = value;
+				options->single_count = SINGLE_COUNT;
+				i++;
+				if (i + 1 < argument_count && SDL_atoi(arguments[i + 1]) > 0)
+				{
+					options->single_count = SDL_atoi(arguments[i + 1]);
+					i++;
+				}
+			}
+			else if (SDL_strcmp(argument, "--single") == 0)
+			{
+				SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "--single: which object type? (--single oak 200)");
+			}
+			continue;
+		}
 		if (value == NULL)
 		{
 			break;
-		}
-		// (a type and how many: two values)
-		if (SDL_strcmp(argument, "--single-still") == 0)
-		{
-			// (as --single, each turned the same: none turned at random)
-			options->single_still = true;
-			continue;
-		}
-		if (SDL_strcmp(argument, "--single") == 0)
-		{
-			if (i + 2 < argument_count)
-			{
-				options->single = value;
-				options->single_count = SDL_atoi(arguments[i + 2]);
-				i += 2;
-			}
-			continue;
 		}
 		if (SDL_strcmp(argument, "--map") == 0)
 		{
