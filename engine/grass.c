@@ -45,7 +45,7 @@ typedef struct
 	float coarse[4];                       // from how far off a blade is one triangle (the far list), how much wider then
 	float mask_window[4];                  // the grass mask's (grass_mask_window)
 	float density[4];                      // the full radius (m), how much denser nearest the eye, out to how far (m), the falloff past the full radius
-	float road_window[4];                  // the trial road's texture's window (road_test.h)
+	float road_window[4];                  // the roads' texture's (road_texture.h)
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
 	float levels[GRASS_MAXIMUM_LEVELS][4]; // each level's grid in the dispatch: its first spot's x, z, its columns, its rows (0: not in it)
 } grass_scatter_uniforms_t;
@@ -188,7 +188,7 @@ static void dispatch(grass_t *grass, SDL_GPUCommandBuffer *command_buffer, const
 		{ world->sky_occlusion_texture != NULL ? world->sky_occlusion_texture : world->variation_texture, gpu.linear_clamp },
 		{ world->sky_layers_texture != NULL ? world->sky_layers_texture : world->variation_texture, gpu.linear_clamp },
 		{ world->cloud_shadow_texture != NULL ? world->cloud_shadow_texture : world->variation_texture, gpu.linear_repeat },
-		{ world->road_texture != NULL ? world->road_texture : world->variation_texture, gpu.linear_clamp },
+		{ world->road_texture != NULL ? world->road_texture : world->variation_texture, gpu.nearest_clamp },
 	};
 	gpu_compute_pass_t *compute;
 	uint32_t groups = (threads + GRASS_THREADS - 1) / GRASS_THREADS;

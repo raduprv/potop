@@ -9,7 +9,7 @@
 #include "material_map.h"
 #include "math3d.h"
 #include "noise_lattice.h"
-#include "road_test.h"
+#include "roads.h"
 #include "scatter_ground.h"
 #include "stb_image.h"
 #include "texture_cache.h"
@@ -582,7 +582,7 @@ static ground_kind_t ground_at(const terrain_t *terrain, float x, float z)
 		return GROUND_NONE;
 	}
 	cell = &terrain->materials[(size_t)terrain_index(terrain, cell_x, cell_z) * TERRAIN_MATERIAL_BYTES];
-	if ((cell[MATERIAL_MAP_SPARE] == MATERIAL_ROAD && road_test_growth(x, z) < 0.5f) || (cell[MATERIAL_MAP_GROUND] & (MATERIAL_GROUND_NO_GRASS | MATERIAL_GROUND_HIDDEN)) != 0)
+	if ((cell[MATERIAL_MAP_SPARE] != MATERIAL_NONE && roads_growth(terrain, x, z) < 0.5f) || (cell[MATERIAL_MAP_GROUND] & (MATERIAL_GROUND_NO_GRASS | MATERIAL_GROUND_HIDDEN)) != 0)
 	{
 		return GROUND_NONE;
 	}

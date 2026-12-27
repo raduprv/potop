@@ -8,6 +8,7 @@
 #include "ini_parser.h"
 #include "material_map.h"
 #include "materials.h"
+#include "roads.h"
 #include "soils.h"
 #include "terrain_renderer.h"
 
@@ -476,6 +477,17 @@ typedef struct
 	float extents[3];
 } saved_effect_t;
 
+// A road's point (roads.bin: every road's, one after the other)
+typedef struct
+{
+	uint32_t road;                     // the same for a road's points, another for the next road's
+	uint32_t kind;                     // road_kind_t
+	uint32_t road_flags;
+	uint32_t point_flags;
+	float x;
+	float z;
+} saved_road_point_t;
+
 void map_features_free(map_features_t *features)
 {
 	SDL_free(features->lights);
@@ -755,6 +767,85 @@ static void *read_feature_entry(map_file_reader_t *reader, const char *name, siz
 	return records;
 }
 
+// The roads' entry added to entries, if there are any; false if out of memory
+static bool add_road_entry(archive_entry_t *entries, int *entry_count, const terrain_t *terrain)
+{
+	const roads_t *roads = terrain->roads;
+	saved_road_point_t *saved;
+	uint8_t *data;
+	size_t size;
+	int count = 0;
+
+	if (roads == NULL || roads->point_count == 0)
+	{
+		return true;
+	}
+	saved = SDL_calloc((size_t)roads->point_count, sizeof(saved_road_point_t));
+	if (saved == NULL)
+	{
+		return false;
+	}
+	for (int i = 0; i < roads->road_count; i++)
+	{
+		const road_t *road = &roads->roads[i];
+
+		for (int k = 0; k < road->point_count; k++)
+		{
+			const road_point_t *point = &roads->points[road->first_point + k];
+
+			saved[count++] = (saved_road_point_t){ (uint32_t)i, (uint32_t)road->kind, road->flags, point->flags, point->x, point->z };
+		}
+	}
+	data = feature_entry(saved, sizeof(saved_road_point_t), count, &size);
+	SDL_free(saved);
+	if (data == NULL)
+	{
+		return false;
+	}
+	entries[(*entry_count)++] = (archive_entry_t){ "roads.bin", data, size, data, NULL, 0, 0 };
+	return true;
+}
+
+// The map's roads (none if it has none), once its cells are read
+static void read_roads(map_file_reader_t *reader, terrain_t *terrain)
+{
+	int count = 0;
+	saved_road_point_t *saved = read_feature_entry(reader, "roads.bin", sizeof(saved_road_point_t), &count);
+	road_t *roads = SDL_calloc((size_t)SDL_max(count, 1), sizeof(road_t));
+	road_point_t *points = SDL_calloc((size_t)SDL_max(count, 1), sizeof(road_point_t));
+	int road_count = 0;
+	int point_count = 0;
+
+	for (int i = 0; roads != NULL && points != NULL && i < count; )
+	{
+		int end = i + 1;
+
+		while (end < count && saved[end].road == saved[i].road)
+		{
+			end++;
+		}
+		// (a kind from a newer engine: left out)
+		if (saved[i].kind < ROAD_KIND_COUNT && end - i >= 2)
+		{
+			roads[road_count++] = (road_t){ .kind = (road_kind_t)saved[i].kind, .flags = saved[i].road_flags, .first_point = point_count,
+				.point_count = end - i };
+			for (int k = i; k < end; k++)
+			{
+				points[point_count++] = (road_point_t){ saved[k].x, saved[k].z, saved[k].point_flags };
+			}
+		}
+		i = end;
+	}
+	roads_set(terrain, roads, roads != NULL && points != NULL ? road_count : 0, points, point_count);
+	if (road_count > 0)
+	{
+		SDL_Log("Map: %d roads", road_count);
+	}
+	SDL_free(saved);
+	SDL_free(roads);
+	SDL_free(points);
+}
+
 static void read_features(map_file_reader_t *reader, map_features_t *features)
 {
 	saved_light_t *lights;
@@ -978,7 +1069,7 @@ bool map_file_save(const char *path, const terrain_t *terrain, const water_t *wa
 	{
 		entries[entry_count++] = (archive_entry_t){ "sky.bin", sky->values, sizeof(sky->values), NULL, NULL, 0, 0 };
 	}
-	if (!add_feature_entries(entries, &entry_count, features, false))
+	if (!add_feature_entries(entries, &entry_count, features, false) || !add_road_entry(entries, &entry_count, terrain))
 	{
 		goto cleanup;
 	}
@@ -1909,7 +2000,7 @@ bool map_file_save_baked(const char *path, const terrain_t *terrain, const water
 	{
 		entries[entry_count++] = (archive_entry_t){ "sky.bin", sky->values, sizeof(sky->values), NULL, NULL, 0, 0 };
 	}
-	if (!add_feature_entries(entries, &entry_count, features, true))
+	if (!add_feature_entries(entries, &entry_count, features, true) || !add_road_entry(entries, &entry_count, terrain))
 	{
 		goto cleanup;
 	}
@@ -2218,6 +2309,7 @@ static bool read_baked(map_file_reader_t *reader, terrain_t *terrain, water_t *w
 		}
 	}
 	terrain->ground_footprints_stale = true;
+	read_roads(reader, terrain);
 
 	// The water, and what it left on the ground: each group's tiles, the
 	// planes it has
@@ -2454,6 +2546,7 @@ bool map_file_read(map_file_reader_t *reader, terrain_t *terrain, water_t *water
 			terrain->materials[i * TERRAIN_MATERIAL_BYTES + 3] = 0;
 		}
 	}
+	read_roads(reader, terrain);
 
 	water->raining = reader->info.raining;
 	water->drain_edges = reader->info.drain_edges;

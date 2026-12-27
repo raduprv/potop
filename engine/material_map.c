@@ -559,7 +559,7 @@ void material_map_restamp(terrain_t *terrain, const objects_t *objects)
 	{
 		uint8_t *cell = &terrain->materials[i * TERRAIN_MATERIAL_BYTES];
 
-		// (the spare byte left: the trial road stays through a regrow)
+		// (the spare byte left: the roads stay through a regrow)
 		cell[MATERIAL_MAP_COVER] = MATERIAL_NONE;
 		cell[MATERIAL_MAP_GROUND] = 0;
 	}

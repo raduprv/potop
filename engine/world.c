@@ -7,6 +7,7 @@
 #include "material_map.h"
 #include "populate.h"
 #include "profile.h"
+#include "road_lay.h"
 #include "terrain_cache.h"
 #include "terrain_gen.h"
 #include "session.h"
@@ -402,6 +403,8 @@ bool world_generate(world_t *world, uint32_t seed)
 	// (no cover, no overlay: the objects that put them there are new too;
 	// nothing placed on it yet, its waterfalls looked for)
 	material_map_clear(&world->terrain);
+	roads_set(&world->terrain, NULL, 0, NULL, 0);
+	road_lay_forget();
 	// (a new map: none of the old one's own settings)
 	world->map_settings.count = 0;
 	world_refresh_settings(world);
@@ -733,6 +736,7 @@ bool world_load(world_t *world, session_t *session, const char *path, map_file_i
 		map_file_close(reader);
 		return false;
 	}
+	road_lay_forget();
 	{
 		map_features_t features;
 

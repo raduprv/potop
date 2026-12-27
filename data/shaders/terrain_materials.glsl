@@ -40,88 +40,204 @@ float scatter_turf(vec2 world_xz, float look)
 	return smoothstep(look > 1.5 ? 0.36 : 0.24, look > 1.5 ? 0.66 : 0.48, broad * 0.55 + middling * 0.30 + fine * 0.15);
 }
 
-// --- The trial road (road_test.h) ------------------------------------------
+// --- Roads (roads.h) --------------------------------------------------------
 //
-// A cart road: two ruts worn by the wheels, the ground's own material (its
-// grass) left between them, its sides eaten into. road: its texture's texel
-// there (across it, signed, and to its nearer end, over ROAD_REACH_METERS;
-// its side's direction x, z)
+// Drawn over what the ground shows, by its own cells alone. A cart road:
+// two ruts worn by the wheels, the ground's own material (its grass) left
+// between them, its sides eaten into; a trodden path; the bed under an old
+// asphalt road, whose pieces are objects.
 
-#define ROAD_REACH_METERS 8.0
-// (its lower half: what the ground there multiplies the road's color by,
-// over this)
-#define ROAD_TINT_MOST 4.0
+// (roads.h's road_kind_t; road_texture.h)
+#define ROAD_DIRT 0
+#define ROAD_PATH 1
+#define ROAD_ASPHALT 2
+#define ROAD_BIT_OPEN_START 4
+#define ROAD_BIT_OPEN_END 8
+#define ROAD_TEXTURE_WIDE 1024
+#define ROAD_SEGMENT_TEXELS 4
+// (TERRAIN_CHUNK_SIZE)
+#define ROAD_CHUNK_CELLS 64
+
 // From its middle to the middle of a rut, and a rut's own half width
 #define ROAD_RUT_METERS 0.75
 #define ROAD_RUT_HALF_METERS 0.36
 #define ROAD_RUT_DEPTH_METERS 0.07
+// A path's hollow
+#define ROAD_PATH_HALF_METERS 0.42
+#define ROAD_PATH_DEPTH_METERS 0.035
 
-// Where a spot is in the road's texture (window: its corner x, z, its uv
-// per meter), its upper half; half a unit further down, the ground's tint
-vec2 road_uv(vec2 world_xz, vec4 window)
+// The nearest road to a spot: how far from its middle, positive to its
+// right (m); how far from its nearer end (negative past it, far where it
+// ends in another road); which way its right is (x, z)
+struct road_spot_t
 {
-	return (world_xz - window.xy) * window.z * vec2(1.0, 0.5);
+	float across;
+	float to_end;
+	vec2 side;
+	int kind;
+	int segment_texel;                      // of the segment it is by
+	float share;                            // how far along that (0..1)
+};
+
+ivec2 road_texel(int number)
+{
+	return ivec2(number % ROAD_TEXTURE_WIDE, number / ROAD_TEXTURE_WIDE);
 }
 
-// How much of the ground there is the ruts' beaten earth (0..1), softly out
-// over some forty centimeters: how far it shows is road_coverage's.
-// verge: the same of the looser earth round it (between the ruts and out
-// past them, under what grass there is). from_middle: how far from its
-// middle (m; it wavers a little); rut: how far down a rut (0..1);
-// rut_slope: how steep its side is, x and z (the ground's rise by the
-// meter). pixel_meters: nothing sharper than that
-float road_dirt(vec4 road, vec2 world_xz, float pixel_meters, out float verge, out float from_middle, out float rut, out vec2 rut_slope)
+// How far from its middle a kind's bed reaches (roads.c's)
+float road_bed_half(int kind)
 {
-	float across = road.x * ROAD_REACH_METERS;
-	float to_end = road.y * ROAD_REACH_METERS;
+	return kind == ROAD_PATH ? 0.35 : (kind == ROAD_ASPHALT ? 2.4 : 1.5);
+}
 
-	// (out of its reach whatever the noises say, or past its end: most of
-	// the cells marked round it; the verge ends at 2.5 m, half a meter to
-	// spare for how far the noises move it)
-	if (abs(across) > 3.0 || to_end < -1.0)
+// The nearest road, among the segments the four cells round the spot tell
+// of (grid_position: in cells, not moved by any noise; window:
+// road_texture.h). False: none
+bool road_find(sampler2D roads, sampler2D material_map, vec4 window, vec2 grid_position, float map_size, vec2 world_xz, out road_spot_t road)
+{
+	vec2 low = clamp(floor(grid_position), vec2(0.0), vec2(map_size - 2.0));
+	vec4 numbers = textureGather(material_map, (low + 1.0) / map_size, 2) * 255.0 + 0.5;
+	int first_texel = int(window.x);
+	int chunks_per_side = int(window.y);
+	float nearest = 1e9;
+	int looked_at = -1;
+
+	road = road_spot_t(0.0, 0.0, vec2(1.0, 0.0), ROAD_DIRT, 0, 0.0);
+	for (int i = 0; i < 4; i++)
 	{
-		verge = 0.0;
-		from_middle = abs(across);
-		rut = 0.0;
-		rut_slope = vec2(0.0);
+		int number = int(numbers[i]);
+
+		if (number >= MATERIAL_NONE)
+		{
+			continue;
+		}
+		// (the gather's order: (0, 1), (1, 1), (1, 0), (0, 0))
+		ivec2 cell = ivec2(low) + ivec2(i == 1 || i == 2 ? 1 : 0, i < 2 ? 1 : 0);
+		ivec2 chunk = cell / ROAD_CHUNK_CELLS;
+		int chunk_number = chunk.y * chunks_per_side + chunk.x;
+
+		// (mostly all four tell of the same one)
+		if (chunk_number * 256 + number == looked_at)
+		{
+			continue;
+		}
+		looked_at = chunk_number * 256 + number;
+
+		int texel = first_texel + (int(texelFetch(roads, road_texel(chunk_number), 0).x) + number) * ROAD_SEGMENT_TEXELS;
+		vec4 ends = texelFetch(roads, road_texel(texel), 0);
+		vec4 more = texelFetch(roads, road_texel(texel + 1), 0);
+		int bits = int(more.z + 0.5);
+		int kind = bits & 3;
+		vec2 way = ends.zw - ends.xy;
+		float length_meters = max(length(way), 0.001);
+		vec2 from = world_xz - ends.xy;
+
+		way /= length_meters;
+		// (past an end that is one, straight on)
+		float along = clamp(dot(from, way), (bits & ROAD_BIT_OPEN_START) != 0 ? -1000.0 : 0.0,
+			(bits & ROAD_BIT_OPEN_END) != 0 ? 1000.0 : length_meters);
+		vec2 away = from - way * along;
+		float distance_meters = length(away);
+		float from_bed = distance_meters - road_bed_half(kind);
+
+		if (from_bed < nearest)
+		{
+			nearest = from_bed;
+			road.across = dot(away, vec2(-way.y, way.x)) < 0.0 ? -distance_meters : distance_meters;
+			road.to_end = min(more.x + along, more.y + length_meters - along);
+			road.side = vec2(-way.y, way.x);
+			road.kind = kind;
+			road.segment_texel = texel;
+			road.share = clamp(along / length_meters, 0.0, 1.0);
+		}
+	}
+	return nearest < 1e8;
+}
+
+// What the ground round about multiplies the road's own earth's color by
+vec3 road_tint_at(sampler2D roads, road_spot_t road)
+{
+	return mix(texelFetch(roads, road_texel(road.segment_texel + 2), 0).rgb, texelFetch(roads, road_texel(road.segment_texel + 3), 0).rgb,
+		road.share);
+}
+
+// How much of the ground there is the road's beaten earth (0..1; a cart
+// road's: its ruts), softly out over some forty centimeters: how far it
+// shows is road_coverage's. verge: the same of the looser earth round it
+// (between the ruts and out past them, under what grass there is).
+// from_middle: how far from its middle (m; it wavers a little); rut: how
+// far down a rut, a path's hollow (0..1); rut_slope: how steep its side is,
+// x and z (the ground's rise by the meter). pixel_meters: nothing sharper
+// than that
+float road_dirt(road_spot_t road, vec2 world_xz, float pixel_meters, out float verge, out float from_middle, out float rut, out vec2 rut_slope)
+{
+	float across = road.across;
+	float to_end = road.to_end;
+
+	verge = 0.0;
+	from_middle = abs(across);
+	rut = 0.0;
+	rut_slope = vec2(0.0);
+	// (out of its reach whatever the noises say, or past its end: most of
+	// the cells marked round it; the verge ends half a meter before, to
+	// spare for how far the noises move it)
+	if (from_middle > (road.kind == ROAD_PATH ? 1.4 : (road.kind == ROAD_ASPHALT ? 3.2 : 3.0)) || to_end < -1.0)
+	{
 		return 0.0;
 	}
 	float coarse = value_noise(world_xz * 0.45 + 11.3);
 	float fine = value_noise(world_xz * 2.3 + 5.9);
 	float wander = (coarse - 0.5) * 0.3 + (fine - 0.5) * 0.2;
-	float ends;
-	float into;
+	float ends = smoothstep(0.0, 3.0, to_end + (fine - 0.5) * 2.0);
+	float hollow_at = ROAD_RUT_METERS;
+	float hollow_half = ROAD_RUT_HALF_METERS;
+	float hollow_depth = ROAD_RUT_DEPTH_METERS;
 	float dirt;
-	float worn;
 
-	// (no cart keeps to a line)
-	across += (value_noise(world_xz * 0.17 + 3.1) - 0.5) * 0.5;
+	if (road.kind == ROAD_ASPHALT)
+	{
+		// Its bed: broad and even, something growing in from the sides
+		dirt = (1.0 - smoothstep(1.7, 2.35, from_middle + wander)) * ends;
+		verge = (1.0 - smoothstep(2.0, 2.8, from_middle + wander)) * ends;
+		return clamp(dirt, 0.0, 1.0);
+	}
+	// (no cart, no foot keeps to a line)
+	across += (value_noise(world_xz * 0.17 + 3.1) - 0.5) * (road.kind == ROAD_PATH ? 0.3 : 0.5);
 	from_middle = abs(across);
-	dirt = 1.0 - smoothstep(0.26, 0.68, abs(from_middle - ROAD_RUT_METERS) + wander);
-	// (the strip between the ruts worn through here and there)
-	worn = 1.0 - smoothstep(0.2, 0.42, coarse);
-	dirt = max(dirt, worn * (1.0 - smoothstep(0.5, 1.2, from_middle)));
-	verge = 1.0 - smoothstep(1.4, 2.5, from_middle + wander);
-	ends = smoothstep(0.0, 3.0, to_end + (fine - 0.5) * 2.0);
+	if (road.kind == ROAD_PATH)
+	{
+		// (narrower and broader, overgrown here and there)
+		dirt = (1.0 - smoothstep(0.14, 0.42, from_middle + wander * 0.7)) * mix(0.45, 1.0, smoothstep(0.22, 0.42, coarse));
+		verge = 1.0 - smoothstep(0.3, 0.9, from_middle + wander);
+		hollow_at = 0.0;
+		hollow_half = ROAD_PATH_HALF_METERS;
+		hollow_depth = ROAD_PATH_DEPTH_METERS;
+	}
+	else
+	{
+		dirt = 1.0 - smoothstep(0.26, 0.68, abs(from_middle - ROAD_RUT_METERS) + wander);
+		// (the strip between the ruts worn through here and there)
+		dirt = max(dirt, (1.0 - smoothstep(0.2, 0.42, coarse)) * (1.0 - smoothstep(0.5, 1.2, from_middle)));
+		verge = 1.0 - smoothstep(1.4, 2.5, from_middle + wander);
+	}
 	dirt *= ends;
 	verge *= ends;
-	// A rut's hollow: (1 - t^2)^2 deep, t from its middle to its side
-	into = clamp((from_middle - ROAD_RUT_METERS) / ROAD_RUT_HALF_METERS, -1.0, 1.0);
+	// The hollow: (1 - t^2)^2 deep, t from its middle to its side
 	{
+		float into = clamp((from_middle - hollow_at) / hollow_half, -1.0, 1.0);
 		float hollow = 1.0 - into * into;
 		// (too fine to see far off: gone before it shimmers)
 		float seen = ends * (1.0 - smoothstep(0.1, 0.4, pixel_meters));
 
-		rut = hollow * hollow * ends;
-		rut_slope = normalize(road.zw + vec2(1e-5, 0.0)) * (across < 0.0 ? -1.0 : 1.0)
-			* (4.0 * ROAD_RUT_DEPTH_METERS / ROAD_RUT_HALF_METERS * into * hollow * seen);
+		rut = hollow * hollow * ends * (road.kind == ROAD_PATH ? 0.5 : 1.0);
+		rut_slope = road.side * (across < 0.0 ? -1.0 : 1.0) * (4.0 * hollow_depth / hollow_half * into * hollow * seen);
 	}
 	return clamp(dirt, 0.0, 1.0);
 }
 
 // How much of its own earth the road has on a ground: all of it where there
 // is earth under what grows and falls there; on clay and arid ground most,
-// their crust crushed under the wheels (in their own color: road_test.c's
+// their crust crushed under the wheels (in their own color: road_texture.c's
 // tint); none on sand and rock (sand under the sand: road_tracks alone)
 float road_own_earth(int material)
 {
@@ -138,22 +254,24 @@ float road_marked(int material)
 	return material == MATERIAL_ROCK ? 0.1 : (material == MATERIAL_CLAY || material == MATERIAL_ARID ? 0.6 : 1.0);
 }
 
-// The wheels' tracks in a loose ground's own material (road: as road_dirt's,
-// and the same line): a hollow, wider and softer than in earth, and what
-// was pushed out of it lying along its sides; fainter in places, where the
-// wind filled them. deep, rim: how much of each there is (0..1); slope: the
+// The wheels' tracks in a loose ground's own material (the same line as
+// road_dirt's): a hollow, wider and softer than in earth, and what was
+// pushed out of it lying along its sides; fainter in places, where the wind
+// filled them. deep, rim: how much of each there is (0..1); slope: the
 // ground's rise by the meter along x and z
-void road_tracks(vec4 road, vec2 world_xz, float pixel_meters, out float deep, out float rim, out vec2 slope)
+void road_tracks(road_spot_t road, vec2 world_xz, float pixel_meters, out float deep, out float rim, out vec2 slope)
 {
-	const float half_meters = 0.42;
-	const float depth_meters = 0.065;
-	const float rim_meters = 0.022;
+	// (a path's: one, shallower, feet fill it as they tread it)
+	bool path = road.kind == ROAD_PATH;
+	const float half_meters = path ? 0.30 : 0.42;
+	const float depth_meters = path ? 0.035 : 0.065;
+	const float rim_meters = path ? 0.010 : 0.022;
 	const float rim_at = 1.30;
 	const float rim_half = 0.55;
-	float across = road.x * ROAD_REACH_METERS + (value_noise(world_xz * 0.17 + 3.1) - 0.5) * 0.5;
-	float ends = smoothstep(0.0, 3.0, road.y * ROAD_REACH_METERS);
+	float across = road.across + (value_noise(world_xz * 0.17 + 3.1) - 0.5) * (path ? 0.3 : 0.5);
+	float ends = smoothstep(0.0, 3.0, road.to_end);
 	float from_middle = abs(across);
-	float from_rut = from_middle - ROAD_RUT_METERS;
+	float from_rut = from_middle - (path ? 0.0 : ROAD_RUT_METERS);
 
 	deep = 0.0;
 	rim = 0.0;
@@ -172,7 +290,7 @@ void road_tracks(vec4 road, vec2 world_xz, float pixel_meters, out float deep, o
 
 	deep = hollow * hollow * kept;
 	rim = ridge * ridge * kept * (0.6 + 0.8 * value_noise(world_xz * 2.7 + 41.0));
-	slope = normalize(road.zw + vec2(1e-5, 0.0)) * (across < 0.0 ? -1.0 : 1.0) * seen
+	slope = road.side * (across < 0.0 ? -1.0 : 1.0) * seen
 		* (4.0 * depth_meters * into * hollow / half_meters
 		- 4.0 * rim_meters * over * ridge * (into < 0.0 ? -1.0 : 1.0) / (rim_half * half_meters));
 }

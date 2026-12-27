@@ -133,6 +133,8 @@ typedef struct
 	// while materials_dirty): the shape or the soils changed
 	bool materials_dirty;
 	int32_t materials_dirty_rectangle[4];
+	// The map's roads (roads.h), NULL: none
+	struct roads *roads;
 	bool any_chunk_materials_changed;
 	// Moves whenever a chunk's height range is made again (its
 	// minimum_height_meters, maximum_height_meters): who keeps a copy of

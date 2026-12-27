@@ -36,7 +36,7 @@ layout(set = TEXTURE_SET, binding = 10) uniform sampler2D material_map_texture; 
 layout(set = TEXTURE_SET, binding = 11) uniform sampler2D overlay_texture;           // R16F per cell: snow (ground_overlay.h)
 layout(set = TEXTURE_SET, binding = 12) uniform sampler2D sky_occlusion_texture;     // BC1: the sky's light on the ground, how much (the sky it sees) and its colour (sky_occlusion.h)
 layout(set = TEXTURE_SET, binding = 13) uniform sampler2D sky_layers_texture;        // RGBA8: the four layers in the air (sky_occlusion.glsl)
-layout(set = TEXTURE_SET, binding = 14) uniform sampler2D road_texture;              // RGBA16 signed: where the trial road runs (road_dirt)
+layout(set = TEXTURE_SET, binding = 14) uniform sampler2D road_texture;              // RGBA32F, by its texels: the map's roads (road_texture.h, road_find)
 #define CLOUD_SHADOW_TEXTURE
 #include "underwater.glsl"
 #include "puddles.glsl"
@@ -64,7 +64,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform terrain_block
 	vec4 grass_green;                       // rock_weathering's green: the grass texture's average, linear, times 0.8; w: 1 puddles
 	vec4 mirror_grass;                      // the water's mirror, which has no blades: the ground's color where it is grass times rgb (the blades' own color over the ground's); w: 1 there is grass on it
 	vec4 mirror_grass_dry;                  // ...plus rgb (the dry blades' share of straw)
-	vec4 road_window;                       // the road texture's corner x, z (m), its uv per meter, 1 if there is a road
+	vec4 road_window;                       // the roads' texture's: road_find
 	vec4 scatter_ground;                    // x: the trial scatter's look + 1 (scatter_test.h: 1 a green meadow's, 2 an arid land's; 0: none)
 };
 #include "clouds.glsl"
@@ -760,15 +760,19 @@ void main()
 	vec2 road_track_slope = vec2(0.0);
 
 	terrain_map_slots(material_map_texture, grid_position, float(map_size), slot_ids, slot_weights, road_here);
-	// The trial road: its texture read only by its own cells
-	if (road_here && road_window.w > 0.5)
+	// A road: looked for only by its own cells
+	road_spot_t road;
+
+	road_here = road_here && road_window.w > 0.5
+		&& road_find(road_texture, material_map_texture, road_window, grid_position, float(map_size), world_position.xz, road);
+	if (road_here)
 	{
 		float from_middle;
 		float road_pixel = sqrt(max(dot(position_ddx, position_ddx), dot(position_ddy, position_ddy)));
-		vec4 road = textureLod(road_texture, road_uv(world_position.xz, road_window), 0.0);
 
 		road_earth = road_dirt(road, world_position.xz, road_pixel, road_verge, from_middle, road_rut, road_rut_slope);
-		road_between = 1.0 - smoothstep(0.75, 1.3, from_middle);
+		// (between a cart's wheels the loose earth; a path is beaten all over)
+		road_between = road.kind == ROAD_DIRT ? 1.0 - smoothstep(0.75, 1.3, from_middle) : 0.0;
 		// (how much of the cells round it has earth under what grows or
 		// lies there: smooth over a cell,
 		// where what shows changes at a line)
@@ -787,7 +791,8 @@ void main()
 				own += road_own_earth(slot_ids[k]) * slot_weights[k];
 				marked += road_marked(slot_ids[k]) * slot_weights[k];
 			}
-			road_own = clamp(own, 0.0, 1.0);
+			// (asphalt lies on a bed that was brought there)
+			road_own = road.kind == ROAD_ASPHALT ? 1.0 : clamp(own, 0.0, 1.0);
 			if (road_own < 0.999)
 			{
 				road_tracks(road, world_position.xz, road_pixel, road_track, road_track_rim, road_track_slope);
@@ -948,7 +953,7 @@ void main()
 			+ (wet_level < 0.825 ? (value_noise(world_position.xz * 0.6) - 0.5) * 0.25 : 0.0)));
 	}
 
-	// The trial road, how far it hides the ground, scattered into it at its
+	// A road, how far it hides the ground, scattered into it at its
 	// sides: the loose earth (the dirt's crumbs, mostly in the road's color)
 	// between the ruts and, thinning, past them, scattered over the grass,
 	// the needles, the crust (not a veil: whole crumbs); then the ruts'
@@ -1072,15 +1077,15 @@ void main()
 			albedo = mix(albedo, near_color, shown);
 		}
 	}
-	// The trial road over it all (worked out above): the loose earth, then
+	// The road over it all (worked out above): the loose earth, then
 	// the ruts' beaten earth, colored by the ground round about
-	// (road_test.h)
+	// (road_texture.c)
 	if (road_loose_hides > 0.0 || road_earth_shown > 0.0)
 	{
 		vec3 road_normal;
 		vec4 road_sample = sample_material(MATERIAL_TRAMPLED_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
 			variant_noise, detail_weight, 0.0, wet_show, road_normal);
-		vec3 road_tint = textureLod(road_texture, road_uv(world_position.xz, road_window) + vec2(0.0, 0.5), 0.0).rgb * ROAD_TINT_MOST;
+		vec3 road_tint = road_tint_at(road_texture, road);
 		vec3 road_color = color_to_light(road_sample.rgb) * road_tint;
 
 		if (road_loose_hides > 0.0 && road_earth_shown < 0.999)

@@ -8,7 +8,7 @@
 #include "material_map.h"
 #include "math3d.h"
 #include "noise_lattice.h"
-#include "road_test.h"
+#include "roads.h"
 #include "scatter_ground.h"
 #include "scatter_stones.h"
 
@@ -628,7 +628,7 @@ float scatter_test_turf(scatter_look_t which, float x, float z)
 
 // How well tufts grow at a spot: 1 where the ground shows grass, less and
 // less a meter or so on into what is beside it (needles, sand, clay), 0
-// past that, under what stands there, by the trial road as it says. By how much of
+// past that, under what stands there, by the roads as they say. By how much of
 // the ground round about shows grass, the cells moved as the terrain moves
 // them (terrain_materials.glsl's soil_warped_position, terrain_map_slots).
 // all_grass: it is known that all of it does. ground: the ground asked for,
@@ -655,9 +655,9 @@ static float growth_at(const terrain_t *terrain, float x, float z, material_type
 		return 0.0f;
 	}
 	// (its cells reach some meters past its sides: by where it runs)
-	if (under[MATERIAL_MAP_SPARE] == MATERIAL_ROAD)
+	if (under[MATERIAL_MAP_SPARE] != MATERIAL_NONE)
 	{
-		by_road = road_test_growth(x, z);
+		by_road = roads_growth(terrain, x, z);
 	}
 	if (all_grass || by_road <= 0.0f)
 	{

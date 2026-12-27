@@ -33,6 +33,7 @@ How to build and run Potop, what every part does and how to tune it.
 
 * [Objects](objects.md)
 * [Layouts](layouts.md)
+* [Roads](roads.md)
 * [Actors](actors.md)
 * [Plants (potop_plant)](plants.md)
 * [The plant editor](plant_editor.md)

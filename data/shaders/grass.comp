@@ -93,7 +93,7 @@ layout(set = TEXTURE_SET, binding = 8) uniform sampler2DArray material_color_arr
 layout(set = TEXTURE_SET, binding = 9) uniform sampler2D sky_occlusion_texture;      // the sky's light on the ground: rgb, the strongest how much of the sky it sees (sky_occlusion.h)
 layout(set = TEXTURE_SET, binding = 10) uniform sampler2D sky_layers_texture;         // RGBA8: the four layers in the air
 layout(set = TEXTURE_SET, binding = 11) uniform sampler2D cloud_shadow_texture;       // the volumetric clouds' shadows (clouds.glsl)
-layout(set = TEXTURE_SET, binding = 12) uniform sampler2D road_texture;              // RGBA16 signed: where the trial road runs (road_dirt)
+layout(set = TEXTURE_SET, binding = 12) uniform sampler2D road_texture;              // RGBA32F, by its texels: the map's roads (road_texture.h, road_find)
 #define SKY_OCCLUSION_NO_GROUND
 #include "sky_occlusion.glsl"
 #define CLOUD_SHADOW_TEXTURE
@@ -132,7 +132,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform grass_block
 	vec4 coarse;               // x: from how far off (m) a blade is one triangle (0: never); y: how much wider then; z: how much of their widening the thinned out blades keep (1 all; objects.grass_far_width); w: how much taller they grow with the distance, the power of it over the full radius (0: not; objects.grass_far_height)
 	vec4 mask_window;          // the grass mask's (grass_mask.h): its first texel x, z, texels per meter, its side (0: none)
 	vec4 density;              // the full radius (m), how many times denser nearest the eye, out to how far (m), the falloff past the full radius
-	vec4 road_window;          // the road texture's corner x, z (m), its uv per meter, 1 if there is a road
+	vec4 road_window;          // the roads' texture's: road_find
 	ivec4 hiz_levels[16];      // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
 	vec4 levels[GRASS_LEVELS]; // each level's grid in this dispatch: x, z of its first spot's cell (meters), its spots across, its rows (0: not in it)
 };
@@ -171,7 +171,7 @@ const float GRASS_EDGE_METERS = 1.0;
 // material map)
 float grass_edge = 1.0;
 
-// How tall the grass grows by the trial road, of its height elsewhere
+// How tall the grass grows by a road, of its height elsewhere
 // (between the ruts and along them the carts keep it down)
 float road_height = 1.0;
 
@@ -342,15 +342,17 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 		}
 		float road_grass = 1.0;
 
-		// The trial road (terrain.frag draws it): none on its dirt,
-		// short between the ruts and beside them
-		if (road_window.w > 0.5 && road_about)
+		// A road (terrain.frag draws it): none on its dirt, short
+		// between the ruts and beside them
+		road_spot_t road;
+
+		if (road_window.w > 0.5 && road_about
+			&& road_find(road_texture, material_map_texture, road_window, grid_position, float(size), world_xz, road))
 		{
 			float verge;
 			float from_middle;
 			float rut;
 			vec2 rut_slope;
-			vec4 road = textureLod(road_texture, road_uv(world_xz, road_window), 0.0);
 			float dirt = road_dirt(road, world_xz, 0.0, verge, from_middle, rut, rut_slope);
 
 			if (dirt > 0.6)
@@ -358,7 +360,8 @@ float grass_amount(vec2 world_xz, float y, out float silt, out float cleared)
 				return 0.0;
 			}
 			road_grass = 1.0 - dirt;
-			road_height = mix(1.0, 0.35 + 0.65 * smoothstep(1.0, 2.4, from_middle), smoothstep(0.0, 3.0, road.y * ROAD_REACH_METERS));
+			road_height = mix(1.0, 0.35 + 0.65 * (road.kind == ROAD_PATH ? smoothstep(0.3, 1.0, from_middle)
+				: smoothstep(1.0, 2.4, from_middle)), smoothstep(0.0, 3.0, road.to_end));
 		}
 		// (wherever the grass shows at all it grows whole: the bedrock the
 		// water laid bare and the silt it left thin the ground's grass

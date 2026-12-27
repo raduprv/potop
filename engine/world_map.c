@@ -7,6 +7,7 @@
 #include "material_map.h"
 #include "materials.h"
 #include "object_model.h"
+#include "roads.h"
 #include "stb_image.h"
 
 // The made picture's side at most (pixels)
@@ -31,6 +32,12 @@ static const float paper[3] = { 0.93f, 0.88f, 0.76f };
 static const float shallow_water[3] = { 0.52f, 0.68f, 0.78f };
 static const float deep_water[3] = { 0.22f, 0.38f, 0.58f };
 static const float wood_color[3] = { 0.22f, 0.34f, 0.20f };
+// The roads' lines, by their kind
+static const float road_colors[ROAD_KIND_COUNT][3] = {
+	{ 0.48f, 0.34f, 0.20f },               // dirt
+	{ 0.52f, 0.40f, 0.26f },               // path (dotted)
+	{ 0.30f, 0.28f, 0.27f },               // asphalt
+};
 
 void world_map_destroy(world_map_t *world_map)
 {
@@ -95,6 +102,37 @@ static void mix3(float out[3], const float a[3], const float b[3], float t)
 	for (int k = 0; k < 3; k++)
 	{
 		out[k] = a[k] + (b[k] - a[k]) * t;
+	}
+}
+
+// The roads drawn over the picture, a pixel wide (a path dotted)
+static void draw_roads(uint8_t *pixels, int size, float pixel_meters, const roads_t *roads)
+{
+	for (int i = 0; roads != NULL && i < roads->segment_count; i++)
+	{
+		const road_segment_t *segment = &roads->segments[i];
+		road_kind_t kind = roads->roads[segment->road].kind;
+		float way_x = segment->to_x - segment->from_x;
+		float way_z = segment->to_z - segment->from_z;
+		float length = SDL_sqrtf(way_x * way_x + way_z * way_z);
+		int steps = (int)(length / (0.5f * pixel_meters)) + 1;
+
+		for (int k = 0; k < steps; k++)
+		{
+			float share = (float)k / (float)steps;
+			int x = SDL_clamp((int)((segment->from_x + share * way_x) / pixel_meters), 0, size - 1);
+			int y = SDL_clamp((int)((segment->from_z + share * way_z) / pixel_meters), 0, size - 1);
+			uint8_t *pixel = &pixels[((size_t)y * (size_t)size + (size_t)x) * 4];
+
+			if (kind == ROAD_PATH && ((int)((segment->from_start + share * length) / (3.0f * pixel_meters)) & 1) != 0)
+			{
+				continue;
+			}
+			for (int c = 0; c < 3; c++)
+			{
+				pixel[c] = (uint8_t)(road_colors[kind][c] * 255.0f + 0.5f);
+			}
+		}
 	}
 }
 
@@ -190,6 +228,7 @@ static bool make_picture(world_map_t *world_map, const terrain_t *terrain, const
 			pixels[((size_t)y * (size_t)size + (size_t)x) * 4 + 3] = 255;
 		}
 	}
+	draw_roads(pixels, size, pixel_meters, terrain->roads);
 	world_map->texture = object_texture_upload(pixels, size, size);
 	SDL_free(pixels);
 	SDL_free(woods);

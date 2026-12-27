@@ -20,7 +20,8 @@ terrain keeps four bytes (`material_map.h`, saved in the map as
   the map is populated, when they are planted or placed. A flood takes it
   away (water deeper than 5 cm), and silt buries it. Moving objects never
   leave any: a log carried off does not drag its cover along.
-* a spare byte (a blooming tree's petals once).
+* a spare byte: where a [road](roads.md) runs, which of its segments is
+  nearest (made of the map's roads, not read from the file).
 * **shelter**: how covered from above the cell is (0 open sky .. a roof)
   by what stands there for good (objects.ini `shelter`): less snow there.
 

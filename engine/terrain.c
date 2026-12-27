@@ -2,6 +2,7 @@
 
 #include "terrain.h"
 #include "parallel.h"
+#include "roads.h"
 
 #include "math3d.h"
 #include <SDL3/SDL.h>
@@ -77,6 +78,7 @@ void terrain_destroy(terrain_t *terrain)
 		}
 		SDL_free(terrain->baked_surface);
 	}
+	roads_free(terrain);
 	SDL_free(terrain->heights);
 	SDL_free(terrain->bedrock_heights);
 	SDL_free(terrain->silt_thickness);

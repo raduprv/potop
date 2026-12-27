@@ -9,6 +9,7 @@
 #include "parallel.h"
 #include "material_map.h"
 #include "profile.h"
+#include "roads.h"
 
 #include <stdlib.h>
 #include <SDL3/SDL.h>
@@ -87,7 +88,7 @@ typedef struct
 	float grass_green[4];                      // rock_weathering's green: the grass's own texture's average, linear, times 0.8; w: 1 puddles (puddles.glsl)
 	float mirror_grass[4];                     // the water's mirror: the ground's color where it is grass times rgb; w: 1 there is grass on it
 	float mirror_grass_dry[4];                 // ...plus rgb
-	float road_window[4];                      // the trial road's texture's window (road_test.h)
+	float road_window[4];                      // the roads' texture's (road_texture.h)
 	float scatter_ground[4];                   // x: the trial scatter's look + 1 (scatter_test.h; 0: none)
 } terrain_fragment_uniforms_t;
 
@@ -409,9 +410,9 @@ void terrain_renderer_destroy(terrain_renderer_t *renderer)
 {
 	release_holes(renderer);
 	gpu_texture_t *textures[] = { renderer->height_texture, renderer->surface_texture, renderer->tile_texture, renderer->navigation_texture,
-		renderer->normal_texture, renderer->empty_integer_texture, renderer->material_texture,
-		renderer->road_texture };
+		renderer->normal_texture, renderer->empty_integer_texture, renderer->material_texture };
 
+	road_texture_destroy(&renderer->roads);
 	materials_destroy(&renderer->materials);
 	for (size_t i = 0; i < SDL_arraysize(textures); i++)
 	{
@@ -1109,6 +1110,7 @@ static void upload_materials(terrain_renderer_t *renderer, terrain_t *terrain, c
 {
 	int chunks_per_side = terrain->chunks_per_side;
 	int chunk_total = chunks_per_side * chunks_per_side;
+	bool road_ground_changed = recreated;
 
 	terrain_renderer_bake_materials(renderer, terrain, settings);
 	if (renderer->hole_chunk_slots != chunk_total)
@@ -1124,6 +1126,7 @@ static void upload_materials(terrain_renderer_t *renderer, terrain_t *terrain, c
 	}
 	if (!terrain->any_chunk_materials_changed && !recreated)
 	{
+		road_texture_update(&renderer->roads, terrain, &renderer->materials, false);
 		return;
 	}
 	for (int chunk_y = 0; chunk_y < chunks_per_side; chunk_y++)
@@ -1139,6 +1142,8 @@ static void upload_materials(terrain_renderer_t *renderer, terrain_t *terrain, c
 			}
 			chunk->materials_changed = false;
 			chunk->ground_revision++;
+			road_ground_changed = road_ground_changed
+				|| (terrain->roads != NULL && terrain->roads->chunk_count[chunk_y * chunks_per_side + chunk_x] > 0);
 			for (int y = 0; y < TERRAIN_CHUNK_SIZE; y++)
 			{
 				size_t index = (size_t)terrain_index(terrain, chunk_x * TERRAIN_CHUNK_SIZE, chunk_y * TERRAIN_CHUNK_SIZE + y);
@@ -1149,7 +1154,7 @@ static void upload_materials(terrain_renderer_t *renderer, terrain_t *terrain, c
 				{
 					uint8_t *cell = &renderer->material_staging[(size_t)y * row_bytes + (size_t)x * TERRAIN_MATERIAL_BYTES];
 
-					if (cell[MATERIAL_MAP_SPARE] == MATERIAL_ROAD)
+					if (cell[MATERIAL_MAP_SPARE] != MATERIAL_NONE)
 					{
 						cell[MATERIAL_MAP_COVER] = cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? MATERIAL_ROAD
 							: (uint8_t)(cell[MATERIAL_MAP_COVER] + MATERIAL_ROAD_OVER);
@@ -1162,6 +1167,7 @@ static void upload_materials(terrain_renderer_t *renderer, terrain_t *terrain, c
 		}
 	}
 	terrain->any_chunk_materials_changed = false;
+	road_texture_update(&renderer->roads, terrain, &renderer->materials, road_ground_changed);
 	if (renderer->holes_changed)
 	{
 		upload_holes(renderer);
@@ -1917,7 +1923,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 		// (none: not read then)
 		{ renderer->sky_occlusion_texture != NULL ? renderer->sky_occlusion_texture : renderer->empty_integer_texture, gpu.linear_clamp },
 		{ renderer->sky_layers_texture != NULL ? renderer->sky_layers_texture : renderer->empty_integer_texture, gpu.linear_clamp },
-		{ renderer->road_texture != NULL ? renderer->road_texture : renderer->empty_integer_texture, gpu.linear_clamp },
+		{ renderer->roads.texture != NULL ? renderer->roads.texture : renderer->empty_integer_texture, gpu.nearest_clamp },
 	};
 
 	if (pass == NULL || renderer->height_texture == NULL || !renderer->instances_ready)
@@ -1965,7 +1971,7 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 	fragment.grass_green[3] = settings->puddles ? 1.0f : 0.0f;
 	SDL_memcpy(fragment.mirror_grass, renderer->mirror_grass, sizeof(fragment.mirror_grass));
 	SDL_memcpy(fragment.mirror_grass_dry, renderer->mirror_grass_dry, sizeof(fragment.mirror_grass_dry));
-	SDL_memcpy(fragment.road_window, renderer->road_window, sizeof(fragment.road_window));
+	SDL_memcpy(fragment.road_window, renderer->roads.window, sizeof(fragment.road_window));
 	fragment.scatter_ground[0] = (float)renderer->scatter_look;
 	fragment.brush_line[0] = brush->start_x;
 	fragment.brush_line[1] = brush->start_z;

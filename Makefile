@@ -325,7 +325,7 @@ tools/actor_stage: tools/actor_stage.c game/wild.c game/bear.c game/wander.c gam
 		tools/actor_stage_picture.h engine/actors.c engine/actors.h engine/actor_fur.c engine/actor_fur.h engine/actor_model.c engine/actor_model.h engine/actor_format.h engine/terrain.c \
 		engine/ini_parser.c build/miniz_implementation.o build/stb_implementation.o
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/actor_stage.c game/wild.c game/bear.c game/wander.c game/animals.c tools/actor_stage_farm.c engine/module_file.c tools/actor_stage_ground.c tools/actor_stage_picture.c \
-		engine/actor_model.c engine/actor_fur.c engine/terrain.c engine/ini_parser.c build/miniz_implementation.o build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) \
+		engine/actor_model.c engine/actor_fur.c engine/terrain.c engine/roads.c engine/noise_lattice.c engine/ini_parser.c build/miniz_implementation.o build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) \
 		$(SDL_LIBS) -lm
 
 # The house maker (timber framed and stone houses): straight into .pobj

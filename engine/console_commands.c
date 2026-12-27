@@ -9,7 +9,7 @@
 
 #include "potop_engine.h"
 #include "map_file.h"
-#include "road_test.h"
+#include "road_lay.h"
 #include "scatter_stones.h"
 #include "scatter_test.h"
 #include "soils.h"
@@ -164,6 +164,93 @@ static bool looked_at(potop_t *potop, float point_out[3])
 
 // spawn: actors put down for trying them out, and sent about at a pace of
 // theirs (those put down so, not the game's)
+// The road's line: from the eye the way it looks, winding to one side and
+// back every hundred meters (a path to and fro besides, as feet go), cut
+// short at the map's edge. How many points
+static int road_line_from_eye(const potop_t *potop, road_kind_t kind, float length_meters, road_line_point_t *line, int most)
+{
+	const float step_meters = 1.0f;
+	const float edge_meters = 4.0f;
+	float extent = (float)potop->world.terrain.size * potop->world.terrain.cell_size_meters;
+	float yaw_degrees;
+	float pitch_degrees;
+	float yaw;
+	float x = potop->camera.eye_position.x;
+	float z = potop->camera.eye_position.z;
+	int count = 0;
+
+	camera_get_heading(&potop->camera, &yaw_degrees, &pitch_degrees);
+	yaw = yaw_degrees * SDL_PI_F / 180.0f;
+	x -= SDL_sinf(yaw) * 2.0f;
+	z -= SDL_cosf(yaw) * 2.0f;
+	while (count < most && (float)count * step_meters <= length_meters && x > edge_meters && z > edge_meters && x < extent - edge_meters
+		&& z < extent - edge_meters)
+	{
+		float along = (float)count * step_meters;
+		float heading = yaw + 0.5f * SDL_sinf(2.0f * SDL_PI_F * along / 100.0f)
+			+ (kind == ROAD_PATH ? 0.35f * SDL_sinf(2.0f * SDL_PI_F * along / 23.0f) : 0.0f);
+
+		line[count].x = x;
+		line[count].z = z;
+		x -= SDL_sinf(heading) * step_meters;
+		z -= SDL_cosf(heading) * step_meters;
+		count++;
+	}
+	return count;
+}
+
+static void road_command(potop_t *potop, const char *what, const char *how_long)
+{
+	static const char *const kind_names[ROAD_KIND_COUNT] = { "dirt", "path", "asphalt" };
+	enum { MOST_POINTS = 4001 };
+	world_t *world = &potop->world;
+	float length_meters = 100.0f;
+	road_line_point_t *line;
+	uint64_t start = SDL_GetTicks();
+	int kind = -1;
+	int count;
+	int pieces = 0;
+
+	for (int i = 0; i < ROAD_KIND_COUNT; i++)
+	{
+		kind = SDL_strcmp(what, kind_names[i]) == 0 ? i : kind;
+	}
+	if (SDL_strcmp(what, "undo") == 0)
+	{
+		SDL_Log(road_undo(&world->terrain, &world->objects) ? "The last road is gone" : "There is no road on the map");
+		world_touch_water(world);
+		return;
+	}
+	if (SDL_strcmp(what, "off") == 0)
+	{
+		road_remove_all(&world->terrain, &world->objects);
+		SDL_Log("The map has no roads now (the ground stays as they left it)");
+		return;
+	}
+	if (kind < 0 || (how_long[0] != '\0' && (!read_number(how_long, &length_meters) || length_meters < 10.0f)))
+	{
+		SDL_Log("road dirt | path | asphalt [meters, 10 or more] | undo | off");
+		return;
+	}
+	line = SDL_malloc(sizeof(road_line_point_t) * MOST_POINTS);
+	count = line != NULL ? road_line_from_eye(potop, (road_kind_t)kind, length_meters, line, MOST_POINTS) : 0;
+	if (!road_lay(&world->terrain, &world->objects, (road_kind_t)kind, line, count, (uint32_t)SDL_GetPerformanceCounter(), &pieces))
+	{
+		SDL_Log("The road could not be laid (too near the map's edge?)");
+	}
+	else
+	{
+		SDL_Log("A road of %d m (%s), %d on the map, %llu ms (road undo takes it away)", count - 1, kind_names[kind], world->terrain.roads->road_count,
+			(unsigned long long)(SDL_GetTicks() - start));
+		if (kind == ROAD_ASPHALT)
+		{
+			SDL_Log(pieces > 0 ? "%d pieces of asphalt on it" : "%d pieces of asphalt: no road_way_1 to road_way_4 in objects.ini, or not their models", pieces);
+		}
+		world_touch_water(world);
+	}
+	SDL_free(line);
+}
+
 static void spawn_command(potop_t *potop, const char *what, const char *how_many)
 {
 	static const char *const pace_names[3] = { "walk", "trot", "run" };
@@ -2087,38 +2174,9 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		potop->world.objects.far_shadow_tell = true;
 		SDL_Log("The far shadow map's draws: told when it is next begun (render.far_shadow_draw_seconds above 0)");
 	}
-	else if (SDL_strcmp(command, "road_test") == 0)
+	else if (SDL_strcmp(command, "road") == 0)
 	{
-		if (has_first && SDL_strcmp(first, "off") == 0)
-		{
-			road_test_clear(&potop->world.terrain, &potop->world.renderer);
-			road_test_clear_asphalt(&potop->world.objects);
-			SDL_Log("The trial road is gone");
-		}
-		else
-		{
-			float yaw;
-			float pitch;
-
-			camera_get_heading(&potop->camera, &yaw, &pitch);
-			road_test_clear_asphalt(&potop->world.objects);
-			if (road_test_lay(&potop->world.terrain, &potop->world.renderer, potop->camera.eye_position.x, potop->camera.eye_position.z, yaw))
-			{
-				if (has_first && SDL_strcmp(first, "asphalt") == 0)
-				{
-					int pieces = road_test_lay_asphalt(&potop->world.terrain, &potop->world.objects, potop->camera.eye_position.x,
-						potop->camera.eye_position.z, yaw);
-
-					SDL_Log(pieces > 0 ? "%d pieces of asphalt on it: objects, a map saved now keeps them (road_test off takes them away)"
-						: "road_test asphalt: %d pieces, no road_way_1 to road_way_4 in objects.ini, or not their models", pieces);
-				}
-				SDL_Log("A trial road, 100 m from here onwards (road_test off: none; gpu_times' terrain and grass place tell what it costs)");
-			}
-			else
-			{
-				SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "road_test: the road could not be made");
-			}
-		}
+		road_command(potop, has_first ? first : "", has_second ? second : "");
 	}
 	else if (SDL_strcmp(command, "arizona") == 0)
 	{
