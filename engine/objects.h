@@ -182,6 +182,9 @@ typedef struct
 	// A module's part (OBJECT_STATE_PART): its module's id and which part
 	uint32_t module_id;
 	uint8_t module_part;
+	// A tree with others beside it: towards x (1), -x (2), z (4), -z (8)
+	// (find_woods, at every sort)
+	uint8_t wood_sides;
 	// On fire (burning.h): its fire's slot + 1 (0: not burning), the
 	// shader told through its GPU record
 	uint8_t burn_slot;
@@ -553,6 +556,8 @@ typedef struct
 	float impostor_least_meters;       // nothing drawn as its impostor nearer than this (objects.impostor_least_meters; 0: by its size alone)
 	float lod_full_detail_meters;      // nothing leaves its full detail nearer than this (objects.lod_full_detail_meters; 0: by its size alone)
 	float prop_lod_pixels;             // objects.prop_lod_pixels
+	float wood_lod_nearer;             // objects.wood_lod_nearer
+	int wood_trees_told;               // how many trees there were when the log last told of the woods
 	float cull_shrink;                 // objects.cull_shrink
 	float occlusion_shrink;            // objects.occlusion_shrink
 	// What lies wholly under the water is not drawn farther than this from

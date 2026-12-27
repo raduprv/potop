@@ -98,6 +98,7 @@ void world_follow_settings(world_t *world)
 	world->objects.impostor_least_meters = world->settings->objects.impostor_least_meters;
 	world->objects.lod_full_detail_meters = world->settings->objects.lod_full_detail_meters;
 	world->objects.prop_lod_pixels = world->settings->objects.prop_lod_pixels;
+	world->objects.wood_lod_nearer = world->settings->objects.wood_lod_nearer;
 	world->objects.cull_shrink = world->settings->objects.cull_shrink;
 	world->objects.occlusion_shrink = world->settings->objects.occlusion_shrink;
 	world->objects.underwater_hide_meters = world->settings->objects.underwater_hide_meters;

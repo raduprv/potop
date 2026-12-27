@@ -948,6 +948,7 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	objects->impostor_least_meters = settings->objects.impostor_least_meters;
 	objects->lod_full_detail_meters = settings->objects.lod_full_detail_meters;
 	objects->prop_lod_pixels = settings->objects.prop_lod_pixels;
+	objects->wood_lod_nearer = settings->objects.wood_lod_nearer;
 	objects->cull_shrink = settings->objects.cull_shrink;
 	objects->occlusion_shrink = settings->objects.occlusion_shrink;
 	objects->underwater_hide_meters = settings->objects.underwater_hide_meters;
@@ -3107,6 +3108,7 @@ bool objects_add_lifted(objects_t *objects, const terrain_t *terrain, int type, 
 	instance->module_turns = 0.0;
 	instance->module_id = 0;
 	instance->module_part = 0;
+	instance->wood_sides = 0;
 	instance->burn_slot = 0;
 	instance->uv_shift = 0;
 	instance->owner_touches = 0;
@@ -3839,6 +3841,101 @@ static void make_type_runs(objects_t *objects, int cell_count)
 	objects->grid_stamp++;
 }
 
+// The woods: which sides of each tree have others beside it (the levels of
+// detail of those in a wood come nearer: objects_cull.comp, wood_factor).
+// By a coarse grid of how many trees are where: two of them or more within
+// the 3 squares by 2 next to a tree's own on a side
+#define WOOD_SQUARE_METERS 8.0f
+#define WOOD_TREE_METERS 4.0f              // nothing lower is a tree
+#define WOOD_TREES_BESIDE 2
+
+static bool type_is_plant(const objects_t *objects, const object_type_t *type);
+
+static bool wood_tree(const objects_t *objects, const object_instance_t *instance, const bool *plants)
+{
+	int model = objects->types.types[instance->type].model;
+
+	return plants[instance->type] && model >= 0 && model < objects->model_count && (instance->state & OBJECT_STATE_FREE) == 0
+		&& instance->flatten <= 0.0f && objects->models[model].bounds_maximum.y * instance->scale >= WOOD_TREE_METERS;
+}
+
+static void find_woods(objects_t *objects)
+{
+	int side = (int)SDL_ceilf((float)objects->grid_size * OBJECTS_GRID_CELL_METERS / WOOD_SQUARE_METERS);
+	uint8_t *trees = SDL_calloc((size_t)side * (size_t)side, 1);
+	bool *plants = SDL_calloc((size_t)SDL_max(objects->types.type_count, 1), sizeof(bool));
+	int tree_count = 0;
+	int wood_count = 0;
+
+	if (trees == NULL || plants == NULL)
+	{
+		SDL_free(trees);
+		SDL_free(plants);
+		return;
+	}
+	for (int t = 0; t < objects->types.type_count; t++)
+	{
+		plants[t] = type_is_plant(objects, &objects->types.types[t]);
+	}
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		const object_instance_t *instance = &objects->instances[i];
+
+		if (wood_tree(objects, instance, plants))
+		{
+			int x = SDL_clamp((int)(instance->x / WOOD_SQUARE_METERS), 0, side - 1);
+			int z = SDL_clamp((int)(instance->z / WOOD_SQUARE_METERS), 0, side - 1);
+
+			trees[(size_t)z * (size_t)side + (size_t)x] += trees[(size_t)z * (size_t)side + (size_t)x] < 255 ? 1 : 0;
+			tree_count++;
+		}
+	}
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		// (x, -x, z, -z: the order of the shader's flags)
+		static const int ways[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+		object_instance_t *instance = &objects->instances[i];
+		uint8_t sides = 0;
+
+		if (wood_tree(objects, instance, plants))
+		{
+			int own_x = SDL_clamp((int)(instance->x / WOOD_SQUARE_METERS), 0, side - 1);
+			int own_z = SDL_clamp((int)(instance->z / WOOD_SQUARE_METERS), 0, side - 1);
+
+			for (int w = 0; w < 4; w++)
+			{
+				int beside = 0;
+
+				for (int out = 1; out <= 2; out++)
+				{
+					for (int across = -1; across <= 1; across++)
+					{
+						int x = own_x + ways[w][0] * out + ways[w][1] * across;
+						int z = own_z + ways[w][1] * out + ways[w][0] * across;
+
+						beside += x >= 0 && z >= 0 && x < side && z < side ? trees[(size_t)z * (size_t)side + (size_t)x] : 0;
+					}
+				}
+				sides |= beside >= WOOD_TREES_BESIDE ? (uint8_t)(1u << w) : 0u;
+			}
+			wood_count += sides == 15u ? 1 : 0;
+		}
+		if (instance->wood_sides != sides)
+		{
+			instance->wood_sides = sides;
+			touch_slot(objects, instance->gpu_slot);
+		}
+	}
+	// (told when it is another map, not at every tree felled)
+	if (SDL_abs(tree_count - objects->wood_trees_told) > tree_count / 10)
+	{
+		objects->wood_trees_told = tree_count;
+		SDL_Log("Objects: %d trees, %d of them deep in a wood", tree_count, wood_count);
+	}
+	SDL_free(trees);
+	SDL_free(plants);
+}
+
 void objects_sort(objects_t *objects)
 {
 	int cell_count = objects->grid_size * objects->grid_size;
@@ -3927,6 +4024,7 @@ void objects_sort(objects_t *objects)
 		update_cell_bounds(objects, c);
 	}
 	make_type_runs(objects, cell_count);
+	find_woods(objects);
 
 	// The floating ones, which follow the water every frame
 	objects->floating_count = 0;
@@ -4295,6 +4393,8 @@ static void tell_draw(const char *kind, const char *name, int level, int triangl
 #define DRAW_ARGUMENT_WORDS 5
 #define CELL_NONE 0x00FFFFFFu
 #define FLAG_TUMBLES 0x01000000u
+// (and FLAG_WOOD_X there and the three after it: object_instance_t.wood_sides)
+#define FLAG_WOOD_SHIFT 27
 #define FLAG_SPINS 0x02000000u     // turning all the time: kept out of the far shadow map and the sky's occlusion, drawn once and kept
 #define FLAG_STRAY 0x04000000u     // a stray (objects_t.strays): looked at in the order's tail, not where the sort left it
 #define ORDER_NONE 0xFFFFFFFFu     // the order's: no slot there
@@ -5461,7 +5561,8 @@ static void pack_slot(const objects_t *objects, int slot, uint32_t *out)
 		out[1 + 9] = instance->emissive_off[1];
 		out[1 + RECORD_WORDS] = (free ? CELL_NONE : (uint32_t)grid_cell_of(objects, instance->x, instance->z))
 			| (free || instance->flatten > 0.0f ? FLAG_TUMBLES : 0u) | (moving ? FLAG_SPINS : 0u)
-			| (k < objects->sorted_count && objects->stray_marks != NULL && objects->stray_marks[k] ? FLAG_STRAY : 0u);
+			| (k < objects->sorted_count && objects->stray_marks != NULL && objects->stray_marks[k] ? FLAG_STRAY : 0u)
+			| ((uint32_t)(instance->wood_sides & 15u) << FLAG_WOOD_SHIFT);
 	}
 }
 
@@ -6972,7 +7073,7 @@ static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum
 	// at least level 1 (the finest branches' shadows are lost in the
 	// leaves'), the far one at level 2
 	uniforms.lod[0] = objects->lod_enabled ? objects->lod_factor * detail : 0.0f;
-	uniforms.lod[1] = 0.0f;
+	uniforms.lod[1] = SDL_clamp(objects->wood_lod_nearer, 1.0f, 4.0f);
 	uniforms.lod[2] = !objects->lod_enabled ? 0.0f : (pass == PASS_FAR_SHADOW ? 2.0f : (pass_kind(pass) == PASS_NEAR_SHADOW ? 1.0f : 0.0f));
 	uniforms.lod[3] = SDL_clamp(objects->lod_foliage_kept, 0.05f, 1.0f);
 	for (int k = 0; k < 3; k++)
@@ -9305,6 +9406,24 @@ void objects_refresh_ground(objects_t *objects, const terrain_t *terrain, int in
 	objects_touch(objects, instance_index);
 }
 
+// (objects_cull.comp's)
+static float wood_factor(const objects_t *objects, const object_instance_t *instance, vec3_t eye, float height)
+{
+	float x = eye.x - instance->x;
+	float z = eye.z - instance->z;
+	float away = SDL_max(SDL_sqrtf(x * x + z * z), 0.01f);
+	float most = SDL_clamp(objects->wood_lod_nearer, 1.0f, 4.0f);
+	uint8_t asked = (uint8_t)((x > 0.38f * away ? 1u : 0u) | (x < -0.38f * away ? 2u : 0u) | (z > 0.38f * away ? 4u : 0u) | (z < -0.38f * away ? 8u : 0u));
+	float steep;
+
+	if (instance->wood_sides == 0 || (instance->wood_sides & asked) != asked)
+	{
+		return 1.0f;
+	}
+	steep = SDL_clamp(((eye.y - objects_instance_base_y(instance) - height) / away - 0.15f) / 0.2f, 0.0f, 1.0f);
+	return most + (1.0f - most) * steep * steep * (3.0f - 2.0f * steep);
+}
+
 int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, bool *impostor_out, int *triangles_out, int *finest_triangles_out,
 	int *levels_out)
 {
@@ -9366,11 +9485,13 @@ int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, b
 			float first_pixels = lod_base_pixels[0] / SDL_max(objects->lod_distance_scale, 0.05f);
 			float least_height = objects->lod_full_detail_meters > 0.0f ? objects->lod_full_detail_meters * first_pixels / objects->lod_factor : 0.0f;
 
+			float wood = wood_factor(objects, object, eye, objects->models[model_index].bounds_maximum.y * object->scale);
+
 			for (int k = 0; k < 3; k++)
 			{
 				if (row[8] > 2.5f)
 				{
-					level += distance >= row[9 + k] ? 1 : 0;
+					level += distance * (k > 0 ? wood : 1.0f) >= row[9 + k] ? 1 : 0;
 				}
 				else if (row[8] > 1.5f)
 				{
@@ -9380,7 +9501,7 @@ int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, b
 				{
 					float height = SDL_max(row[9] * object->scale, least_height);
 
-					level += height * objects->lod_factor / distance < lod_base_pixels[k] / SDL_max(objects->lod_distance_scale, 0.05f) ? 1 : 0;
+					level += height * objects->lod_factor / distance < lod_base_pixels[k] / SDL_max(objects->lod_distance_scale, 0.05f) * (k > 0 ? wood : 1.0f) ? 1 : 0;
 				}
 			}
 		}

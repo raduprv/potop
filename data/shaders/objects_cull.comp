@@ -69,6 +69,11 @@ layout(local_size_x = 256) in;
 #define FLAG_TUMBLES 0x01000000u   // free or laid down: turned any way, boxed by its whole reach
 #define FLAG_SPINS 0x02000000u     // turning all the time (a mill's wheel): not in the far map nor the sky's occlusion, which are kept
 #define FLAG_STRAY 0x04000000u     // a stray: looked at in the order's tail only
+// A tree with others beside it towards x, -x, z, -z (objects.c, find_woods)
+#define FLAG_WOOD_X 0x08000000u
+#define FLAG_WOOD_MINUS_X 0x10000000u
+#define FLAG_WOOD_Z 0x20000000u
+#define FLAG_WOOD_MINUS_Z 0x40000000u
 #define ORDER_NONE 0xFFFFFFFFu     // the order's: no slot there
 #define MODEL_NONE 0xFFFFu
 #define IMPOSTOR 8.0
@@ -213,7 +218,8 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	mat4 view_projection;          // the camera's the pyramid was made with, depth 0..1 as drawn
 	vec4 hiz_size;                 // level 0's width and height, the level count, 1 if the pyramid is there (below 0: the mirror's pass, as the camera's without it)
 	// Levels of detail: x the focal length times the scene's height in
-	// pixels (0: none, all at level 0); y not used; z the coarsest level
+	// pixels (0: none, all at level 0); y how many times nearer
+	// a tree in a wood goes to its levels 2 and 3 (1: as any other); z the coarsest level
 	// first (the shadow maps: their objects at least so coarse); w the share of a shuffled foliage drawn at level 3 (halfway at 2)
 	vec4 lod;
 	vec4 lod_pixels;               // a model's height on screen (pixels) below which it is drawn at levels 1, 2, 3; w: a prop's levels' error (pixels, objects.prop_lod_pixels)
@@ -533,6 +539,37 @@ bool hidden_by_terrain(vec3 corners[8], uint slot)
 	return nearest > farthest;
 }
 
+// How many times farther a tree is taken for, to choose its levels 2 and 3:
+// in a wood no one looks at one of them. Not where it is seen from has
+// no other beside it (the wood's edge, from without), nor from well above,
+// where they hide nothing of each other
+float wood_factor(uint cell_word, vec3 place, float height)
+{
+	const uint ALL_SIDES = FLAG_WOOD_X | FLAG_WOOD_MINUS_X | FLAG_WOOD_Z | FLAG_WOOD_MINUS_Z;
+	// (a side counts from some 22 degrees off the other's on)
+	const float SIDE_SHARE = 0.38;
+
+	if (lod.y <= 1.0 || (cell_word & ALL_SIDES) == 0u)
+	{
+		return 1.0;
+	}
+	vec2 to_eye = eye.xz - place.xz;
+	float away = max(length(to_eye), 0.01);
+	vec2 way = to_eye / away;
+	uint asked = 0u;
+
+	asked |= way.x > SIDE_SHARE ? FLAG_WOOD_X : 0u;
+	asked |= way.x < -SIDE_SHARE ? FLAG_WOOD_MINUS_X : 0u;
+	asked |= way.y > SIDE_SHARE ? FLAG_WOOD_Z : 0u;
+	asked |= way.y < -SIDE_SHARE ? FLAG_WOOD_MINUS_Z : 0u;
+	if ((cell_word & asked) != asked)
+	{
+		return 1.0;
+	}
+	// (how steeply it is looked down on, from over its top)
+	return mix(lod.y, 1.0, smoothstep(0.15, 0.35, (eye.y - place.y - height) / away));
+}
+
 // Whether the pass draws the slot's object, its model, its fade (1: the
 // instances' fade carries only what is added to it, below) and whether as
 // its impostor (small on the camera's screen)
@@ -674,6 +711,7 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 			vec4 levels = models[MODEL_WORDS * model + 2u];
 			float distance = max(length(placement.xyz - eye.xyz), 0.01);
 			uint seen = 0u;
+			float wood = wood_factor(cell_word, placement.xyz, models[MODEL_WORDS * model].z * placement.w);
 
 			if (levels.x > 2.5)
 			{
@@ -681,7 +719,7 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 				// each from so many meters on (levels.yzw), exactly
 				for (int k = 0; k < 3; k++)
 				{
-					seen += distance >= levels[k + 1] ? 1u : 0u;
+					seen += distance * (k > 0 ? wood : 1.0) >= levels[k + 1] ? 1u : 0u;
 				}
 				level = max(level, seen);
 			}
@@ -707,7 +745,7 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 
 				for (int k = 0; k < 3; k++)
 				{
-					seen += pixels < lod_pixels[k] ? 1u : 0u;
+					seen += pixels < lod_pixels[k] * (k > 0 ? wood : 1.0) ? 1u : 0u;
 				}
 				level = max(level, seen);
 			}
