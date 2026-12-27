@@ -187,6 +187,9 @@
 // Only levels of detail (OBJECT_MATERIAL_LOD_MESHES, no indices of its
 // own), at the levels its foliage's cards have none
 #define OBJECT_FILE_LEAF_TRIANGLES_MATERIAL "leaf_triangles"
+// The wood at those levels: the trunk and the branches that grow out of it
+// as prisms of one colour, in place of all its bark there
+#define OBJECT_FILE_FAR_WOOD_MATERIAL "far_wood"
 
 // texture kinds
 #define OBJECT_TEXTURE_COLOR 0u           // sRGB

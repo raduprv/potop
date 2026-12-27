@@ -2000,6 +2000,9 @@ typedef struct
 	// NULL: none), a material of their own
 	uint32_t *leaf_triangle_indices;
 	size_t leaf_triangle_index_count;
+	// ...and its wood there as prisms (add_far_wood)
+	uint32_t *far_wood_indices;
+	size_t far_wood_index_count;
 } mesh_t;
 
 #define BARK_LEVEL_STALK 255
@@ -11323,6 +11326,11 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		header.index_count += (uint32_t)mesh->leaf_triangle_index_count;
 		material_count++;
 	}
+	if (mesh->far_wood_index_count > 0)
+	{
+		header.index_count += (uint32_t)mesh->far_wood_index_count;
+		material_count++;
+	}
 	header.material_count = material_count;
 	header.texture_count = (uint32_t)references->count;
 	memcpy(header.bounds_minimum, &mesh->minimum, sizeof(float) * 3);
@@ -11355,6 +11363,7 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		fwrite(mesh->indices[m], sizeof(uint32_t), written, file);
 	}
 	fwrite(mesh->leaf_triangle_indices, sizeof(uint32_t), mesh->leaf_triangle_index_count, file);
+	fwrite(mesh->far_wood_indices, sizeof(uint32_t), mesh->far_wood_index_count, file);
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		object_file_material_t material;
@@ -11425,17 +11434,24 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		}
 		fwrite(&material, sizeof(material), 1, file);
 	}
-	if (mesh->leaf_triangle_index_count > 0)
+	// The level 2 of its own of the leaves, then of the wood
+	for (int which = 0; which < 2; which++)
 	{
-		// (nothing of its own: only its level 2)
+		bool wood = which == 1;
+		size_t index_count = wood ? mesh->far_wood_index_count : mesh->leaf_triangle_index_count;
 		object_file_material_t material;
 
+		if (index_count == 0)
+		{
+			continue;
+		}
 		memset(&material, 0, sizeof(material));
-		snprintf(material.name, sizeof(material.name), "%s", OBJECT_FILE_LEAF_TRIANGLES_MATERIAL);
-		material.flags = OBJECT_MATERIAL_DOUBLE_SIDED | OBJECT_MATERIAL_LIGHTING_NORMALS | OBJECT_MATERIAL_PASSABLE | OBJECT_MATERIAL_LODS
-			| OBJECT_MATERIAL_LOD_MESHES;
+		snprintf(material.name, sizeof(material.name), "%s", wood ? OBJECT_FILE_FAR_WOOD_MATERIAL : OBJECT_FILE_LEAF_TRIANGLES_MATERIAL);
+		material.flags = OBJECT_MATERIAL_PASSABLE | OBJECT_MATERIAL_LODS | OBJECT_MATERIAL_LOD_MESHES
+			| (wood ? 0u : OBJECT_MATERIAL_DOUBLE_SIDED | OBJECT_MATERIAL_LIGHTING_NORMALS);
 		material.index_offset = offset;
-		material.lod_index_count[1] = (uint32_t)mesh->leaf_triangle_index_count;
+		material.lod_index_count[1] = (uint32_t)index_count;
+		offset += (uint32_t)index_count;
 		for (int k = 0; k < 4; k++)
 		{
 			material.base_color[k] = 1.0f;
@@ -11444,10 +11460,14 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		material.normal_scale = 1.0f;
 		material.occlusion_strength = 1.0f;
 		material.alpha_cutoff = 0.5f;
-		material.base_color_texture = material_textures[MATERIAL_FOLIAGE][0];
+		material.base_color_texture = material_textures[wood ? MATERIAL_TRUNK : MATERIAL_FOLIAGE][0];
 		material.normal_texture = -1;
 		material.orm_texture = -1;
 		material.emissive_texture = -1;
+		if (wood && material.base_color_texture < 0)
+		{
+			memcpy(material.base_color, bark_color, sizeof(float) * 3);
+		}
 		fwrite(&material, sizeof(material), 1, file);
 	}
 	for (int m = 0; m < MATERIAL_COUNT && (header.flags & OBJECT_FILE_PLANT); m++)
@@ -11460,6 +11480,10 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 	if (mesh->leaf_triangle_index_count > 0 && (header.flags & OBJECT_FILE_PLANT))
 	{
 		fwrite(&plant_materials[MATERIAL_FOLIAGE], sizeof(object_file_plant_material_t), 1, file);
+	}
+	if (mesh->far_wood_index_count > 0 && (header.flags & OBJECT_FILE_PLANT))
+	{
+		fwrite(&plant_materials[MATERIAL_TRUNK], sizeof(object_file_plant_material_t), 1, file);
 	}
 	if (header.month_cell_count > 0)
 	{
@@ -14326,6 +14350,329 @@ static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_v
 	return true;
 }
 
+#define FAR_TRUNK_SIDES 6
+#define FAR_BRANCH_SIDES 4
+// A ring left out where the wood without it is off by no more than this
+// share of the piece's radius at its foot (and no less than these meters)
+#define FAR_WOOD_OFF_SHARE 0.35f
+#define FAR_WOOD_OFF_METERS 0.05f
+
+// A ring of a branch's bark: its middle, how thick it is there, and one of
+// its vertices (what the vertex is on the plant)
+typedef struct
+{
+	vec3 middle;
+	float radius;
+	uint32_t vertex;
+} far_ring_t;
+
+// The rings of a branch as grown (its foot's flare and all), by its bark's
+// vertices, at most PLANT_BONE_POINTS; the count
+static int far_wood_rings(const plant_mesh_t *plant, const plant_bone_t *bone, far_ring_t *rings_out)
+{
+	uint32_t vertices = bone->vertex_end - bone->first_vertex;
+	uint32_t around = bone->count > 0 ? vertices / (uint32_t)bone->count : 0;
+
+	// (longer than the bone keeps points: its points as they are)
+	if (bone->count < 2 || bone->vertex_end > plant->vertex_count)
+	{
+		return 0;
+	}
+	if (around < 4 || around * (uint32_t)bone->count != vertices || bone->count >= PLANT_BONE_POINTS)
+	{
+		for (int i = 0; i < bone->count; i++)
+		{
+			rings_out[i].middle = v3(bone->points[i][0], bone->points[i][1], bone->points[i][2]);
+			rings_out[i].radius = bone->radii[i];
+			rings_out[i].vertex = bone->first_vertex + (uint32_t)((uint64_t)vertices * (uint32_t)i / (uint32_t)bone->count);
+		}
+		return bone->count;
+	}
+	for (int i = 0; i < bone->count; i++)
+	{
+		uint32_t first = bone->first_vertex + (uint32_t)i * around;
+		// (the last vertex round is the first again, its seam)
+		uint32_t own = around - 1;
+		vec3 middle = v3(0.0f, 0.0f, 0.0f);
+		float radius = 0.0f;
+
+		for (uint32_t v = first; v < first + own; v++)
+		{
+			const float *at = plant->vertices[v].position;
+
+			middle = add(middle, scale(v3(at[0], at[1], at[2]), 1.0f / (float)own));
+		}
+		for (uint32_t v = first; v < first + own; v++)
+		{
+			const float *at = plant->vertices[v].position;
+			vec3 away = sub(v3(at[0], at[1], at[2]), middle);
+
+			radius += sqrtf(dot(away, away)) / (float)own;
+		}
+		rings_out[i].middle = middle;
+		rings_out[i].radius = radius;
+		rings_out[i].vertex = first;
+	}
+	return bone->count;
+}
+
+// The rings between two kept that the wood needs (Douglas and Peucker's
+// way: the one furthest off kept, then each side looked at)
+static void keep_far_rings(const far_ring_t *rings, int first, int last, float most_off, bool *kept)
+{
+	vec3 way = sub(rings[last].middle, rings[first].middle);
+	float length_squared = fmaxf(dot(way, way), 1e-9f);
+	float furthest = most_off;
+	int worst = -1;
+
+	for (int i = first + 1; i < last; i++)
+	{
+		vec3 from = sub(rings[i].middle, rings[first].middle);
+		float t = fminf(fmaxf(dot(from, way) / length_squared, 0.0f), 1.0f);
+		vec3 away = sub(from, scale(way, t));
+		float thinner = rings[i].radius - (rings[first].radius + (rings[last].radius - rings[first].radius) * t);
+		float off = fmaxf(sqrtf(dot(away, away)), fabsf(thinner));
+
+		if (off > furthest)
+		{
+			furthest = off;
+			worst = i;
+		}
+	}
+	if (worst > 0)
+	{
+		kept[worst] = true;
+		keep_far_rings(rings, first, worst, most_off, kept);
+		keep_far_rings(rings, worst, last, most_off, kept);
+	}
+}
+
+// The place of the bark's picture that is most like all of it: a patch of
+// it whose mean colour is nearest the whole's (one place for all the far
+// wood: a colour, not a picture)
+static void bark_mean_place(const char *path, float uv_out[2])
+{
+	enum { PATCHES = 32, TAKEN = 8 };
+	static float patches[PATCHES][PATCHES][3];
+	int width = 0;
+	int height = 0;
+	uint8_t *pixels = path[0] != '\0' ? load_image(path, &width, &height) : NULL;
+	float mean[3] = { 0.0f, 0.0f, 0.0f };
+	float nearest = 1e9f;
+
+	uv_out[0] = 0.5f;
+	uv_out[1] = 0.5f;
+	if (pixels == NULL || width < PATCHES || height < PATCHES)
+	{
+		stbi_image_free(pixels);
+		return;
+	}
+	for (int j = 0; j < PATCHES; j++)
+	{
+		for (int i = 0; i < PATCHES; i++)
+		{
+			// (round the patch's middle, where the place will be)
+			int middle_x = (2 * i + 1) * width / (2 * PATCHES);
+			int middle_y = (2 * j + 1) * height / (2 * PATCHES);
+
+			memset(patches[j][i], 0, sizeof(patches[j][i]));
+			for (int y = 0; y < TAKEN; y++)
+			{
+				for (int x = 0; x < TAKEN; x++)
+				{
+					int at_x = (middle_x + (x - TAKEN / 2) * width / (PATCHES * TAKEN) + width) % width;
+					int at_y = (middle_y + (y - TAKEN / 2) * height / (PATCHES * TAKEN) + height) % height;
+
+					for (int k = 0; k < 3; k++)
+					{
+						patches[j][i][k] += powf((float)pixels[((size_t)at_y * (size_t)width + (size_t)at_x) * 4 + (size_t)k] / 255.0f, 2.2f)
+							/ (float)(TAKEN * TAKEN);
+					}
+				}
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				mean[k] += patches[j][i][k] / (float)(PATCHES * PATCHES);
+			}
+		}
+	}
+	// (the patch's mean, and its very middle, both near: near by the
+	// middle's texels are what is read, from further off the patch)
+	for (int j = 0; j < PATCHES; j++)
+	{
+		for (int i = 0; i < PATCHES; i++)
+		{
+			const uint8_t *texel = &pixels[((size_t)((2 * j + 1) * height / (2 * PATCHES)) * (size_t)width + (size_t)((2 * i + 1) * width / (2 * PATCHES))) * 4];
+			float apart = 0.0f;
+
+			for (int k = 0; k < 3; k++)
+			{
+				float whole = powf(mean[k], 1.0f / 2.2f);
+
+				apart += fabsf(powf(patches[j][i][k], 1.0f / 2.2f) - whole) + fabsf((float)texel[k] / 255.0f - whole);
+			}
+			if (apart < nearest)
+			{
+				nearest = apart;
+				uv_out[0] = ((float)i + 0.5f) / (float)PATCHES;
+				uv_out[1] = ((float)j + 0.5f) / (float)PATCHES;
+			}
+		}
+	}
+	stbi_image_free(pixels);
+}
+
+// The wood at level of detail 2 as prisms: the trunk (its stems, its
+// knees) and the branches that grow out of it, no others; as few rings as
+// they need, lit smoothly round, all of one colour. In place of all its
+// bark there
+static bool add_far_wood(mesh_t *mesh, const plant_mesh_t *plant, const char *bark_path, object_file_vertex_t **vertices_out,
+	object_file_plant_vertex_t **plant_vertices_out, object_file_snow_vertex_t **snow_vertices_out)
+{
+	size_t most = plant->bone_count * PLANT_BONE_POINTS * FAR_TRUNK_SIDES;
+	size_t vertex_count = mesh->vertex_count;
+	size_t index_count = 0;
+	int trunks = 0;
+	int branches = 0;
+	float uv[2];
+
+	if (plant->bones == NULL || plant->bone_count == 0 || mesh->plant_vertices == NULL)
+	{
+		return false;
+	}
+	bark_mean_place(bark_path, uv);
+	*vertices_out = checked_realloc(NULL, sizeof(object_file_vertex_t) * (vertex_count + most));
+	*plant_vertices_out = checked_realloc(NULL, sizeof(object_file_plant_vertex_t) * (vertex_count + most));
+	memcpy(*vertices_out, mesh->vertices, sizeof(object_file_vertex_t) * vertex_count);
+	memcpy(*plant_vertices_out, mesh->plant_vertices, sizeof(object_file_plant_vertex_t) * vertex_count);
+	mesh->far_wood_indices = checked_realloc(NULL, sizeof(uint32_t) * most * 6);
+	for (size_t b = 0; b < plant->bone_count; b++)
+	{
+		const plant_bone_t *bone = &plant->bones[b];
+		bool of_trunk = bone->parent >= 0 && (size_t)bone->parent < plant->bone_count && plant->bones[bone->parent].trunk;
+		int sides = bone->trunk ? FAR_TRUNK_SIDES : FAR_BRANCH_SIDES;
+		far_ring_t rings[PLANT_BONE_POINTS];
+		bool kept[PLANT_BONE_POINTS] = { false };
+		int ring_count;
+		vec3 across = v3(1.0f, 0.0f, 0.0f);
+		uint32_t before = 0;
+		bool any = false;
+		// (as wide, seen from anywhere, as the round it stands for)
+		float wider = PI_F / ((float)sides * sinf(PI_F / (float)sides));
+
+		if (!bone->trunk && (!of_trunk || bone->level == BARK_LEVEL_STALK))
+		{
+			continue;
+		}
+		ring_count = far_wood_rings(plant, bone, rings);
+		if (ring_count < 2)
+		{
+			continue;
+		}
+		kept[0] = true;
+		kept[ring_count - 1] = true;
+		keep_far_rings(rings, 0, ring_count - 1, fmaxf(FAR_WOOD_OFF_SHARE * bone->radius, FAR_WOOD_OFF_METERS), kept);
+		for (int i = 0; i < ring_count; i++)
+		{
+			int previous = i;
+			int next = i;
+			vec3 heading;
+			uint32_t first = (uint32_t)vertex_count;
+
+			if (!kept[i])
+			{
+				continue;
+			}
+			while (previous > 0 && !kept[--previous])
+			{
+			}
+			while (next < ring_count - 1 && !kept[++next])
+			{
+			}
+			// (square to the way the wood goes on through it, turned as the
+			// ring before was, as little as may be)
+			heading = normalized(sub(rings[next].middle, rings[previous].middle));
+			across = sub(across, scale(heading, dot(across, heading)));
+			if (dot(across, across) < 1e-4f)
+			{
+				across = cross(heading, fabsf(heading.z) < 0.9f ? v3(0.0f, 0.0f, 1.0f) : v3(0.0f, 1.0f, 0.0f));
+			}
+			across = normalized(across);
+			for (int k = 0; k < sides; k++)
+			{
+				float angle = 2.0f * PI_F * (float)k / (float)sides;
+				vec3 out = add(scale(across, cosf(angle)), scale(cross(heading, across), sinf(angle)));
+				vec3 place = add(rings[i].middle, scale(out, rings[i].radius * wider));
+				object_file_vertex_t *vertex = &(*vertices_out)[vertex_count];
+
+				memset(vertex, 0, sizeof(*vertex));
+				// (within the plant's box, which the game goes by)
+				vertex->position[0] = fminf(fmaxf(place.x, mesh->minimum.x), mesh->maximum.x);
+				vertex->position[1] = fminf(fmaxf(place.y, mesh->minimum.y), mesh->maximum.y);
+				vertex->position[2] = fminf(fmaxf(place.z, mesh->minimum.z), mesh->maximum.z);
+				memcpy(vertex->normal, &out, sizeof(float) * 3);
+				memcpy(vertex->tangent, &heading, sizeof(float) * 3);
+				vertex->tangent[3] = 1.0f;
+				vertex->uv[0] = uv[0];
+				vertex->uv[1] = uv[1];
+				(*plant_vertices_out)[vertex_count] = plant->plant_vertices[rings[i].vertex];
+				vertex_count++;
+			}
+			for (int k = 0; any && k < sides; k++)
+			{
+				uint32_t beside = (uint32_t)((k + 1) % sides);
+				uint32_t corners[6] = { before + (uint32_t)k, before + beside, first + (uint32_t)k, before + beside, first + beside, first + (uint32_t)k };
+
+				memcpy(&mesh->far_wood_indices[index_count], corners, sizeof(corners));
+				index_count += 6;
+			}
+			before = first;
+			any = true;
+		}
+		trunks += bone->trunk ? 1 : 0;
+		branches += bone->trunk ? 0 : 1;
+	}
+	if (mesh->snow_vertices != NULL)
+	{
+		*snow_vertices_out = calloc(vertex_count, sizeof(object_file_snow_vertex_t));
+		memcpy(*snow_vertices_out, mesh->snow_vertices, sizeof(object_file_snow_vertex_t) * mesh->vertex_count);
+		mesh->snow_vertices = *snow_vertices_out;
+	}
+	mesh->vertices = *vertices_out;
+	mesh->plant_vertices = *plant_vertices_out;
+	mesh->vertex_count = vertex_count;
+	mesh->far_wood_index_count = index_count;
+	if (index_count == 0)
+	{
+		return false;
+	}
+	// The bark gone from that level
+	for (int which = 0; which < 2; which++)
+	{
+		int m = which == 0 ? MATERIAL_TRUNK : MATERIAL_BARK;
+		size_t count = mesh->lod_meshes ? mesh->lod_mesh_index_count[m][1] : (mesh->lods[m] ? mesh->lod_index_count[m][1] : mesh->index_count[m]);
+
+		printf("Level of detail 2's %s: %zu triangles of bark gone\n", which == 0 ? "trunk" : "branches", count / 3);
+		if (mesh->lod_meshes)
+		{
+			uint32_t *own = &mesh->indices[m][mesh->index_count[m] + mesh->lod_mesh_index_count[m][0]];
+
+			memmove(own, &own[count], sizeof(uint32_t) * mesh->lod_mesh_index_count[m][2]);
+			mesh->lod_mesh_index_count[m][1] = 0;
+			continue;
+		}
+		for (int k = 0; k < 3 && !mesh->lods[m]; k++)
+		{
+			mesh->lod_index_count[m][k] = (uint32_t)mesh->index_count[m];
+		}
+		mesh->lod_index_count[m][1] = 0;
+		mesh->lods[m] = true;
+	}
+	printf("Level of detail 2's wood: %zu triangles, prisms (%d trunk%s and %d branches out of it)\n", index_count / 3, trunks,
+		trunks == 1 ? "" : "s", branches);
+	return true;
+}
+
 bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas,
 	const char *data_directory)
 {
@@ -14483,10 +14830,14 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 	object_file_vertex_t *leaf_vertices = NULL;
 	object_file_plant_vertex_t *leaf_plant_vertices = NULL;
 	object_file_snow_vertex_t *leaf_snow_vertices = NULL;
+	object_file_vertex_t *wood_vertices = NULL;
+	object_file_plant_vertex_t *wood_plant_vertices = NULL;
+	object_file_snow_vertex_t *wood_snow_vertices = NULL;
 
 	if (leaf_triangles_wanted > 0 && mesh->tree)
 	{
 		add_leaf_triangles(&inner, &atlas->atlas, &leaf_vertices, &leaf_plant_vertices, &leaf_snow_vertices);
+		add_far_wood(&inner, mesh, recipe->bark[0], &wood_vertices, &wood_plant_vertices, &wood_snow_vertices);
 	}
 	bool written = write_pobj(path, &inner, &references, material_textures,
 		recipe->stalk_color[0] >= 0.0f ? recipe->stalk_color : (mesh->tree ? plain_bark : plain_stalk), mesh->plant_materials,
@@ -14499,6 +14850,10 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 	free(leaf_plant_vertices);
 	free(leaf_snow_vertices);
 	free(inner.leaf_triangle_indices);
+	free(wood_vertices);
+	free(wood_plant_vertices);
+	free(wood_snow_vertices);
+	free(inner.far_wood_indices);
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		free(all_indices[m]);

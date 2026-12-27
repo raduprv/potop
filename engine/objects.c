@@ -5013,9 +5013,9 @@ static bool upload_tables(objects_t *objects)
 			models[MODEL_FLOATS * m + 9] = SDL_max(model->bounds_maximum.y - model->bounds_minimum.y, 1.6f * model->horizontal_radius);
 			for (int k = 0; k < model->material_count; k++)
 			{
-				// (the far leaves' triangles alone: the plant's levels are
-				// still by its height)
-				if (model->materials[k].lod_meshes && !model->materials[k].leaf_triangles && !whole)
+				// (the far leaves' triangles and wood alone: the plant's
+				// levels are still by its height)
+				if (model->materials[k].lod_meshes && !model->materials[k].leaf_triangles && !model->materials[k].far_wood && !whole)
 				{
 					models[MODEL_FLOATS * m + 8] = 2.0f;
 					SDL_memcpy(&models[MODEL_FLOATS * m + 9], model->lod_errors, sizeof(float) * 3);
