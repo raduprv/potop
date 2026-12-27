@@ -153,7 +153,7 @@ void gpu_release_pipeline(gpu_pipeline_t *pipeline)
 {
 }
 
-gpu_buffer_t *gpu_create_buffer(SDL_GPUBufferUsageFlags usage, uint32_t size)
+gpu_buffer_t *gpu_create_buffer_for(const char *file, SDL_GPUBufferUsageFlags usage, uint32_t size)
 {
 	return (gpu_buffer_t *)&gpu;
 }
