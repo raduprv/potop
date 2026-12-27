@@ -71,6 +71,7 @@ typedef struct
 	                               //   (as many as asked), the player in the middle (to measure one model alone)
 	int single_count;
 	bool single_still;             // --single-still: none of them turned at random
+	bool single_corner;            // --single-corner: all of them in one quarter of the map, the player far off
 	// Settings set over the files' ("render.day_length_minutes=24"), in turn
 	const char *settings_set[POTOP_OPTIONS_SETTINGS_MAX];
 	int settings_set_count;

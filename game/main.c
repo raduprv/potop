@@ -15,7 +15,9 @@
 // (the same each time: a fixed seed), as many as asked (200), the player in the
 // middle: one model alone, to measure and tune it; --single-still
 // with it, or in its place: none turned at random (all the same way, a test of what depends on
-// the way it is seen from)
+// the way it is seen from); --single-corner, the same: all of them in one
+// quarter of the map (x and z below the middle), the player out of it by
+// a quarter of the map each way, looking at them: how they look from afar
 // --put: with --houses, objects of the type put down at the points too (a
 // test's trunks and stones)
 // --take: with --sim, the object nearest each point (within a meter) taken
@@ -84,8 +86,9 @@ static void read_command_line(potop_options_t *options, int argument_count, char
 		// (a type and how many, SINGLE_COUNT if not said; --single-still: each
 		// turned the same, none at random, with a type of its own or beside
 		// --single)
-		if (SDL_strcmp(argument, "--single") == 0 || SDL_strcmp(argument, "--single-still") == 0)
+		if (SDL_strcmp(argument, "--single") == 0 || SDL_strcmp(argument, "--single-still") == 0 || SDL_strcmp(argument, "--single-corner") == 0)
 		{
+			options->single_corner = options->single_corner || SDL_strcmp(argument, "--single-corner") == 0;
 			options->single_still = options->single_still || SDL_strcmp(argument, "--single-still") == 0;
 			if (value != NULL && SDL_strncmp(value, "--", 2) != 0)
 			{

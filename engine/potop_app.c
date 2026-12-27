@@ -279,7 +279,7 @@ static float single_random(void)
 	return (float)(single_random_state >> 8) / 16777216.0f;
 }
 
-static void place_single(potop_t *potop, const char *type_name, int count, bool still)
+static void place_single(potop_t *potop, const char *type_name, int count, bool still, bool corner)
 {
 	objects_t *objects = &potop->world.objects;
 	const object_types_t *types = &objects->types;
@@ -297,8 +297,9 @@ static void place_single(potop_t *potop, const char *type_name, int count, bool 
 	while (placed < count)
 	{
 		float scale = types->types[type].scale_minimum + (types->types[type].scale_maximum - types->types[type].scale_minimum) * single_random();
-		float x = map_meters * single_random();
-		float z = map_meters * single_random();
+		// (corner: all in the quarter below the middle)
+		float x = (corner ? middle : map_meters) * single_random();
+		float z = (corner ? middle : map_meters) * single_random();
 		float yaw = single_random() * 2.0f * SDL_PI_F;
 
 		yaw = still ? 0.0f : yaw;
@@ -579,7 +580,7 @@ bool potop_start(potop_t *potop, const potop_options_t *options)
 	}
 	else if (options->single != NULL)
 	{
-		place_single(potop, options->single, options->single_count, options->single_still);
+		place_single(potop, options->single, options->single_count, options->single_still, options->single_corner);
 		world_populate(&potop->world, false);
 	}
 	else if (map != NULL)
@@ -618,8 +619,17 @@ bool potop_start(potop_t *potop, const potop_options_t *options)
 	{
 		float middle = (float)potop->world.terrain.size * potop->world.terrain.cell_size_meters * 0.5f;
 
-		camera_go_to(&potop->camera, &potop->world.terrain, middle, NAN, middle);
-		camera_look_at(&potop->camera, &potop->settings.camera, middle, potop->camera.walker_feet + 1.0f, middle + 30.0f);
+		// (all of them in a quarter: from out of it, looking at its middle)
+		if (options->single_corner)
+		{
+			camera_go_to(&potop->camera, &potop->world.terrain, 1.5f * middle, NAN, 1.5f * middle);
+			camera_look_at(&potop->camera, &potop->settings.camera, 0.5f * middle, potop->camera.walker_feet + 4.0f, 0.5f * middle);
+		}
+		else
+		{
+			camera_go_to(&potop->camera, &potop->world.terrain, middle, NAN, middle);
+			camera_look_at(&potop->camera, &potop->settings.camera, middle, potop->camera.walker_feet + 1.0f, middle + 30.0f);
+		}
 	}
 	// A test without the picture: no HUD either (its frames are never
 	// drawn, so never cleared)
