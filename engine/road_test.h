@@ -44,6 +44,11 @@ bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, fl
 // map saved with them there keeps them. How many; 0: no such types
 int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x, float z, float yaw_degrees);
 
+// How well grass grows at a spot by the trial road, of what it would
+// without one (0..1): none in its ruts nor on its asphalt, a little between
+// the ruts, right up to its sides. 1: no road there
+float road_test_growth(float x, float z);
+
 // Takes it away
 void road_test_clear(terrain_t *terrain, terrain_renderer_t *renderer);
 // ...and every asphalt road there is

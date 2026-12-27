@@ -6,6 +6,7 @@
 
 #include "gpu.h"
 #include "material_map.h"
+#include "noise_lattice.h"
 
 #define ROAD_LENGTH_METERS 100.0f
 #define ROAD_POINT_COUNT 201               // one every half a meter
@@ -21,6 +22,12 @@
 // either way that is smoothed (twice: some three meters)
 #define ROAD_TINT_SHARE 0.3f
 #define ROAD_TINT_REACH_TEXELS 4
+
+// A piece (tools/rock_roadside.h: WAY_METERS along its z, WAY_HALF_WIDE)
+#define WAY_METERS 3.2f
+#define WAY_HALF_WIDE 2.35f
+#define WAY_KINDS 4
+#define WAY_MOST_PIECES 48
 
 typedef struct
 {
@@ -55,6 +62,7 @@ typedef struct
 {
 	float across;
 	float to_end;
+	float along;                   // from its start
 	float side_x;
 	float side_z;
 } road_spot_t;
@@ -63,7 +71,7 @@ static road_spot_t nearest_spot(const road_point_t *points, float x, float z)
 {
 	const float segment_meters = ROAD_LENGTH_METERS / (float)(ROAD_POINT_COUNT - 1);
 	float nearest_squared = 1e30f;
-	road_spot_t spot = { 0.0f, 0.0f, 1.0f, 0.0f };
+	road_spot_t spot = { .side_x = 1.0f };
 
 	for (int i = 0; i < ROAD_POINT_COUNT - 1; i++)
 	{
@@ -102,10 +110,56 @@ static road_spot_t nearest_spot(const road_point_t *points, float x, float z)
 			{
 				spot.across = -spot.across;
 			}
+			spot.along = whole;
 			spot.to_end = SDL_min(whole, ROAD_LENGTH_METERS - whole);
 		}
 	}
 	return spot;
+}
+
+// The one there is, for the grass (road_test_growth)
+static struct
+{
+	bool laid;
+	road_point_t points[ROAD_POINT_COUNT];
+	// Where its asphalt lies: from so far along it to so far
+	int piece_count;
+	float pieces[WAY_MOST_PIECES][2];
+} the_road;
+
+static float smooth_between(float from, float to, float value)
+{
+	float share = SDL_clamp((value - from) / (to - from), 0.0f, 1.0f);
+
+	return share * share * (3.0f - 2.0f * share);
+}
+
+float road_test_growth(float x, float z)
+{
+	road_spot_t spot;
+	float aside;
+	bool covered = false;
+
+	if (!the_road.laid)
+	{
+		return 1.0f;
+	}
+	spot = nearest_spot(the_road.points, x, z);
+	aside = SDL_fabsf(spot.across) + 0.5f * (noise_lattice_value(x * 1.9f + 7.0f, z * 1.9f + 3.0f) - 0.5f);
+	if (aside > WAY_HALF_WIDE + 0.6f || spot.to_end < 0.0f)
+	{
+		return 1.0f;
+	}
+	for (int i = 0; i < the_road.piece_count && !covered; i++)
+	{
+		covered = spot.along >= the_road.pieces[i][0] && spot.along <= the_road.pieces[i][1];
+	}
+	if (covered)
+	{
+		return smooth_between(WAY_HALF_WIDE - 0.05f, WAY_HALF_WIDE + 0.35f, aside);
+	}
+	// (the strip between the ruts; then from their outer sides on)
+	return SDL_max(0.35f * (1.0f - smooth_between(0.20f, 0.42f, aside)), smooth_between(1.35f, 2.3f, aside));
 }
 
 static int16_t signed_unit(float value)
@@ -234,6 +288,7 @@ void road_test_clear(terrain_t *terrain, terrain_renderer_t *renderer)
 		unmark_cells(terrain);
 	}
 	SDL_zeroa(renderer->road_window);
+	SDL_zero(the_road);
 }
 
 bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, float z, float yaw_degrees)
@@ -307,6 +362,9 @@ bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, fl
 	renderer->road_window[1] = window_z;
 	renderer->road_window[2] = ROAD_TEXTURE_TEXELS_PER_METER / (float)ROAD_TEXTURE_SIDE;
 	renderer->road_window[3] = 1.0f;
+	SDL_memcpy(the_road.points, points, sizeof(the_road.points));
+	the_road.piece_count = 0;
+	the_road.laid = true;
 
 	// Its cells
 	{
@@ -336,11 +394,6 @@ bool road_test_lay(terrain_t *terrain, terrain_renderer_t *renderer, float x, fl
 
 // --- Asphalt ----------------------------------------------------------------
 
-// A piece (tools/rock_roadside.h: WAY_METERS along its z, WAY_HALF_WIDE)
-#define WAY_METERS 3.2f
-#define WAY_HALF_WIDE 2.35f
-#define WAY_KINDS 4
-#define WAY_MOST_PIECES 48
 #define WAY_ACROSS_SAMPLES 7
 #define WAY_ALONG_SAMPLES 5
 // The ground may come so far over a piece's foot (its top is some 7 cm
@@ -482,6 +535,7 @@ int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x,
 {
 	road_point_t points[ROAD_POINT_COUNT];
 	way_joint_t joints[WAY_MOST_PIECES + 1];
+	float alongs[WAY_MOST_PIECES + 1];
 	int types[WAY_KINDS];
 	int type_count = way_types(objects, types);
 	int piece_count = 0;
@@ -513,6 +567,8 @@ int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x,
 	group = objects_new_group(objects);
 	road_points(points, x, z, yaw_degrees);
 	joints[0] = joint_at(terrain, points, 0.0f);
+	alongs[0] = 0.0f;
+	the_road.piece_count = 0;
 	while (piece_count < WAY_MOST_PIECES && along + WAY_METERS <= ROAD_LENGTH_METERS)
 	{
 		// (a piece's length is along the slope: a shorter step over the map)
@@ -521,6 +577,7 @@ int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x,
 
 		along += WAY_METERS / SDL_sqrtf(1.0f + rise * rise);
 		joints[++piece_count] = joint_at(terrain, points, along);
+		alongs[piece_count] = along;
 	}
 
 	// The gaps (none at its very start)
@@ -638,6 +695,8 @@ int road_test_lay_asphalt(const terrain_t *terrain, objects_t *objects, float x,
 		if (lay_tilted(terrain, objects, types[kind], group, 0.5f * (from->x + to->x), 0.5f * (from->z + to->z), 0.5f * (from_height + to_height),
 			SDL_atan2f(way_x, way_z), rise * way_x + roll * right_x, rise * way_z + roll * right_z))
 		{
+			the_road.pieces[the_road.piece_count][0] = alongs[i];
+			the_road.pieces[the_road.piece_count++][1] = alongs[i + 1];
 			laid++;
 		}
 	}

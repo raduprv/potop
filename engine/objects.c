@@ -5856,6 +5856,9 @@ static void mark_type_models(const objects_t *objects, uint8_t *table, int type_
 	}
 }
 
+// How far from its middle an object may reach, for how near it is
+#define INSTANCE_REACH_METERS 4.0f
+
 // A type's models seen this near (the nearest kept)
 static void mark_type_distance(objects_t *objects, int type_index, float distance)
 {
@@ -5868,6 +5871,21 @@ static void mark_type_distance(objects_t *objects, int type_index, float distanc
 		{
 			objects->model_distance[models[m]] = distance;
 		}
+	}
+}
+
+// The same for one that is in no cell of the grid (added since the sort, or
+// a stray), by where it stands: without it the texture streaming took the
+// model for one nowhere near, and left it its smallest levels
+static void mark_instance_distance(objects_t *objects, int k, vec3_t eye)
+{
+	const object_instance_t *instance = &objects->instances[k];
+	float away_x = instance->x - eye.x;
+	float away_z = instance->z - eye.z;
+
+	if ((instance->state & OBJECT_STATE_DEAD) == 0)
+	{
+		mark_type_distance(objects, instance->type, SDL_max(SDL_sqrtf(away_x * away_x + away_z * away_z) - INSTANCE_REACH_METERS, 0.0f));
 	}
 }
 
@@ -6552,6 +6570,8 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 	// The free objects (culled one by one on the GPU) all counted in view
 	if (in_view != NULL)
 	{
+		bool measuring = pass == PASS_CAMERA && objects->model_distance_valid;
+
 		// (those after the cells from what is kept of them)
 		if (refresh_loose(objects))
 		{
@@ -6572,11 +6592,19 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 			if (objects->strays[n] < objects->instance_count)
 			{
 				mark_type_models(objects, in_view, objects->instances[objects->strays[n]].type);
+				if (measuring)
+				{
+					mark_instance_distance(objects, objects->strays[n], eye);
+				}
 			}
 		}
 		for (int k = objects->sorted_count; k < objects->instance_count; k++)
 		{
 			mark_type_models(objects, in_view, objects->instances[k].type);
+			if (measuring)
+			{
+				mark_instance_distance(objects, k, eye);
+			}
 		}
 		objects->model_in_view_valid[pass] = true;
 	}

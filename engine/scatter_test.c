@@ -8,6 +8,7 @@
 #include "material_map.h"
 #include "math3d.h"
 #include "noise_lattice.h"
+#include "road_test.h"
 #include "scatter_ground.h"
 #include "scatter_stones.h"
 
@@ -586,7 +587,7 @@ float scatter_test_turf(scatter_look_t which, float x, float z)
 
 // How well tufts grow at a spot: 1 where the ground shows grass, less and
 // less a meter or so on into what is beside it (needles, sand, clay), 0
-// past that, under what stands there and on the trial road. By how much of
+// past that, under what stands there, by the trial road as it says. By how much of
 // the ground round about shows grass, the cells moved as the terrain moves
 // them (terrain_materials.glsl's soil_warped_position, terrain_map_slots).
 // all_grass: it is known that all of it does
@@ -600,19 +601,25 @@ static float growth_at(const terrain_t *terrain, float x, float z, bool all_gras
 	int32_t cell_x;
 	int32_t cell_z;
 	const uint8_t *under;
+	float by_road = 1.0f;
 
 	if (!terrain_world_to_cell(terrain, x, z, &cell_x, &cell_z))
 	{
 		return 0.0f;
 	}
 	under = &terrain->materials[(size_t)terrain_index(terrain, cell_x, cell_z) * TERRAIN_MATERIAL_BYTES];
-	if (under[MATERIAL_MAP_SPARE] == MATERIAL_ROAD || (under[MATERIAL_MAP_GROUND] & (MATERIAL_GROUND_NO_GRASS | MATERIAL_GROUND_HIDDEN)) != 0)
+	if ((under[MATERIAL_MAP_GROUND] & (MATERIAL_GROUND_NO_GRASS | MATERIAL_GROUND_HIDDEN)) != 0)
 	{
 		return 0.0f;
 	}
-	if (all_grass)
+	// (its cells reach some meters past its sides: by where it runs)
+	if (under[MATERIAL_MAP_SPARE] == MATERIAL_ROAD)
 	{
-		return 1.0f;
+		by_road = road_test_growth(x, z);
+	}
+	if (all_grass || by_road <= 0.0f)
+	{
+		return by_road;
 	}
 	scatter_ground_warp(&grid_x, &grid_z);
 	reach_cells = SDL_max(reach_cells, 1.0f);
@@ -630,7 +637,7 @@ static float growth_at(const terrain_t *terrain, float x, float z, bool all_gras
 		}
 	}
 	// (a half at a straight side: whole on its own ground)
-	return all > 0.0f ? smooth(0.04f, 0.45f, grassy / all) : 0.0f;
+	return all > 0.0f ? by_road * smooth(0.04f, 0.45f, grassy / all) : 0.0f;
 }
 
 // How much of the ground in a tile and round it, as far as growth_at looks,
