@@ -78,6 +78,7 @@ struct potop_s
 	uint32_t push_id;
 	int navmesh_overlay_class;         // F4: the navigation mesh shown, of this class of walkers (by width); -1: not
 	char title[64];                // the window's (the loading screen's too)
+	bool getting_ready;            // a map just loaded: all its bodies, textures and pictures made behind the loading screen before the next frame
 	const char *stage_name;        // what is being made (the loading screen)
 	uint64_t stage_counter;
 	uint64_t previous_counter;

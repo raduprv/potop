@@ -78,7 +78,7 @@ typedef struct physics_wanted_type
 	object_model_t model;
 } physics_wanted_type_t;
 
-#define WANTED_TYPES_MAX 32
+#define WANTED_TYPES_MAX 256
 
 static void create_world(physics_t *physics)
 {
@@ -320,15 +320,12 @@ void physics_reset(physics_t *physics, objects_t *objects, terrain_t *terrain)
 	physics->minimum_height = -100.0f;
 	physics->maximum_height = SDL_max(terrain->max_height_meters, 50.0f) * 2.0f + 100.0f;
 	physics->needs_full_sync = true;
-	physics->bodies_pending = false;
-	physics->bodies_cursor = 0;
 	// (no cell's bodies made: wanted again as they were)
 	SDL_free(physics->cell_states);
 	physics->cell_states = NULL;
 	physics->cell_grid_size = 0;
 	physics->queue_head = 0;
 	physics->queue_count = 0;
-	physics->queue_cursor = -1;
 	physics->walls_hash = 0;
 	// Every chunk the tools touch from now on counts again
 	for (int i = 0; i < tile_count; i++)
@@ -1451,7 +1448,7 @@ static void make_pending_bodies(physics_t *physics)
 	}
 }
 
-static void make_body_for(physics_t *physics, objects_t *objects, const terrain_t *terrain, int i, uint64_t *making_ticks);
+static void make_body_for(physics_t *physics, objects_t *objects, const terrain_t *terrain, int i);
 
 // After the step, before anything looks at its events: the bodies made
 // there given their slots and their objects. An object gone or another
@@ -1461,7 +1458,6 @@ static void make_body_for(physics_t *physics, objects_t *objects, const terrain_
 static void adopt_pending_bodies(physics_t *physics, objects_t *objects, const terrain_t *terrain)
 {
 	bool indices_good = physics->pending_generation == objects->generation;
-	uint64_t ignored = 0;
 
 	if (physics->pending_count == 0)
 	{
@@ -1511,10 +1507,15 @@ static void adopt_pending_bodies(physics_t *physics, objects_t *objects, const t
 		// (what stands there now: its body here, at once)
 		if (instance != NULL)
 		{
-			make_body_for(physics, objects, terrain, pending->instance, &ignored);
+			make_body_for(physics, objects, terrain, pending->instance);
 		}
 	}
 	physics->pending_count = 0;
+}
+
+bool physics_bodies_waiting(const physics_t *physics)
+{
+	return physics->needs_full_sync || physics->queue_count > 0 || physics->pending_count > 0 || physics->waiting_count > 0;
 }
 
 bool physics_reads_models(const physics_t *physics)
@@ -1740,13 +1741,11 @@ void physics_set_focus(physics_t *physics, float x, float z)
 	physics->focus_set = true;
 }
 
-// Bodies within this of the focus are made at once; beyond it no more
-// than this many milliseconds a sync
-static const float BODIES_AT_ONCE_METERS = 96.0f;
-static const double BODIES_MILLISECONDS_PER_SYNC = 2.0;
-static const int BODIES_LOOKED_AT_PER_STEP = 200000;
+// The bodies within this of the focus are made in a step before the
+// others' (a jump somewhere: something to stand on soon)
+static const float BODIES_FIRST_METERS = 96.0f;
 // The cells within this of the focus have their bodies made (a rifle's
-// reach, the people seen); those within BODIES_AT_ONCE_METERS at once
+// reach, the people seen)
 static const float BODIES_RANGE_METERS = 1000.0f;
 
 // The objects' grid cell of a point
@@ -1773,8 +1772,7 @@ static bool cell_states_ready(physics_t *physics, const objects_t *objects)
 		physics->cell_grid_size = physics->cell_states != NULL ? objects->grid_size : 0;
 		physics->queue_head = 0;
 		physics->queue_count = 0;
-		physics->queue_cursor = -1;
-	}
+		}
 	return physics->cell_states != NULL;
 }
 
@@ -1860,13 +1858,7 @@ void physics_request_bodies(physics_t *physics, const objects_t *objects, float 
 static void sync_bodies(physics_t *physics, objects_t *objects, const terrain_t *terrain)
 {
 	uint64_t start_counter = SDL_GetPerformanceCounter();
-	uint64_t budget_ticks = (uint64_t)(BODIES_MILLISECONDS_PER_SYNC * 0.001 * (double)SDL_GetPerformanceFrequency());
-	// (the time making bodies, not going through the objects: that alone
-	// takes longer than the budget on a big map, and nothing far would
-	// ever be made)
-	uint64_t making_ticks = 0;
 	int count_before = physics->body_count;
-	bool incomplete = false;
 
 	if (!physics->needs_full_sync && physics->synced_generation == objects->generation)
 	{
@@ -1901,27 +1893,8 @@ static void sync_bodies(physics_t *physics, objects_t *objects, const terrain_t 
 		}
 		if (wanted)
 		{
-			// (far from the focus, and the time is up: next time; without a
-			// focus, the tests, all at once)
-			if (making_ticks > budget_ticks)
-			{
-				float away_x = instance->x - physics->focus_x;
-				float away_z = instance->z - physics->focus_z;
-
-				if (physics->focus_set && away_x * away_x + away_z * away_z > BODIES_AT_ONCE_METERS * BODIES_AT_ONCE_METERS)
-				{
-					instance->body = fresh ? -2 : -1;
-					incomplete = true;
-					continue;
-				}
-			}
 			instance->body = fresh ? -2 : -1;
-			{
-				uint64_t making_start = SDL_GetPerformanceCounter();
-
-				instance->body = create_body(physics, objects, terrain, i);
-				making_ticks += SDL_GetPerformanceCounter() - making_start;
-			}
+			instance->body = create_body(physics, objects, terrain, i);
 			if (instance->body >= 0)
 			{
 				physics->bodies[instance->body].mark = physics->mark;
@@ -1941,27 +1914,10 @@ static void sync_bodies(physics_t *physics, objects_t *objects, const terrain_t 
 		}
 	}
 	physics->synced_generation = objects->generation;
-	// (the rest of them a slice a step: continue_bodies)
 	physics->needs_full_sync = false;
-	physics->bodies_pending = incomplete;
-	physics->bodies_cursor = 0;
 	// (every change so far seen to by this pass)
 	physics->change_serial = objects->change_base + (uint32_t)objects->change_count;
-	if (incomplete || physics->staggered_made > 0)
-	{
-		if (physics->staggered_made == 0)
-		{
-			physics->staggered_start = start_counter;
-		}
-		physics->staggered_made += physics->body_count - count_before;
-		if (!incomplete)
-		{
-			SDL_Log("Physics: %d bodies made, a few milliseconds a step, over %.0f ms", physics->staggered_made,
-				1000.0 * (double)(SDL_GetPerformanceCounter() - physics->staggered_start) / (double)SDL_GetPerformanceFrequency());
-			physics->staggered_made = 0;
-		}
-	}
-	else if (physics->body_count - count_before > 1000)
+	if (physics->body_count - count_before > 1000)
 	{
 		SDL_Log("Physics: %d bodies made in %llu ms", physics->body_count - count_before,
 			(unsigned long long)((SDL_GetPerformanceCounter() - start_counter) * 1000 / SDL_GetPerformanceFrequency()));
@@ -1977,21 +1933,17 @@ static uint64_t hash_mix(uint64_t hash, uint64_t value)
 	return hash;
 }
 
-// One object looked at: a body made if it wants one and has none; the
-// making's time added up
-static void make_body_for(physics_t *physics, objects_t *objects, const terrain_t *terrain, int i, uint64_t *making_ticks)
+// One object looked at: a body made if it wants one and has none
+static void make_body_for(physics_t *physics, objects_t *objects, const terrain_t *terrain, int i)
 {
 	object_instance_t *instance = &objects->instances[i];
-	uint64_t making_start;
 
 	// (-3: its body asked of the step's thread, create_body)
 	if (instance->body >= 0 || instance->body == -3 || !wants_body(objects, instance))
 	{
 		return;
 	}
-	making_start = SDL_GetPerformanceCounter();
 	instance->body = create_body(physics, objects, terrain, i);
-	*making_ticks += SDL_GetPerformanceCounter() - making_start;
 	if (instance->body >= 0)
 	{
 		physics->bodies[instance->body].mark = physics->mark;
@@ -1999,91 +1951,45 @@ static void make_body_for(physics_t *physics, objects_t *objects, const terrain_
 	}
 }
 
-// The cells waiting for their bodies, a few milliseconds' making and at
-// most so many objects looked at a step (the head cell from queue_cursor
-// on); a cell done: made, with those added since the sort that stand in it
+// The cells waiting for their bodies: all of them, now. What stands is only
+// asked of the step's thread here (create_body's pending bodies); a whole
+// map's cells come at a load, a row of them as the focus moves on
 static void make_queued_cells(physics_t *physics, objects_t *objects, const terrain_t *terrain)
 {
-	uint64_t budget_ticks = (uint64_t)(BODIES_MILLISECONDS_PER_SYNC * 0.001 * (double)SDL_GetPerformanceFrequency());
-	uint64_t making_ticks = 0;
-	int looked = 0;
-	int count_before = physics->body_count;
+	int asked_before = physics->pending_count + physics->body_count;
 
-	if (objects->grid_dirty || objects->grid_first == NULL || physics->cell_states == NULL || physics->cell_grid_size != objects->grid_size)
+	if (physics->queue_count == 0 || objects->grid_dirty || objects->grid_first == NULL || physics->cell_states == NULL
+		|| physics->cell_grid_size != objects->grid_size)
 	{
 		return;
 	}
-	if (physics->queue_count > 0 && physics->staggered_made == 0 && physics->queue_cursor < 0)
-	{
-		physics->staggered_start = SDL_GetPerformanceCounter();
-	}
-	while (physics->queue_count > 0 && making_ticks <= budget_ticks && looked < BODIES_LOOKED_AT_PER_STEP)
+	for (; physics->queue_count > 0; physics->queue_count--)
 	{
 		int cell = physics->cell_queue[physics->queue_head];
-		int last = objects->grid_first[cell + 1];
 
-		// (made at once meanwhile, near the focus: off the queue)
-		if (physics->cell_states[cell] == 2 && physics->queue_cursor < 0)
+		physics->queue_head = (physics->queue_head + 1) % physics->queue_capacity;
+		// (made meanwhile, near the focus)
+		if (physics->cell_states[cell] == 2)
 		{
-			physics->queue_head = (physics->queue_head + 1) % physics->queue_capacity;
-			physics->queue_count--;
 			continue;
 		}
-		if (physics->queue_cursor < 0)
-		{
-			physics->queue_cursor = objects->grid_first[cell];
-		}
-		while (physics->queue_cursor < last && making_ticks <= budget_ticks && looked < BODIES_LOOKED_AT_PER_STEP)
-		{
-			make_body_for(physics, objects, terrain, physics->queue_cursor++, &making_ticks);
-			looked++;
-		}
-		if (physics->queue_cursor < last)
-		{
-			break;
-		}
 		physics->cell_states[cell] = 2;
-		for (int k = objects->sorted_count; k < objects->instance_count; k++)
+		for (int k = objects->grid_first[cell]; k < objects->grid_first[cell + 1]; k++)
 		{
-			if (body_cell_of(objects, objects->instances[k].x, objects->instances[k].z) == cell)
-			{
-				make_body_for(physics, objects, terrain, k, &making_ticks);
-			}
+			make_body_for(physics, objects, terrain, k);
 		}
-		physics->queue_head = (physics->queue_head + 1) % physics->queue_capacity;
-		physics->queue_count--;
-		physics->queue_cursor = -1;
 	}
-	physics->staggered_made += SDL_max(physics->body_count - count_before, 0);
-	if (physics->queue_count == 0 && physics->staggered_made > 0)
+	// (those added since the sort, in no cell's row)
+	for (int k = objects->sorted_count; k < objects->instance_count; k++)
 	{
-		SDL_Log("Physics: %d bodies made, a few milliseconds a step, over %.0f ms (%d in all)", physics->staggered_made,
-			1000.0 * (double)(SDL_GetPerformanceCounter() - physics->staggered_start) / (double)SDL_GetPerformanceFrequency(), physics->body_count);
-		physics->staggered_made = 0;
-	}
-}
-
-// After a sync that ran out of time: the bodies not made yet (in the cells
-// made), from the cursor on, a few milliseconds' making a step
-static void continue_bodies(physics_t *physics, objects_t *objects, const terrain_t *terrain)
-{
-	uint64_t budget_ticks = (uint64_t)(BODIES_MILLISECONDS_PER_SYNC * 0.001 * (double)SDL_GetPerformanceFrequency());
-	uint64_t making_ticks = 0;
-	int looked = 0;
-
-	while (physics->bodies_cursor < objects->instance_count && looked < BODIES_LOOKED_AT_PER_STEP && making_ticks <= budget_ticks)
-	{
-		int i = physics->bodies_cursor++;
-
-		if (in_made_cell(physics, objects, &objects->instances[i]))
+		if (in_made_cell(physics, objects, &objects->instances[k]))
 		{
-			make_body_for(physics, objects, terrain, i, &making_ticks);
+			make_body_for(physics, objects, terrain, k);
 		}
-		looked++;
 	}
-	if (physics->bodies_cursor >= objects->instance_count)
+	if (physics->pending_count + physics->body_count - asked_before > 1000)
 	{
-		physics->bodies_pending = false;
+		SDL_Log("Physics: %d bodies asked of the step's thread in one go", physics->pending_count + physics->body_count - asked_before);
 	}
 }
 
@@ -4197,8 +4103,7 @@ static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terr
 	{
 		bool waiting_good = physics->waiting_generation == objects->generation;
 		bool deferred = physics->types_deferred;
-		uint64_t ignored = 0;
-		int kept = 0;
+			int kept = 0;
 
 		for (int i = 0; i < physics->wanted_type_count; i++)
 		{
@@ -4214,15 +4119,16 @@ static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terr
 			}
 		}
 		physics->wanted_type_count = kept;
-		// (a type still not built, no step having run: built here)
-		physics->types_deferred = false;
+		// (a type still not built, no step having run: built here; the
+		// bodies of the built ones asked of the thread, as any)
 		for (int i = 0; waiting_good && i < physics->waiting_count; i++)
 		{
 			int index = physics->waiting_instances[i];
 
 			if (index >= 0 && index < objects->instance_count)
 			{
-				make_body_for(physics, objects, terrain, index, &ignored);
+				physics->types_deferred = deferred && physics->types[objects->instances[index].type].built;
+				make_body_for(physics, objects, terrain, index);
 			}
 		}
 		physics->waiting_count = 0;
@@ -4256,22 +4162,22 @@ static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terr
 			physics->walls_dirty = false;
 			rebuild_walls(physics, objects, terrain, water, false);
 		}
-		// (the bodies wanted: round the focus, the cells nearest it made at
-		// once (a jump somewhere), the rest a little a step; where the water
+		// (the bodies wanted: round the focus, the cells nearest it first (a
+		// jump somewhere), the rest a step after; where the water
 		// moves; round the actors (physics_request_bodies). Never taken away)
 		if (physics->focus_set && !objects->grid_dirty && objects->grid_first != NULL && cell_states_ready(physics, objects))
 		{
 			int tile_count = water != NULL && water->tile_state != NULL ? water->tiles_per_side * water->tiles_per_side : 0;
 			float tile_meters = water != NULL ? (float)WATER_TILE_SIZE * water->cell_size_meters : 0.0f;
-			uint64_t ignored = 0;
+			bool first_made = false;
 
 			want_cells_round(physics, objects, physics->focus_x, physics->focus_z, BODIES_RANGE_METERS);
 			{
 				int last = objects->grid_size - 1;
-				int first_x = SDL_clamp((int)((physics->focus_x - BODIES_AT_ONCE_METERS) / OBJECTS_GRID_CELL_METERS), 0, last);
-				int first_z = SDL_clamp((int)((physics->focus_z - BODIES_AT_ONCE_METERS) / OBJECTS_GRID_CELL_METERS), 0, last);
-				int last_x = SDL_clamp((int)((physics->focus_x + BODIES_AT_ONCE_METERS) / OBJECTS_GRID_CELL_METERS), 0, last);
-				int last_z = SDL_clamp((int)((physics->focus_z + BODIES_AT_ONCE_METERS) / OBJECTS_GRID_CELL_METERS), 0, last);
+				int first_x = SDL_clamp((int)((physics->focus_x - BODIES_FIRST_METERS) / OBJECTS_GRID_CELL_METERS), 0, last);
+				int first_z = SDL_clamp((int)((physics->focus_z - BODIES_FIRST_METERS) / OBJECTS_GRID_CELL_METERS), 0, last);
+				int last_x = SDL_clamp((int)((physics->focus_x + BODIES_FIRST_METERS) / OBJECTS_GRID_CELL_METERS), 0, last);
+				int last_z = SDL_clamp((int)((physics->focus_z + BODIES_FIRST_METERS) / OBJECTS_GRID_CELL_METERS), 0, last);
 
 				for (int j = first_z; j <= last_z; j++)
 				{
@@ -4283,23 +4189,19 @@ static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terr
 						{
 							continue;
 						}
-						// (the queue's head begun: left to it)
-						if (physics->queue_count > 0 && physics->cell_queue[physics->queue_head] == cell && physics->queue_cursor >= 0)
-						{
-							continue;
-						}
+						first_made = true;
 						for (int k = objects->grid_first[cell]; k < objects->grid_first[cell + 1]; k++)
 						{
-							make_body_for(physics, objects, terrain, k, &ignored);
+							make_body_for(physics, objects, terrain, k);
 						}
 						for (int k = objects->sorted_count; k < objects->instance_count; k++)
 						{
 							if (body_cell_of(objects, objects->instances[k].x, objects->instances[k].z) == cell)
 							{
-								make_body_for(physics, objects, terrain, k, &ignored);
+								make_body_for(physics, objects, terrain, k);
 							}
 						}
-						// (still in the queue, if it was: done there at once)
+						// (still in the queue, if it was: passed over there)
 						physics->cell_states[cell] = 2;
 					}
 				}
@@ -4314,11 +4216,11 @@ static bool step_prepare(physics_t *physics, objects_t *objects, terrain_t *terr
 					want_cells_round(physics, objects, x, z, tile_meters * 0.75f);
 				}
 			}
-			make_queued_cells(physics, objects, terrain);
-		}
-		if (physics->bodies_pending)
-		{
-			continue_bodies(physics, objects, terrain);
+			// (the ones right round the focus just made: the rest a step after)
+			if (!first_made)
+			{
+				make_queued_cells(physics, objects, terrain);
+			}
 		}
 		follow_changes(physics, objects, terrain);
 	}

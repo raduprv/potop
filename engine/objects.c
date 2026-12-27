@@ -1656,6 +1656,32 @@ void objects_stream_textures(objects_t *objects)
 	refresh_draw_records(objects);
 }
 
+// (longer than any disk takes for them: a reading that never ends does not
+// hold the loading screen up for ever)
+#define TEXTURES_NOW_SECONDS 20.0
+
+void objects_textures_now(objects_t *objects)
+{
+	uint64_t start = SDL_GetTicksNS();
+
+	// (told anew, by what was last in view)
+	objects->texture_want_frames = TEXTURE_WANT_FRAMES;
+	do
+	{
+		objects_stream_textures(objects);
+		// (its levels sent before the models are pointed at it)
+		gpu_flush_uploads();
+		gpu_submit_work(NULL);
+		SDL_DelayNS(50000);
+	}
+	while (object_texture_cache_stream_busy(&objects->textures) && (double)(SDL_GetTicksNS() - start) * 1e-9 < TEXTURES_NOW_SECONDS);
+}
+
+void objects_look_again(objects_t *objects)
+{
+	objects->camera_seen_valid = false;
+}
+
 // The new impostors are put in the arrays this many seconds apart while
 // more are on their way: every time the arrays, the draw tables and the
 // shared buffers are all made again (a quarter of a second with a few

@@ -186,6 +186,7 @@ potop_load_result_t potop_map_load_file(potop_t *potop, const char *path, const 
 		camera_enter_first_person(camera, &potop->world.terrain);
 	}
 	SDL_strlcpy(potop->world.map_name, shown_name, sizeof(potop->world.map_name));
+	potop->getting_ready = true;
 	return complete ? POTOP_LOAD_DONE : POTOP_LOAD_DAMAGED;
 }
 
@@ -216,6 +217,7 @@ bool potop_map_new(potop_t *potop, uint32_t seed)
 	cloud_paint_reset(&potop->world.cloud_paint);
 	potop->world.map_name[0] = '\0';
 	potop->world.simulation_accumulator_seconds = 0.0;
+	potop->getting_ready = true;
 	return true;
 }
 

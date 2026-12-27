@@ -316,6 +316,8 @@ void object_texture_cache_want_none(object_texture_cache_t *cache);
 void object_texture_cache_want(object_texture_cache_t *cache, gpu_texture_t *texture, uint32_t left_out);
 bool object_texture_cache_whole(object_texture_cache_t *cache, gpu_texture_t *texture);
 bool object_texture_cache_stream(object_texture_cache_t *cache, double seconds, gpu_texture_t **old_out, gpu_texture_t **new_out);
+// Whether one is on its way, or wanted larger than it is
+bool object_texture_cache_stream_busy(const object_texture_cache_t *cache);
 // How many are streamed, how many of those whole, and the megabytes on the
 // GPU against what they would be whole (the console's)
 void object_texture_cache_stream_statistics(const object_texture_cache_t *cache, int *streamed_out, int *whole_out, double *megabytes_out,

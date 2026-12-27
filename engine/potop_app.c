@@ -664,6 +664,7 @@ bool potop_start(potop_t *potop, const potop_options_t *options)
 		at = *end == ';' ? end + 1 : NULL;
 	}
 	input_initialize(&potop->input);
+	potop->getting_ready = true;
 	potop->previous_counter = SDL_GetPerformanceCounter();
 	return true;
 }
@@ -899,8 +900,107 @@ static void update_look_pick(potop_t *potop, int pixel_width, int pixel_height)
 	SDL_Log("Alt: %s", text);
 }
 
+// A frame of the world as it stands, no time gone by, the loading screen
+// over it: for what is made only when it is drawn
+static void draw_behind_loading(potop_t *potop, camera_t *camera, float fraction)
+{
+	world_t *world = &potop->world;
+	world_render_options_t options;
+	int pixel_width;
+	int pixel_height;
+
+	SDL_PumpEvents();
+	SDL_GetWindowSizeInPixels(potop->window, &pixel_width, &pixel_height);
+	pixel_width = SDL_max(pixel_width, 1);
+	pixel_height = SDL_max(pixel_height, 1);
+	world_begin_frame(world, 0.0);
+	camera_compute_matrices(camera, &potop->settings.camera, &world->terrain, (float)pixel_width / (float)pixel_height);
+	world_end_frame(world, camera, 0.0f, false, false);
+	gpu_begin_frame();
+	SDL_zero(options);
+	world_render(world, camera, &options, pixel_width, pixel_height);
+	ui_loading_cover(&potop->backend, potop->title, "Getting ready", fraction);
+	gpu_timer_mark_end(GPU_PASS_FRAME);
+	gpu_end_frame(NULL, NULL, NULL);
+	sky_occlusion_between_frames(&world->sky_occlusion);
+	sky_fill_between_frames(&world->sky_fill, &world->sky_occlusion, world->gpu_timer.milliseconds_sum[GPU_PASS_SKY_FILL]);
+	frame_profile_finish();
+}
+
+// The frames behind the loading screen, at the least and the most seconds;
+// steady: the last few no longer than so many times the shortest
+#define READY_STEADY_FRAMES 6
+#define READY_STEADY_TIMES 1.5
+#define READY_MOST_SECONDS 30.0
+
+// A map loaded: everything its first seconds would have made while it was
+// played (the bodies round the player, the textures of what is near
+// whichever way he looks, the impostors, the grass, the shadows), made now
+static void get_ready(potop_t *potop)
+{
+	world_t *world = &potop->world;
+	const camera_t *camera = &potop->camera;
+	uint64_t start = SDL_GetPerformanceCounter();
+	double frequency = (double)SDL_GetPerformanceFrequency();
+	double shortest = 1e30;
+	double seconds = 0.0;
+	int frames = 0;
+	int steady = 0;
+
+	potop->getting_ready = false;
+	// (a test without the picture: as it was)
+	if (potop->sim_seconds > 0.0f || !potop->ui_ready)
+	{
+		return;
+	}
+	ui_loading_frame(&potop->backend, potop->title, "Getting ready", 0.9f);
+	world_make_bodies(world, camera->first_person ? camera->walker_x : camera->target_x, camera->first_person ? camera->walker_z : camera->target_z);
+	// All round, a quarter turn at a time: what is near there gets its
+	// textures, and keeps them till he may have looked that way
+	for (int turn = 1; turn <= 4; turn++)
+	{
+		camera_t looking = *camera;
+
+		looking.walker_yaw_degrees += 90.0f * (float)turn;
+		looking.yaw_degrees += 90.0f * (float)turn;
+		objects_look_again(&world->objects);
+		draw_behind_loading(potop, &looking, 0.9f + 0.02f * (float)turn);
+		objects_textures_now(&world->objects);
+		frames++;
+	}
+	// Then as he stands, until nothing waits and the frames go evenly
+	while (steady < READY_STEADY_FRAMES && seconds < READY_MOST_SECONDS)
+	{
+		camera_t looking = *camera;
+		uint64_t frame_start = SDL_GetPerformanceCounter();
+		double frame_seconds;
+		bool waiting;
+
+		draw_behind_loading(potop, &looking, 0.99f);
+		frame_seconds = (double)(SDL_GetPerformanceCounter() - frame_start) / frequency;
+		frames++;
+		objects_textures_now(&world->objects);
+		waiting = world->objects.impostors_pending;
+		shortest = SDL_min(shortest, frame_seconds);
+		steady = !waiting && frame_seconds <= READY_STEADY_TIMES * shortest + 0.002 ? steady + 1 : 0;
+		seconds = (double)(SDL_GetPerformanceCounter() - start) / frequency;
+	}
+	SDL_Log("Startup: Getting ready: %.2f s, %d frames behind the loading screen%s", (double)(SDL_GetPerformanceCounter() - start) / frequency, frames,
+		steady < READY_STEADY_FRAMES ? " (not all done: went on without)" : "");
+	// (the mouse moved meanwhile: not a turn of the head all at once)
+	SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);
+	// (the time it took is none of the game's)
+	potop->previous_counter = SDL_GetPerformanceCounter();
+	potop->game_counter = 0;
+}
+
 bool potop_frame_begin(potop_t *potop, potop_input_t *input_out, float *seconds_out)
 {
+	if (potop->getting_ready)
+	{
+		get_ready(potop);
+	}
+
 	input_state_t *input = &potop->input;
 	uint64_t now = SDL_GetPerformanceCounter();
 	double seconds = (double)(now - potop->previous_counter) / (double)SDL_GetPerformanceFrequency();

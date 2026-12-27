@@ -1325,6 +1325,12 @@ void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, f
 // baked; one texture at a time is changed, and every model pointed at the
 // new one
 void objects_stream_textures(objects_t *objects);
+// Every texture brought to what is wanted now, the call waiting for it (the
+// loading screen; between frames)
+void objects_textures_now(objects_t *objects);
+// The models in view and how near each is, walked at the next frame, not
+// some frames later
+void objects_look_again(objects_t *objects);
 // Who holds the textures' large levels on the GPU, to the log: the
 // megabytes for each reason, and the largest ones with the model that asks
 // for each (the console's textures)

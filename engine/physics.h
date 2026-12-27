@@ -226,32 +226,22 @@ typedef struct physics_s
 	uint32_t synced_generation;    // objects_t.generation at the last sync
 	uint32_t mark;
 	bool needs_full_sync;
-	// Bodies are made near the focus (physics_set_focus) at once, the rest
-	// a few milliseconds a step (a loaded map's thousands of them would
-	// hold one frame up for long): how many so far, since when
+	// Where the bodies are made round (physics_set_focus)
 	float focus_x;
 	float focus_z;
 	bool focus_set;
-	int staggered_made;
-	uint64_t staggered_start;
-	// Bodies still to make after a sync ran out of time: gone on with a
-	// slice of the objects a step (bodies_cursor: the next one), not a
-	// pass over every object every step (millions on a big map)
-	bool bodies_pending;
-	int bodies_cursor;
 	// Bodies are made a grid cell of the objects at a time (objects.h
 	// OBJECTS_GRID_CELL_METERS), when something wants them there: the focus
 	// near (BODIES_RANGE_METERS), the water moving in it, an actor in it
 	// (physics_request_bodies); once made, a cell's stay. Per cell: 0 not
-	// yet, 1 waiting in the queue, 2 made. The queue is made a little a step
-	// (the next cell's objects from queue_cursor on)
+	// yet, 1 waiting in the queue, 2 made. The queue is gone through whole
+	// at the next step, what stands made on the step's thread
 	uint8_t *cell_states;
 	int cell_grid_size;
 	int *cell_queue;
 	int queue_head;
 	int queue_count;
 	int queue_capacity;
-	int queue_cursor;              // -1: the head cell not begun
 	int worker_count;
 	float contact_speed;           // (physics_settings_t's, given to the world)
 	uint32_t random_state;
@@ -473,6 +463,9 @@ bool physics_step_prepare(physics_t *physics, objects_t *objects, terrain_t *ter
 	float step_seconds);
 void physics_step_start(physics_t *physics, const physics_settings_t *settings, float step_seconds);
 void physics_wait(physics_t *physics);
+// Whether bodies are still to be made round the focus, or on their way (a
+// loaded map's: world_make_bodies steps until there are none)
+bool physics_bodies_waiting(const physics_t *physics);
 // Whether the step's thread may be reading models now (types' collision
 // data being built there): wait for it before a model is let go
 bool physics_reads_models(const physics_t *physics);

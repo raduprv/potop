@@ -1829,6 +1829,22 @@ bool object_texture_cache_stream(object_texture_cache_t *cache, double seconds, 
 	return false;
 }
 
+bool object_texture_cache_stream_busy(const object_texture_cache_t *cache)
+{
+	if (cache->stream != NULL && stream_state(cache->stream) != STREAM_IDLE)
+	{
+		return true;
+	}
+	for (int i = 0; i < cache->count; i++)
+	{
+		if (entry_streamed(&cache->entries[i]) && entry_goal(cache, &cache->entries[i]) < cache->entries[i].left_out)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool object_model_file_changed(const object_model_t *model)
 {
 	SDL_Time now = 0;

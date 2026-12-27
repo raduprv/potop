@@ -570,6 +570,9 @@ bool world_generate(world_t *world, uint32_t seed);
 // One step of the simulation: the water (unless frozen or iced), the
 // erosion, the physics
 void world_step(world_t *world, float step_seconds);
+// The bodies round a point all made now, the call waiting for them (a map
+// just loaded, its loading screen still up)
+void world_make_bodies(world_t *world, float focus_x, float focus_z);
 // The modules' doors as ways through for the navigation (navigation_set_links):
 // each frame, before the actors move
 void world_update_door_links(world_t *world);

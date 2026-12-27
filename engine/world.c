@@ -670,6 +670,42 @@ void world_step(world_t *world, float step_seconds)
 	world->simulation_step_count++;
 }
 
+// The steps it may take: the full pass, the cells right round the focus,
+// the rest, the bodies of the types built meanwhile; more if the queue
+// grows, never for ever
+#define MAKE_BODIES_STEPS_LEAST 3
+#define MAKE_BODIES_STEPS_MOST 24
+
+void world_make_bodies(world_t *world, float focus_x, float focus_z)
+{
+	const physics_settings_t *settings = &world->settings->physics;
+	const float step_seconds = 1.0f / (float)SDL_max(1, world->settings->simulation.steps_per_second);
+	uint64_t start = SDL_GetPerformanceCounter();
+	int steps = 0;
+
+	if (world->physics_off || !settings->enabled)
+	{
+		return;
+	}
+	physics_set_focus(&world->physics, focus_x, focus_z);
+	for (; steps < MAKE_BODIES_STEPS_MOST; steps++)
+	{
+		physics_wait(&world->physics);
+		if (physics_step_finish(&world->physics, &world->objects, &world->terrain, &world->water, settings))
+		{
+			physics_step_came(world, step_seconds);
+		}
+		if ((steps >= MAKE_BODIES_STEPS_LEAST && !physics_bodies_waiting(&world->physics))
+			|| !physics_step_prepare(&world->physics, &world->objects, &world->terrain, &world->water, settings, step_seconds))
+		{
+			break;
+		}
+		physics_step_start(&world->physics, settings, step_seconds);
+	}
+	SDL_Log("Physics: %d bodies there before the game begins, %d steps, %.0f ms", world->physics.body_count, steps,
+		1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency());
+}
+
 bool world_save(world_t *world, session_t *session, const char *path, bool baked, const camera_t *camera)
 {
 	map_features_t features;

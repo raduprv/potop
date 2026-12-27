@@ -787,6 +787,13 @@ writer: engine/module_file.c (plain C, linked by the tools too);
   push: 4-12 ms) and Box3D grew. Farther than that nothing is hit (a
   bullet flies through) and nothing floats or is uprooted.
 
+- Since: no budgets. The queue's cells are gone through whole at the next
+  step (make_queued_cells), what stands is made on the step's thread
+  (pending_bodies); making_ticks, continue_bodies and bodies_pending are
+  gone. A map just loaded has all its bodies made before the game begins
+  (world_make_bodies), behind the loading screen, with its textures,
+  impostors and first frames (potop_app.c, get_ready).
+
 ## Drawing from the eye (38e)
 
 - camera_t.view_projection_relative / inverse_view_projection_relative:
