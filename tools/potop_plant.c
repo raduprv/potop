@@ -86,6 +86,7 @@ static void usage(void)
 		"Usage: potop_plant [--recipe FILE] [options] [data/objects/name.pobj]\n"
 		"  --recipe FILE           a recipe to start from (plant_plans/); --save-recipe FILE writes one\n"
 		"  --all DIR               grows every recipe in DIR again (DIR/*.plant), and nothing else\n"
+		"  --albedo PICTURE...     how light each picture is (its mean, linear, of what is not cut out), and nothing else\n"
 		"  --kind K                trees: oak, birch, willow, weeping_willow, pollard_willow, bush; spruce, fir, pine, thuja, juniper, mountain_pine; cherry, plum, sour_cherry\n"
 		"                          small plants: tuft, rosette, fern, flower (oak; deciduous = oak, conifer = spruce)\n"
 		"  --seed N                which one of the kind (1)\n"
@@ -306,6 +307,20 @@ int main(int argument_count, char **arguments)
 		if (strcmp(arguments[i], "--data") == 0)
 		{
 			data_directory = arguments[i + 1];
+		}
+		else if (strcmp(arguments[i], "--albedo") == 0)
+		{
+			// (what is left of the line: pictures)
+			for (i++; i < argument_count; i++)
+			{
+				float albedo;
+
+				if (plant_picture_albedo(arguments[i], &albedo))
+				{
+					printf("%.3f  %s\n", (double)albedo, arguments[i]);
+				}
+			}
+			return 0;
 		}
 		else if (strcmp(arguments[i], "--all") == 0)
 		{

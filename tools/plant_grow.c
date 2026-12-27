@@ -14082,6 +14082,36 @@ static void empty_level(mesh_t *mesh, int m, int level)
 	mesh->lods[m] = true;
 }
 
+bool plant_picture_albedo(const char *path, float *albedo_out)
+{
+	int width = 0;
+	int height = 0;
+	uint8_t *pixels = load_image(path, &width, &height);
+	double sum = 0.0;
+	size_t count = 0;
+
+	*albedo_out = 0.0f;
+	if (pixels == NULL)
+	{
+		plant_error("Cannot read the picture '%s'\n", path);
+		return false;
+	}
+	for (size_t i = 0; i < (size_t)width * (size_t)height; i++)
+	{
+		const uint8_t *pixel = &pixels[i * 4];
+
+		if (pixel[3] < 128)
+		{
+			continue;
+		}
+		sum += 0.2126 * pow(pixel[0] / 255.0, 2.2) + 0.7152 * pow(pixel[1] / 255.0, 2.2) + 0.0722 * pow(pixel[2] / 255.0, 2.2);
+		count++;
+	}
+	stbi_image_free(pixels);
+	*albedo_out = count > 0 ? (float)(sum / (double)count) : 0.0f;
+	return true;
+}
+
 // The triangles' leaf in all, times the cards': at 1.2 the crown had holes
 // the cards have not (a triangle lies over others where it falls)
 #define LEAF_TRIANGLES_THICKER 1.9f

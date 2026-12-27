@@ -761,6 +761,9 @@ void plant_mesh_free(plant_mesh_t *mesh);
 // for have (0: cards, as ever)
 // (level of detail 3's, with those: 1000 where not set; 0: its cards)
 void plant_set_leaf_triangles_far(int count, float thicker);
+// How light a picture is: the mean of what is not cut out of it (linear,
+// 0..1). False: it cannot be read
+bool plant_picture_albedo(const char *path, float *albedo_out);
 void plant_set_leaf_triangles(int count, float thicker);   // thicker: their leaf in all, times the cards' (0: the usual)
 
 // Writes the object (a .pobj naming the atlas and the bark)
