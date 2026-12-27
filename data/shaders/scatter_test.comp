@@ -37,6 +37,9 @@ layout(local_size_x = 64) in;
 #define CLUMP_RADIUS_METERS 1.3
 // A clump's blades wider than its shape has them
 #define CLUMP_WIDER 2.2
+// The shapes of a kind (the arid ground's clumps are the kind after the
+// meadow's)
+#define SHAPES_PER_KIND 6u
 
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2D variation_texture;     // clouds.glsl's
 layout(set = TEXTURE_SET, binding = 1) uniform sampler2D sky_occlusion_texture;
@@ -65,7 +68,7 @@ layout(std140, set = UNIFORM_SET, binding = 1) uniform cull_block
 	vec4 clumps;               // the clumps come in from x to reach.y, go from y to z (meters); w: 1 the arid look
 	vec4 snow;                 // the snow line (of the highest ground), its shift with the sun, the highest ground (meters), 1 the snow's map is there
 	uvec4 room;                // the instances a draw has room for, at each level
-	ivec4 control;             // mode, the clumps' first shape, draws, -
+	ivec4 control;             // mode, the clumps' first shape, draws, the arid ground's first shape (up to the clumps')
 };
 
 // As terrain.frag has it (noise_lattice.h)
@@ -128,7 +131,10 @@ void main()
 	// (and to none at their reach. Level distances, as scatter_test.c's
 	// gather_groups has them)
 	float level_away = length(foot.xz - eye.xz);
-	bool clump = (tuft.w >> 24u) >= uint(control.y);
+	uint shape = tuft.w >> 24u;
+	bool clump = shape >= uint(control.y);
+	// (an arid ground's: not one goes before the reach, so none grows wider)
+	bool arid = shape >= uint(control.w) && (!clump || shape >= uint(control.y) + SHAPES_PER_KIND);
 	float thinned = clump ? 1.0 : min(eye.w / max(level_away, 0.01), reach.z);
 	float kept = clump ? smoothstep(clumps.x, reach.y, level_away) * (1.0 - smoothstep(clumps.y, clumps.z, level_away))
 		: thinned * (1.0 - smoothstep(reach.x, reach.y, level_away));
@@ -187,7 +193,7 @@ void main()
 	shown[place] = tuft.x;
 	shown[place + 1u] = tuft.y;
 	shown[place + 2u] = tuft.z;
-	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp(((clump ? CLUMP_WIDER : reach.z / thinned) - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
+	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp(((clump ? CLUMP_WIDER : (arid ? 1.0 : reach.z / thinned)) - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
 	shown[place + 4u] = packUnorm4x8(vec4(sun, sky, clamp(rise * 0.25 + 0.5, 0.0, 1.0)));
-	shown[place + 5u] = packUnorm4x8(vec4(clump ? clump_tint(foot.xz) * 0.5 : vec3(0.5), 0.0));
+	shown[place + 5u] = packUnorm4x8(vec4(clump && !arid ? clump_tint(foot.xz) * 0.5 : vec3(0.5), 0.0));
 }

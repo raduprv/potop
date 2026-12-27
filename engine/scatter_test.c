@@ -12,7 +12,7 @@
 #include "scatter_ground.h"
 #include "scatter_stones.h"
 
-#define KIND_COUNT 9
+#define KIND_COUNT 10
 #define SHAPES_PER_KIND 6
 #define LEVEL_COUNT 3
 #define SHAPE_COUNT (KIND_COUNT * SHAPES_PER_KIND)
@@ -142,7 +142,8 @@ typedef enum
 	KIND_ARID_BUNCH,
 	KIND_ARID_STUB,
 	KIND_ARID_FALLEN,
-	KIND_CLUMP                             // far off: one for all the tufts of some two square meters
+	KIND_CLUMP,                            // far off: one for all the tufts of some two square meters
+	KIND_ARID_CLUMP                        // the same of the arid ground's
 } tuft_kind_name_t;
 
 static const tuft_kind_t kinds[KIND_COUNT] =
@@ -157,6 +158,7 @@ static const tuft_kind_t kinds[KIND_COUNT] =
 	{ 13, 8, 0.050f, 0.11f, 0.16f, 0.0064f, 38.0f, 46.0f, 0.50f, 1.0f, 0.42f, false, 1 },
 	// (always of the last level: three in ten of these, each 3.3 times as wide)
 	{ 38, 10, 0.75f, 0.22f, 0.30f, 0.0215f, 4.0f, 24.0f, 0.45f, 0.12f, 0.0f, false, 0 },
+	{ 36, 10, 0.75f, 0.13f, 0.20f, 0.0110f, 4.0f, 36.0f, 0.50f, 1.0f, 0.0f, false, 0 },
 };
 
 // What is laid round the eye in tiles of its own: the tufts, and past them
@@ -226,10 +228,18 @@ static const look_t looks[SCATTER_LOOK_COUNT] =
 		{ 0.60f, 0.53f, 0.34f }, { 0.72f, 0.64f, 0.43f }, { 0.42f, 0.35f, 0.24f } },
 };
 
+// The arid ground's tufts are too few to be thinned out with the distance:
+// one more or less is seen. All of their thresholds are under what is kept
+// at the tufts' reach (gather_groups), and they are no wider far off
+// (scatter_test.comp): they go only where the clumps have come in
+#define ARID_MOST_THRESHOLD 0.21f
+// ...the chance of one of their clumps, where they stand thickest
+#define ARID_CLUMP_CHANCE 0.9f
+
 // What grows on arid ground, on any map: as straw as it gets
 static const look_t arid_look =
 {
-	"arid", 1.0f, 2, 0.50f, 0.72f, 0.004f, 0.060f, { 0.45f, 0.35f, 0.24f }, { 0.44f, 0.43f, 0.24f }, { 0.55f, 0.52f, 0.31f }, { 0.74f, 0.65f, 0.50f },
+	"arid", 1.0f, 2, 0.50f, 0.72f, 0.0035f, 0.050f, { 0.45f, 0.35f, 0.24f }, { 0.44f, 0.43f, 0.24f }, { 0.55f, 0.52f, 0.31f }, { 0.74f, 0.65f, 0.50f },
 	{ 0.66f, 0.56f, 0.42f }, { 0.79f, 0.71f, 0.57f }, { 0.48f, 0.39f, 0.31f }
 };
 
@@ -243,7 +253,7 @@ typedef struct
 	float clumps[4];                       // the clumps: from, fading from, to (m), 1 the arid look
 	float snow[4];                         // the snow line (of the highest ground), its shift with the sun, the highest ground (m), 1 the snow's map is there
 	uint32_t room[4];                      // the shown a draw has room for, at each level
-	int32_t control[4];                    // mode, the clumps' first shape, draws, -
+	int32_t control[4];                    // mode, the clumps' first shape, draws, the arid ground's first shape (up to the clumps')
 } cull_uniforms_t;
 
 // scatter_test.vert's block: the blades' (grass.vert)
@@ -761,8 +771,6 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 	SDL_zeroa(tile->below);
 	tile->lowest = 1e9f;
 	tile->highest = -1e9f;
-	// (none of the arid ground's far off: too few to make a clump of)
-	arid_share = layer->clumps ? 0.0f : arid_share;
 	if (stones && !layer->clumps && grass_share + arid_share > 0.0f)
 	{
 		taken_count = scatter_stones_lying(terrain, (scatter_look_t)(look - looks), (float)tile->x * layer->tile_meters, (float)tile->z * layer->tile_meters,
@@ -796,11 +804,11 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 				{
 					continue;
 				}
-				if (arid_share > 0.0f && drawn < arid_look.bare_chance + arid_look.turf_chance)
+				if (arid_share > 0.0f && drawn < (layer->clumps ? ARID_CLUMP_CHANCE : arid_look.bare_chance + arid_look.turf_chance))
 				{
 					turf = arid_patch(x, z);
 					growth = growth_at(terrain, x, z, MATERIAL_ARID, arid_share >= 1.0f);
-					arid = drawn < (arid_look.bare_chance + arid_look.turf_chance * turf) * growth;
+					arid = drawn < (layer->clumps ? ARID_CLUMP_CHANCE * turf : arid_look.bare_chance + arid_look.turf_chance * turf) * growth;
 				}
 				if (!arid)
 				{
@@ -836,7 +844,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 					continue;
 				}
 			}
-			shape = (arid ? arid_kind(turf) : (layer->clumps ? KIND_CLUMP : kind_at(look, x, z, turf))) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
+			shape = (arid ? (layer->clumps ? KIND_ARID_CLUMP : arid_kind(turf)) : (layer->clumps ? KIND_CLUMP : kind_at(look, x, z, turf))) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
 			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf) * (0.6f + 0.4f * growth);
 			tuft = &placed[count++];
 			tuft->x = x;
@@ -845,7 +853,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 			tuft->rise[0] = (int16_t)SDL_lroundf(SDL_clamp(rise[0] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
 			tuft->rise[1] = (int16_t)SDL_lroundf(SDL_clamp(rise[1] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
 			tuft->packed = (uint32_t)unsigned_byte((size - LEAST_SIZE) / SIZE_RANGE) | (uint32_t)unsigned_byte(random_unit()) << 8
-				| (uint32_t)unsigned_byte(random_unit()) << 16 | (uint32_t)shape << 24;
+				| (uint32_t)unsigned_byte(random_unit() * (arid && !layer->clumps ? ARID_MOST_THRESHOLD : 1.0f)) << 16 | (uint32_t)shape << 24;
 			tile->below[((tuft->packed >> 16) & 255u) + 1u]++;
 			tile->lowest = SDL_min(tile->lowest, tuft->y);
 			tile->highest = SDL_max(tile->highest, tuft->y);
@@ -983,6 +991,8 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 	SDL_zero(mesh);
 	for (int shape = 0; shape < SHAPE_COUNT; shape++)
 	{
+		int kind = shape / SHAPES_PER_KIND;
+
 		for (int level = 0; level < LEVEL_COUNT; level++)
 		{
 			uint32_t *draw = arguments[shape * LEVEL_COUNT + level];
@@ -990,7 +1000,8 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 			draw[2] = mesh.index_count;
 			draw[3] = mesh.vertex_count;
 			// (the clumps have one, the last)
-			add_tuft(&mesh, shape / SHAPES_PER_KIND >= KIND_ARID_BUNCH && shape / SHAPES_PER_KIND <= KIND_ARID_FALLEN ? &arid_look : &looks[look], shape / SHAPES_PER_KIND, shape % SHAPES_PER_KIND, shape / SHAPES_PER_KIND == KIND_CLUMP ? 2 : level);
+			add_tuft(&mesh, kind == KIND_ARID_CLUMP || (kind >= KIND_ARID_BUNCH && kind <= KIND_ARID_FALLEN) ? &arid_look : &looks[look], kind, shape % SHAPES_PER_KIND,
+				kind >= KIND_CLUMP ? 2 : level);
 			draw[0] = mesh.index_count - draw[2];
 			draw[1] = 0;
 			draw[4] = shown_first;
@@ -1245,6 +1256,7 @@ void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const
 	uniforms.clumps[2] = SCATTER_TEST_CLUMP_REACH_METERS;
 	uniforms.clumps[3] = scatter->look == SCATTER_LOOK_DRY ? 1.0f : 0.0f;
 	uniforms.control[1] = KIND_CLUMP * SHAPES_PER_KIND;
+	uniforms.control[3] = KIND_ARID_BUNCH * SHAPES_PER_KIND;
 	uniforms.snow[0] = render->snow_height_fraction;
 	uniforms.snow[1] = render->snow_aspect_shift;
 	uniforms.snow[2] = world->max_height_meters;
