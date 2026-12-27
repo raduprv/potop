@@ -70,6 +70,20 @@ void ground_overlay_update(ground_overlay_t *overlay, const ground_overlay_input
 	{
 		return;
 	}
+	// Nothing falls and none is left: no texture kept for it either
+	if (inputs->snowfall <= 0.0f && inputs->winter <= 0.0f && inputs->snow_amount <= 0.0f && (overlay->texture == NULL || overlay->resting))
+	{
+		if (overlay->texture != NULL)
+		{
+			gpu_release_texture(overlay->texture);
+			overlay->texture = NULL;
+		}
+		overlay->size = 0;
+		overlay->cleared = false;
+		overlay->resting = false;
+		overlay->idle_seconds = 0.0f;
+		return;
+	}
 	if (overlay->size != inputs->map_size)
 	{
 		if (overlay->texture != NULL)

@@ -627,6 +627,43 @@ static memory_block_t *block_create(VkDeviceSize size, uint32_t memory_type, boo
 	return block;
 }
 
+// A block's memory given back to the driver
+static void block_release(memory_block_t *block)
+{
+	memory_block_t **link = &vk->blocks;
+
+	while (*link != block)
+	{
+		link = &(*link)->next;
+	}
+	*link = block->next;
+	vkFreeMemory(vk->device, block->memory, NULL);
+	SDL_free(block->free_ranges);
+	SDL_free(block);
+}
+
+static bool block_empty(const memory_block_t *block)
+{
+	return block->free_count == 1 && block->free_ranges[0].size == block->size;
+}
+
+// How much of a block is free, and whether a piece fits in it
+static VkDeviceSize block_free(const memory_block_t *block, VkDeviceSize size, VkDeviceSize alignment, bool *fits_out)
+{
+	VkDeviceSize total = 0;
+
+	*fits_out = false;
+	for (int i = 0; i < block->free_count; i++)
+	{
+		const memory_range_t *range = &block->free_ranges[i];
+		VkDeviceSize start = (range->offset + alignment - 1) / alignment * alignment;
+
+		*fits_out = *fits_out || start + size <= range->offset + range->size;
+		total += range->size;
+	}
+	return total;
+}
+
 static bool block_take(memory_block_t *block, VkDeviceSize size, VkDeviceSize alignment, allocation_t *allocation)
 {
 	for (int i = 0; i < block->free_count; i++)
@@ -695,12 +732,31 @@ static bool memory_allocate(const VkMemoryRequirements *requirements, VkMemoryPr
 		block = block_create(requirements->size, memory_type, for_textures, true);
 		return block != NULL && block_take(block, requirements->size, 1, allocation);
 	}
-	for (block = vk->blocks; block != NULL; block = block->next)
+	// Into the fullest block it fits in: the others get the chance to
+	// empty, and be given back (memory_free)
 	{
-		if (!block->dedicated && block->memory_type == memory_type && block->for_textures == for_textures
-			&& block_take(block, requirements->size, requirements->alignment, allocation))
+		memory_block_t *fullest = NULL;
+		VkDeviceSize least_free = 0;
+
+		for (block = vk->blocks; block != NULL; block = block->next)
 		{
-			return true;
+			bool fits;
+			VkDeviceSize free_bytes;
+
+			if (block->dedicated || block->memory_type != memory_type || block->for_textures != for_textures)
+			{
+				continue;
+			}
+			free_bytes = block_free(block, requirements->size, requirements->alignment, &fits);
+			if (fits && (fullest == NULL || free_bytes < least_free))
+			{
+				fullest = block;
+				least_free = free_bytes;
+			}
+		}
+		if (fullest != NULL)
+		{
+			return block_take(fullest, requirements->size, requirements->alignment, allocation);
 		}
 	}
 	block = block_create(MEMORY_BLOCK_BYTES, memory_type, for_textures, false);
@@ -719,16 +775,7 @@ static void memory_free(allocation_t *allocation)
 	allocation->block = NULL;
 	if (block->dedicated)
 	{
-		memory_block_t **link = &vk->blocks;
-
-		while (*link != block)
-		{
-			link = &(*link)->next;
-		}
-		*link = block->next;
-		vkFreeMemory(vk->device, block->memory, NULL);
-		SDL_free(block->free_ranges);
-		SDL_free(block);
+		block_release(block);
 		return;
 	}
 	while (at < block->free_count && block->free_ranges[at].offset < allocation->offset)
@@ -762,6 +809,21 @@ static void memory_free(allocation_t *allocation)
 		block->free_ranges[at].offset = allocation->offset;
 		block->free_ranges[at].size = allocation->size;
 		block->free_count++;
+	}
+	// An empty one goes back to the driver, but for one of its kind kept
+	// for what comes next (else a texture let go and another made would
+	// ask the driver for a block and give it back each time)
+	if (block_empty(block))
+	{
+		for (memory_block_t *other = vk->blocks; other != NULL; other = other->next)
+		{
+			if (other != block && !other->dedicated && other->memory_type == block->memory_type && other->for_textures == block->for_textures
+				&& block_empty(other))
+			{
+				block_release(block);
+				break;
+			}
+		}
 	}
 }
 

@@ -90,6 +90,13 @@ void water_ice_update(water_ice_t *ice, const water_ice_inputs_t *inputs)
 	{
 		return;
 	}
+	// No winter and none left: no texture kept for it either (a cell of the
+	// map four bytes)
+	if (inputs->winter <= 0.0f && inputs->snowfall <= 0.0f && !inputs->frozen && (ice->texture == NULL || ice->resting))
+	{
+		water_ice_release(ice);
+		return;
+	}
 	if (ice->size != inputs->map_size)
 	{
 		if (ice->texture != NULL)

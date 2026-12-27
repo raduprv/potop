@@ -311,6 +311,58 @@ uint32_t object_texture_packed_key(const uint8_t *packed, size_t packed_size, in
 	return texture_cache_key_bytes(key, packed, packed_size);
 }
 
+// The side a texture is kept at: in whole blocks of 4 as it is; an odd one
+// (1254, a picture made by who does not keep to the size asked) the
+// nearest multiple of 64, so that its levels too are whole blocks and its
+// large ones can be left out (texture_cache_levels_most_left_out); a tiny
+// one as it is
+static int kept_side(int side)
+{
+	if (side < 4 || side % 4 == 0)
+	{
+		return side;
+	}
+	return side >= 256 ? (side + 32) / 64 * 64 : (side + 2) / 4 * 4;
+}
+
+// RGBA8 pixels at another size, a little larger or smaller (NULL: no
+// memory): between the four nearest
+static uint8_t *resized_pixels(const uint8_t *pixels, int width, int height, int new_width, int new_height)
+{
+	uint8_t *resized = SDL_malloc((size_t)new_width * (size_t)new_height * 4);
+
+	if (resized == NULL)
+	{
+		return NULL;
+	}
+	for (int y = 0; y < new_height; y++)
+	{
+		float from_y = SDL_clamp(((float)y + 0.5f) * (float)height / (float)new_height - 0.5f, 0.0f, (float)(height - 1));
+		int y0 = (int)from_y;
+		int y1 = SDL_min(y0 + 1, height - 1);
+		float down = from_y - (float)y0;
+
+		for (int x = 0; x < new_width; x++)
+		{
+			float from_x = SDL_clamp(((float)x + 0.5f) * (float)width / (float)new_width - 0.5f, 0.0f, (float)(width - 1));
+			int x0 = (int)from_x;
+			int x1 = SDL_min(x0 + 1, width - 1);
+			float across = from_x - (float)x0;
+
+			for (int k = 0; k < 4; k++)
+			{
+				float top = (float)pixels[((size_t)y0 * (size_t)width + (size_t)x0) * 4 + (size_t)k] * (1.0f - across)
+					+ (float)pixels[((size_t)y0 * (size_t)width + (size_t)x1) * 4 + (size_t)k] * across;
+				float bottom = (float)pixels[((size_t)y1 * (size_t)width + (size_t)x0) * 4 + (size_t)k] * (1.0f - across)
+					+ (float)pixels[((size_t)y1 * (size_t)width + (size_t)x1) * 4 + (size_t)k] * across;
+
+				resized[((size_t)y * (size_t)new_width + (size_t)x) * 4 + (size_t)k] = (uint8_t)(top * (1.0f - down) + bottom * down + 0.5f);
+			}
+		}
+	}
+	return resized;
+}
+
 SDL_GPUTexture *object_texture_kept(const char *name, uint32_t key, int width, int height)
 {
 	char cache_name[256];
@@ -326,7 +378,7 @@ SDL_GPUTexture *object_texture_kept(const char *name, uint32_t key, int width, i
 	{
 		return NULL;
 	}
-	if (cached_width == (uint32_t)width && cached_height == (uint32_t)height)
+	if (cached_width == (uint32_t)kept_side(width) && cached_height == (uint32_t)kept_side(height))
 	{
 		texture = create_from_cached_blocks(blocks, cached_width, cached_height, cached_levels, cache_name);
 	}
@@ -337,6 +389,19 @@ SDL_GPUTexture *object_texture_kept(const char *name, uint32_t key, int width, i
 SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const uint8_t *pixels, int width, int height,
 	texture_cache_kind_t kind)
 {
+	uint8_t *resized = NULL;
+
+	// (an odd size: made one of whole blocks)
+	if (kept_side(width) != width || kept_side(height) != height)
+	{
+		resized = resized_pixels(pixels, width, height, kept_side(width), kept_side(height));
+		if (resized != NULL)
+		{
+			pixels = resized;
+			width = kept_side(width);
+			height = kept_side(height);
+		}
+	}
 	// (a size in whole blocks only; the rest goes up as it is)
 	if (width >= 4 && height >= 4 && width % 4 == 0 && height % 4 == 0)
 	{
@@ -355,11 +420,17 @@ SDL_GPUTexture *object_texture_upload_kept(const char *name, uint32_t key, const
 			SDL_free(blocks);
 			if (texture != NULL)
 			{
+				SDL_free(resized);
 				return texture;
 			}
 		}
 	}
-	return object_texture_upload(pixels, width, height);
+	{
+		SDL_GPUTexture *texture = object_texture_upload(pixels, width, height);
+
+		SDL_free(resized);
+		return texture;
+	}
 }
 
 // Gives the transparent pixels of a cut out texture the color of their
@@ -585,6 +656,29 @@ static SDL_GPUTexture *load_texture(const char *relative_path, bool data)
 	if (has_alpha && !data)
 	{
 		object_texture_bleed_transparent_colors(pixels, width, height);
+	}
+	// An odd size made one of whole blocks (kept_side): else it would go up
+	// four times as large, whole, and never be made smaller
+	if (kept_side(width) != width || kept_side(height) != height)
+	{
+		uint8_t *resized = resized_pixels(pixels, width, height, kept_side(width), kept_side(height));
+
+		if (resized != NULL)
+		{
+			SDL_Log("Texture '%s': %d x %d is no multiple of 4; kept as %d x %d", relative_path, width, height, kept_side(width), kept_side(height));
+			if (from_stb)
+			{
+				stbi_image_free(pixels);
+			}
+			else
+			{
+				SDL_free(pixels);
+			}
+			pixels = resized;
+			from_stb = false;
+			width = kept_side(width);
+			height = kept_side(height);
+		}
 	}
 	// Compressed with its levels, kept for next time (a size in whole
 	// blocks only; the rest goes up as it is)
