@@ -35,6 +35,7 @@ const console_command_t console_commands[] =
 	{ "hour", "[0..24]", "the time of day, or sets it (18.5: half past six in the evening)" },
 	{ "freeze", "", "stops the day at this hour, or lets it go on" },
 	{ "reload", "", "the models and textures written on disk since they were loaded (the converter, potop_plant), loaded again; the game does not look for them on its own" },
+	{ "lod", "[<object type> 0..3|impostor|auto] | auto", "every object of a type drawn at that level of detail however far it is (0 the finest), or as its impostor, to compare how they look and what they cost (gpu_times); auto: by the distance again, that type's or, alone, all; nothing: those held so now" },
 	{ "object_boxes", "[meters]", "the boxes of the objects the camera draws within so far of the eye (50 m if not told), where they stand, each frame: green those the occlusion culling judged, blue those it did not (too near, too wide on the screen); the first 4096; again: off" },
 	{ "check_hiz", "", "the occlusion culling seen from outside: holds the camera's objects as culled from where the eye is, draws that view's outline (yellow), the boxes the last frame's depth hid (red) and those it let be drawn (green); then fly off and look at what is drawn behind a hill; again: off" },
 	{ "seen_boxes", "", "draws the boxes that told water and ground for a puddle were in view (the reflections' tests, F3): the nearest water's blue, the puddle ground's orange, through whatever hides them; again: off" },

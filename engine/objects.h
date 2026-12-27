@@ -1331,6 +1331,10 @@ void objects_textures_now(objects_t *objects);
 // The models in view and how near each is, walked at the next frame, not
 // some frames later
 void objects_look_again(objects_t *objects);
+// Every object of a type drawn at one level however far it is
+// (object_type_t.forced_level; 0: by the rules again). Goes for every type
+// that shares its model
+void objects_force_level(objects_t *objects, int type_index, int forced_level);
 // Who holds the textures' large levels on the GPU, to the log: the
 // megabytes for each reason, and the largest ones with the model that asks
 // for each (the console's textures)

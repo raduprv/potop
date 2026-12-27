@@ -4834,6 +4834,9 @@ static bool type_is_plant(const objects_t *objects, const object_type_t *type)
 	return false;
 }
 
+// A level held off by the console comes from this far on: nothing is
+#define FORCED_NEVER_METERS 1e9f
+
 static bool upload_tables(objects_t *objects)
 {
 	int type_count = SDL_max(objects->types.type_count, 1);
@@ -4961,6 +4964,8 @@ static bool upload_tables(objects_t *objects)
 		// (and a type's own distances for its levels, objects.ini's
 		// lod_meters: the first type of a model that gives them)
 		float *model_meters = SDL_calloc((size_t)model_count * 3, sizeof(float));
+		// (and the level the console holds a type's at: object_types.h)
+		int *model_forced = SDL_calloc((size_t)model_count, sizeof(int));
 
 		if (model_whole != NULL && model_scale != NULL)
 		{
@@ -4977,6 +4982,10 @@ static bool upload_tables(objects_t *objects)
 						continue;
 					}
 					model_whole[used[k]] = model_whole[used[k]] || type->no_lod;
+					if (model_forced != NULL)
+					{
+						model_forced[used[k]] = SDL_max(model_forced[used[k]], type->forced_level);
+					}
 					model_scale[used[k]] = SDL_max(model_scale[used[k]], type->lod_distance_scale);
 					if (model_meters != NULL && type->lod_meters[0] > 0.0f && model_meters[3 * used[k]] <= 0.0f)
 					{
@@ -4999,7 +5008,9 @@ static bool upload_tables(objects_t *objects)
 			}
 			// (a type of it with no_lod: whole at every distance, its levels
 			// not drawn; the largest say, as lod_distance_scale's)
-			bool whole = model_whole != NULL && model_whole[m];
+			// (not while one of its levels is asked for by the console)
+			int forced = model_forced != NULL ? model_forced[m] : 0;
+			bool whole = model_whole != NULL && model_whole[m] && forced == 0;
 
 			models[MODEL_FLOATS * m + 8] = model->lods && !whole ? 1.0f : 0.0f;
 			// Its levels (objects_cull.comp): a tree's by its height on
@@ -5080,6 +5091,22 @@ static bool upload_tables(objects_t *objects)
 			// Its impostor from so many meters on, exactly (its recipe's;
 			// 0: by the settings, objects_cull.comp)
 			models[MODEL_FLOATS * m + 24] = model->impostor_meters;
+			// Held at one level by the console: as if the levels up to it
+			// came at 0 m and the rest, and its impostor, never
+			if (forced > 0)
+			{
+				bool as_impostor = forced == OBJECT_FORCED_IMPOSTOR;
+
+				models[MODEL_FLOATS * m + 24] = as_impostor ? 0.001f : FORCED_NEVER_METERS;
+				if (models[MODEL_FLOATS * m + 8] > 0.5f)
+				{
+					models[MODEL_FLOATS * m + 8] = 3.0f;
+					for (int k = 0; k < 3; k++)
+					{
+						models[MODEL_FLOATS * m + 9 + k] = as_impostor || forced - 1 > k ? 0.0f : FORCED_NEVER_METERS;
+					}
+				}
+			}
 			// Each material at each of the model's levels of detail (one if it
 			// has none), of that level's count (level * model_count + m)
 			for (int level = 0; level < (model->lods && !whole ? LOD_LEVELS : 1); level++)
@@ -5137,6 +5164,7 @@ static bool upload_tables(objects_t *objects)
 		SDL_free(model_whole);
 		SDL_free(model_scale);
 		SDL_free(model_meters);
+		SDL_free(model_forced);
 		// The models' own buffers let go where the shared ones hold all
 		// that is drawn of them: their geometry on the card once, not twice
 		// (the impostors' baker takes it from the shared buffers then)
@@ -9338,6 +9366,14 @@ int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, b
 	*triangles_out = triangles;
 	*finest_triangles_out = finest;
 	return level;
+}
+
+void objects_force_level(objects_t *objects, int type_index, int forced_level)
+{
+	object_type_t *type = &objects->types.types[type_index];
+
+	type->forced_level = forced_level;
+	objects->gpu_tables_ready = false;
 }
 
 void objects_set_highlight(objects_t *objects, int instance, const float color[3])

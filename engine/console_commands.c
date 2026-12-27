@@ -365,6 +365,107 @@ static void spawn_command(potop_t *potop, const char *what, const char *how_many
 	}
 }
 
+// The triangles of a model at one of its levels of detail
+static int model_level_triangles(const object_model_t *model, int level)
+{
+	int triangles = 0;
+
+	for (int k = 0; k < model->material_count; k++)
+	{
+		const object_material_t *material = &model->materials[k];
+
+		triangles += (level > 0 && material->lods ? material->lod_index_count[level - 1] : material->index_count) / 3;
+	}
+	return triangles;
+}
+
+// The console's lod: a type's objects held at one level of detail
+static void console_lod(objects_t *objects, const char *name, const char *wanted)
+{
+	const object_types_t *types = &objects->types;
+	const object_model_t *model;
+	int forced = 0;
+	int count = 0;
+	int type;
+
+	if (name == NULL || (wanted == NULL && SDL_strcasecmp(name, "auto") == 0))
+	{
+		for (int t = 0; t < types->type_count; t++)
+		{
+			if (types->types[t].forced_level == 0)
+			{
+				continue;
+			}
+			count++;
+			if (name != NULL)
+			{
+				objects_force_level(objects, t, 0);
+			}
+			else if (types->types[t].forced_level == OBJECT_FORCED_IMPOSTOR)
+			{
+				SDL_Log("lod: '%s' held as its impostor", types->types[t].name);
+			}
+			else
+			{
+				SDL_Log("lod: '%s' held at level %d", types->types[t].name, types->types[t].forced_level - 1);
+			}
+		}
+		SDL_Log("lod: %d types %s", count, name != NULL ? "by the distance again" : "held at a level");
+		return;
+	}
+	type = object_types_find(types, name);
+	if (type < 0)
+	{
+		SDL_Log("lod: no object type '%s'", name);
+		return;
+	}
+	if (wanted != NULL && SDL_strcasecmp(wanted, "impostor") == 0)
+	{
+		forced = OBJECT_FORCED_IMPOSTOR;
+	}
+	else if (wanted != NULL && wanted[0] >= '0' && wanted[0] <= '3' && wanted[1] == '\0')
+	{
+		forced = wanted[0] - '0' + 1;
+	}
+	else if (wanted == NULL || SDL_strcasecmp(wanted, "auto") != 0)
+	{
+		SDL_Log("lod: lod <object type> 0..3, impostor or auto");
+		return;
+	}
+	objects_force_level(objects, type, forced);
+	model = types->types[type].model >= 0 && types->types[type].model < objects->model_count ? &objects->models[types->types[type].model] : NULL;
+	if (model == NULL || model->waiting)
+	{
+		SDL_Log("lod: '%s' has no model loaded yet (none of it on the map); held so once it comes", name);
+		return;
+	}
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		count += objects->instances[i].type == type ? 1 : 0;
+	}
+	if (!model->lods)
+	{
+		SDL_Log("lod: '%s' has one level only, %d triangles", name, model_level_triangles(model, 0));
+	}
+	else
+	{
+		SDL_Log("lod: '%s' has %d, %d, %d, %d triangles at levels 0..3", name, model_level_triangles(model, 0), model_level_triangles(model, 1),
+			model_level_triangles(model, 2), model_level_triangles(model, 3));
+	}
+	if (forced == OBJECT_FORCED_IMPOSTOR)
+	{
+		SDL_Log("lod: %d of '%s' as their impostor (what has none: its coarsest level)", count, name);
+	}
+	else if (forced > 0)
+	{
+		SDL_Log("lod: %d of '%s' at level %d", count, name, forced - 1);
+	}
+	else
+	{
+		SDL_Log("lod: %d of '%s' by the distance again", count, name);
+	}
+}
+
 void console_run_command(console_t *console, potop_t *potop, const char *line, console_actions_t *actions)
 {
 	const char *cursor = line;
@@ -2140,6 +2241,10 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				vec3_add(hit.point, vec3_scale(direction, -0.05f)), potop->world.objects.instances[hit.instance].x,
 				potop->world.objects.instances[hit.instance].z);
 		}
+	}
+	else if (SDL_strcmp(command, "lod") == 0)
+	{
+		console_lod(&potop->world.objects, has_first ? first : NULL, has_second ? second : NULL);
 	}
 	else if (SDL_strcmp(command, "vram") == 0)
 	{
