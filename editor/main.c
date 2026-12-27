@@ -1301,7 +1301,7 @@ static float gallery_depth(const testbed_t *game, int category, bool none, float
 		const object_type_t *type = &types->types[t];
 		float radius;
 
-		if (type->model < 0 || (category >= 0 && type->category != category))
+		if ((category >= 0 && type->category != category) || !objects_need_type(&game->potop->world.objects, t))
 		{
 			continue;
 		}
@@ -2887,7 +2887,7 @@ static void render_frame(testbed_t *game, int pixel_width, int pixel_height)
 			brush.radius = 0.0f;
 		}
 		else if (game->tools.current_tool == TOOL_OBJECT && game->tools.object_type >= 0 && game->tools.object_type < game->potop->world.objects.types.type_count
-			&& game->potop->world.objects.types.types[game->tools.object_type].model >= 0)
+			&& objects_need_type(&game->potop->world.objects, game->tools.object_type))
 		{
 			const object_type_t *type = &game->potop->world.objects.types.types[game->tools.object_type];
 
@@ -3980,6 +3980,7 @@ static void update_interface(testbed_t *game, double frame_seconds)
 	view.project_name = game->project_name;
 	view.minimap_texture = game->potop->session.world_map.texture;
 	view.object_thumbnails = game->potop->world.objects.thumbnails;
+	view.object_thumbnail_states = game->potop->world.objects.thumbnail_states;
 	view.object_thumbnail_count = game->potop->world.objects.thumbnail_capacity;
 	// (the browser's pictures made once it is first opened)
 	game->potop->world.objects.thumbnails_wanted = game->potop->world.objects.thumbnails_wanted || game->ui.object_browser_open;
@@ -7108,7 +7109,7 @@ int main(int argument_count, char **arguments)
 		terrain_fix_layers(terrain, bounds[0], bounds[1], bounds[2], bounds[3]);
 		terrain_mark_cells_changed(terrain, bounds[0], bounds[1], bounds[2], bounds[3]);
 		terrain->shadow_dirty = true;
-		if (bridge >= 0 && game.potop->world.objects.types.types[bridge].model >= 0)
+		if (objects_need_type(&game.potop->world.objects, bridge))
 		{
 			const object_model_t *model = &game.potop->world.objects.models[game.potop->world.objects.types.types[bridge].model];
 
@@ -7136,7 +7137,7 @@ int main(int argument_count, char **arguments)
 			scale = (float)SDL_atof(colon + 1);
 		}
 		type = object_types_find(&game.potop->world.objects.types, name);
-		if (type >= 0 && game.potop->world.objects.types.types[type].model >= 0)
+		if (objects_need_type(&game.potop->world.objects, type))
 		{
 			const object_model_t *model = &game.potop->world.objects.models[game.potop->world.objects.types.types[type].model];
 

@@ -160,6 +160,7 @@ typedef struct
 	// The object browser's pictures, a texture a model (NULL: none yet;
 	// objects_t.thumbnails)
 	SDL_GPUTexture *const *object_thumbnails;
+	uint8_t *object_thumbnail_states;   // where the browser asks for those it shows (objects_t.thumbnail_states)
 	int object_thumbnail_count;
 	float minimap_extent_meters;
 	float camera_x;

@@ -197,7 +197,10 @@ static bool upload_skin(wreck_looks_t *looks, wreck_looks_skin_t *gpu_skin, cons
 		// (a plant whose model is there, with what each vertex is on it)
 		if (gpu_skin->plant_type >= 0)
 		{
-			const objects_t *objects = looks->objects;
+			objects_t *objects = looks->objects;
+
+			objects_need_type(objects, gpu_skin->plant_type);
+
 			int model_index = gpu_skin->plant_type < objects->types.type_count ? objects->types.types[gpu_skin->plant_type].model : -1;
 
 			if (model_index < 0 || model_index >= objects->model_count || !objects->models[model_index].plant)

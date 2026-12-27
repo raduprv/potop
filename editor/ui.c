@@ -2447,9 +2447,17 @@ static void object_browser_window(ui_t *ui, const ui_view_t *view)
 				const object_type_t *type = &types->types[shown[k]];
 				SDL_GPUTexture *picture = type->model < view->object_thumbnail_count ? view->object_thumbnails[type->model] : NULL;
 				struct nk_rect cell = nk_widget_bounds(context);
+				struct nk_rect clip = nk_window_get_canvas(context)->clip;
 				bool selected = tools->object_type == shown[k];
 				char tooltip[96];
 				bool clicked;
+
+				// (in sight: its picture asked for, its model loaded for it)
+				if (type->model < view->object_thumbnail_count && view->object_thumbnail_states[type->model] == 0
+					&& cell.y + cell.h > clip.y && cell.y < clip.y + clip.h)
+				{
+					view->object_thumbnail_states[type->model] = OBJECT_THUMBNAIL_ASKED;
+				}
 
 				SDL_snprintf(tooltip, sizeof(tooltip), "%s: %s", type->name, physics_names[type->physics]);
 				tooltip_if_hovered(context, tooltip);

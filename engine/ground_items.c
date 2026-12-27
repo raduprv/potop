@@ -24,7 +24,7 @@ void ground_items_clear(ground_items_t *ground, inventories_t *inventories)
 }
 
 // The object type its item lies as: its model, else a sack, else a crate
-static int type_for_item(const objects_t *objects, const item_type_t *type)
+static int type_for_item(objects_t *objects, const item_type_t *type)
 {
 	static const char *const fallbacks[] = { "sack2", "sack1", "crate", "basket1" };
 	int found = object_types_find(&objects->types, type->model);
@@ -33,7 +33,7 @@ static int type_for_item(const objects_t *objects, const item_type_t *type)
 	{
 		found = object_types_find(&objects->types, fallbacks[i]);
 	}
-	if (found >= 0 && objects->types.types[found].model < 0)
+	if (!objects_need_type(objects, found))
 	{
 		found = -1;
 	}

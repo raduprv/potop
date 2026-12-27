@@ -39,6 +39,10 @@
 
 // Side of the grid cells objects are sorted into
 #define OBJECTS_GRID_CELL_METERS 32.0f
+
+// objects_t.thumbnail_states
+#define OBJECT_THUMBNAIL_ASKED 1
+#define OBJECT_THUMBNAIL_DONE 2
 #define OBJECTS_GRID_BLOCK_CELLS 8
 // Fires burning at once (burning.h): each object on fire has a slot, its
 // front and placement handed to object.frag (OBJECT_BURN_SLOTS there)
@@ -199,6 +203,10 @@ typedef struct
 	object_model_t *models;        // one per distinct model file (and the procedural ones after them)
 	int model_count;
 	int model_capacity;
+	// How many of the files' are loaded (the rest wait for the first object
+	// of theirs, object_model_t.waiting), and the seconds that took
+	int models_loaded;
+	double models_seconds;
 	// Far away, the models worth it are drawn as pictures of themselves
 	// (see impostors.h): one per model (none: no albedo), made outside the
 	// frames (objects_update_impostors) when impostors_pending
@@ -228,11 +236,12 @@ typedef struct
 	int impostor_draw_count;
 	// The editor's pictures of the models (its object browser), a texture a
 	// model (NULL: not made yet, or could not be), made a few a frame once
-	// wanted (objects_update_thumbnails)
-	bool thumbnails_wanted;
+	// wanted (objects_update_thumbnails), of the models asked for alone: a
+	// picture takes the whole model loaded
 	gpu_texture_t **thumbnails;
 	int thumbnail_capacity;
-	int thumbnails_made;           // models looked at so far (they are made in order)
+	bool thumbnails_wanted;
+	uint8_t *thumbnail_states;     // a byte a model: OBJECT_THUMBNAIL_ASKED by the browser, then OBJECT_THUMBNAIL_DONE
 	gpu_buffer_t *impostor_index_buffer;  // a square: two triangles
 	// The groups of resources its draws bind (gpu.h): the impostors'
 	// atlases, for the camera and for the far shadow map; the occlusion's
@@ -1017,6 +1026,11 @@ void objects_visit_circle(const objects_t *objects, float x, float z, float radi
 // Gives an instance another id (a loaded map's); false if another has it
 // (or it is 0)
 bool objects_set_id(objects_t *objects, int index, uint32_t id);
+
+// Loads a type's models if they are not yet (objects_add and objects_retype
+// do; anyone who reads a model's size before the first object of it is
+// there asks first). False: it has none, or its file does not load
+bool objects_need_type(objects_t *objects, int type);
 
 // Adds an object standing on the terrain (with a new id); returns false
 // if the type has no model or memory ran out

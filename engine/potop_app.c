@@ -107,7 +107,7 @@ static void startup_progress(void *user, const char *stage, float fraction)
 // How far round a building its turning parts reach (types that spin named
 // after it, windmill_sails by windmill), at their size: the gallery keeps
 // its neighbors out of their way
-static float gallery_parts_radius(const objects_t *objects, const object_type_t *type)
+static float gallery_parts_radius(objects_t *objects, const object_type_t *type)
 {
 	const object_types_t *types = &objects->types;
 	size_t name_length = SDL_strlen(type->name);
@@ -117,7 +117,8 @@ static float gallery_parts_radius(const objects_t *objects, const object_type_t 
 	{
 		const object_type_t *part = &types->types[p];
 
-		if (part->spins && part->model >= 0 && SDL_strncmp(part->name, type->name, name_length) == 0 && part->name[name_length] == '_')
+		if (part->spins && part->model >= 0 && SDL_strncmp(part->name, type->name, name_length) == 0 && part->name[name_length] == '_'
+			&& objects_need_type(objects, p))
 		{
 			// (it turns: as far as any of it is from its origin)
 			radius = SDL_max(radius, objects->models[part->model].horizontal_radius * 0.5f * (part->scale_minimum + part->scale_maximum));
@@ -125,7 +126,7 @@ static float gallery_parts_radius(const objects_t *objects, const object_type_t 
 		// (a module's part: as far as it reaches from the module's origin,
 		// however it turns)
 		if (part->module_type >= 0 && part->model >= 0 && &types->types[part->module_type] == type && type->module >= 0
-			&& part->module_part < types->modules[type->module].part_count)
+			&& part->module_part < types->modules[type->module].part_count && objects_need_type(objects, p))
 		{
 			const float *at = types->modules[type->module].parts[part->module_part].position;
 			float reach = SDL_sqrtf(at[0] * at[0] + at[2] * at[2]) + objects->models[part->model].horizontal_radius;
@@ -146,7 +147,7 @@ static float gallery_parts_radius(const objects_t *objects, const object_type_t 
 // its origin's place from the rows' start
 #define GALLERY_SKYLINE_CELL_METERS 0.5f
 
-static float house_gallery_pack(const objects_t *objects, const bool *chosen, float *at_x, float *at_z, float *width_out)
+static float house_gallery_pack(objects_t *objects, const bool *chosen, float *at_x, float *at_z, float *width_out)
 {
 	const object_types_t *types = &objects->types;
 	enum { CELLS = (int)(GALLERY_ROW_WIDTH_METERS / GALLERY_SKYLINE_CELL_METERS) };
@@ -174,7 +175,7 @@ static float house_gallery_pack(const objects_t *objects, const bool *chosen, fl
 
 		at_x[t] = NAN;
 		at_z[t] = NAN;
-		if (type->model < 0 || !chosen[t] || type->spins || type->module_type >= 0)
+		if (!chosen[t] || type->spins || type->module_type >= 0 || !objects_need_type(objects, t))
 		{
 			continue;
 		}

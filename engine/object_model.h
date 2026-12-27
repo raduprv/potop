@@ -167,6 +167,9 @@ typedef struct
 	int spot_count;
 	object_file_spot_t spots[OBJECT_FILE_MAX_SPOTS];
 	bool lods;                     // any of its materials has levels of detail
+	// Only its name known yet: its file is loaded when an object of it first
+	// comes (objects_need_type). Nothing else of it is told until then
+	bool waiting;
 	bool still;                    // OBJECT_FILE_STILL: the wind leaves it be
 	// A plant's own wind (its first plant material's, object_format.h): its
 	// type's in objects.ini win where they are given
@@ -321,6 +324,8 @@ void object_texture_cache_stream_statistics(const object_texture_cache_t *cache,
 // Loads a model from the data directory; its textures come from the cache
 // (loaded on first use). Returns false (after logging why) if anything is
 // missing or malformed.
+// Whether there is a file to load it from
+bool object_model_file_exists(const char *relative_path);
 bool object_model_load(object_model_t *model, const char *relative_path, object_texture_cache_t *cache);
 // Frees the model's buffers; the textures belong to the cache
 void object_model_destroy(object_model_t *model);

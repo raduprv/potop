@@ -172,10 +172,13 @@ void objects_touch(objects_t *objects, int instance_index)
 	}
 }
 
-// The model loaded from path (relative to data/), loading it if it is new;
-// -1 if it cannot be loaded
-static int model_for_path(objects_t *objects, const char *path, int *failed)
+// The place of the model of path (relative to data/), a new one if it is
+// new: its file is there, and is loaded when first needed (load_waiting).
+// -1 if there is no such file
+static int model_for_path(objects_t *objects, const char *path, int *missing)
 {
+	object_model_t *model;
+
 	for (int m = 0; m < objects->model_count; m++)
 	{
 		if (SDL_strcmp(objects->models[m].name, path) == 0)
@@ -183,21 +186,89 @@ static int model_for_path(objects_t *objects, const char *path, int *failed)
 			return m;
 		}
 	}
-	uint64_t start = SDL_GetPerformanceCounter();
-
-	if (object_model_load(&objects->models[objects->model_count], path, &objects->textures))
+	if (!object_model_file_exists(path))
 	{
-		double milliseconds = 1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
-
-		// (the slow ones, for the start's log: a big texture, an atlas)
-		if (milliseconds >= 20.0)
-		{
-			SDL_Log("Objects: '%s' took %.0f ms (with its textures)", path, milliseconds);
-		}
-		return objects->model_count++;
+		SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Cannot read model '%s'", path);
+		(*missing)++;
+		return -1;
 	}
-	(*failed)++;
-	return -1;
+	model = &objects->models[objects->model_count];
+	SDL_strlcpy(model->name, path, sizeof(model->name));
+	model->waiting = true;
+	return objects->model_count++;
+}
+
+static void release_tables(objects_t *objects);
+static void set_model_in_pool(objects_t *objects, int model, bool in_pool);
+
+// A model waiting for its file, loaded. One that does not load is taken
+// from its types: they have none
+static void load_waiting(objects_t *objects, int m)
+{
+	object_model_t *model = &objects->models[m];
+	char path[OBJECT_MODEL_NAME_LENGTH];
+	float age = model->age;
+	float age_random = model->age_random;
+	float dirt_meters = model->dirt_meters;
+	uint64_t start = SDL_GetPerformanceCounter();
+	double seconds;
+
+	SDL_strlcpy(path, model->name, sizeof(path));
+	if (!object_model_load(model, path, &objects->textures))
+	{
+		SDL_zerop(model);
+		for (int t = 0; t < objects->types.type_count; t++)
+		{
+			object_type_t *type = &objects->types.types[t];
+
+			type->model = type->model == m ? -1 : type->model;
+			type->damaged_model = type->damaged_model == m ? -1 : type->damaged_model;
+			type->destroyed_model = type->destroyed_model == m ? -1 : type->destroyed_model;
+		}
+		return;
+	}
+	// (its type's, apply_type_ages)
+	model->age = age;
+	model->age_random = age_random;
+	model->dirt_meters = dirt_meters;
+	seconds = (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
+	objects->models_loaded++;
+	objects->models_seconds += seconds;
+	// (the slow ones, for the start's log: a big texture, an atlas)
+	if (seconds >= 0.02)
+	{
+		SDL_Log("Objects: '%s' took %.0f ms (with its textures)", path, 1000.0 * seconds);
+	}
+	// What was kept of the empty place: worked out again
+	objects->type_reaches_capacity = -1;
+	objects->window_types_capacity = -1;
+	set_model_in_pool(objects, m, false);
+	objects->impostors_pending = true;
+	release_tables(objects);
+}
+
+bool objects_need_type(objects_t *objects, int type)
+{
+	const object_type_t *wanted;
+
+	if (type < 0 || type >= objects->types.type_count)
+	{
+		return false;
+	}
+	wanted = &objects->types.types[type];
+	if (wanted->model >= 0 && objects->models[wanted->model].waiting)
+	{
+		load_waiting(objects, wanted->model);
+	}
+	if (wanted->damaged_model >= 0 && objects->models[wanted->damaged_model].waiting)
+	{
+		load_waiting(objects, wanted->damaged_model);
+	}
+	if (wanted->destroyed_model >= 0 && objects->models[wanted->destroyed_model].waiting)
+	{
+		load_waiting(objects, wanted->destroyed_model);
+	}
+	return wanted->model >= 0;
 }
 
 // The types' ages (objects.ini: age, age_random, dirt_meters) on their
@@ -287,13 +358,13 @@ static gpu_shader_t *load_material_shader(const char *name, uint32_t samplers, u
 	return gpu_load_shader(table_name, samplers, storage_buffers + (SDL_strstr(name, ".vert") != NULL ? 1u : 0u), uniform_buffers);
 }
 
-// Loads the models of all types (and their damaged and destroyed looks),
-// sharing one model between types that use the same file
-static void load_models(objects_t *objects)
+// The models of all types (and of their damaged and destroyed looks): a
+// place each, one for the types that use the same file, none loaded yet
+static void find_models(objects_t *objects)
 {
 	object_types_t *types = &objects->types;
 	size_t capacity = (size_t)SDL_max(3 * types->type_count, 1);
-	int failed = 0;
+	int missing = 0;
 
 	objects->models = SDL_calloc(capacity, sizeof(object_model_t));
 	if (objects->models == NULL)
@@ -316,13 +387,13 @@ static void load_models(objects_t *objects)
 			type->destroyed_model = -1;
 			continue;
 		}
-		type->model = model_for_path(objects, type->model_path, &failed);
-		type->damaged_model = type->damaged_model_path[0] != '\0' ? model_for_path(objects, type->damaged_model_path, &failed) : -1;
-		type->destroyed_model = type->destroyed_model_path[0] != '\0' ? model_for_path(objects, type->destroyed_model_path, &failed) : -1;
+		type->model = model_for_path(objects, type->model_path, &missing);
+		type->damaged_model = type->damaged_model_path[0] != '\0' ? model_for_path(objects, type->damaged_model_path, &missing) : -1;
+		type->destroyed_model = type->destroyed_model_path[0] != '\0' ? model_for_path(objects, type->destroyed_model_path, &missing) : -1;
 	}
 	apply_type_ages(objects);
-	SDL_Log("Objects: %d types in %d categories, %d models, %d textures%s", types->type_count, types->category_count,
-		objects->model_count, objects->textures.count, failed > 0 ? " (some models failed to load, see above)" : "");
+	SDL_Log("Objects: %d types in %d categories, %d models, each loaded when first needed%s", types->type_count, types->category_count,
+		objects->model_count, missing > 0 ? " (some have no file, see above)" : "");
 }
 
 // The occlusion culling's debug view (objects_draw_occlusion_debug): one
@@ -844,8 +915,8 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	objects->texture_full_meters = settings->render.texture_full_meters;
 	object_types_load(&objects->types);
 	trace_mark("objects.ini");
-	load_models(objects);
-	trace_mark("models and textures");
+	find_models(objects);
+	trace_mark("the models' files looked for");
 	objects->impostors_enabled = settings->objects.impostors;
 	objects->plant_impostors = settings->objects.plant_impostors;
 	objects->lod_enabled = settings->objects.lod;
@@ -1717,55 +1788,75 @@ void objects_update_impostors(objects_t *objects)
 	}
 }
 
-#define THUMBNAILS_PER_FRAME 12
+// The pictures' work stops for the frame past this long (seconds), and goes
+// on in the next: models are loaded for them
+#define THUMBNAILS_SECONDS 0.05
 
 void objects_update_thumbnails(objects_t *objects)
 {
-	uint8_t *picture;
-	int made = 0;
+	uint8_t *picture = NULL;
+	uint64_t start = SDL_GetPerformanceCounter();
 
-	if (!objects->thumbnails_wanted || objects->thumbnails_made >= objects->model_count || gpu.device == NULL)
+	if (!objects->thumbnails_wanted || gpu.device == NULL)
 	{
 		return;
 	}
 	if (objects->thumbnail_capacity < objects->model_count)
 	{
+		size_t more = (size_t)(objects->model_count - objects->thumbnail_capacity);
 		gpu_texture_t **grown = SDL_realloc(objects->thumbnails, sizeof(gpu_texture_t *) * (size_t)objects->model_count);
+		uint8_t *grown_states;
 
 		if (grown == NULL)
 		{
 			return;
 		}
-		SDL_memset(grown + objects->thumbnail_capacity, 0, sizeof(gpu_texture_t *) * (size_t)(objects->model_count - objects->thumbnail_capacity));
 		objects->thumbnails = grown;
+		grown_states = SDL_realloc(objects->thumbnail_states, (size_t)objects->model_count);
+		if (grown_states == NULL)
+		{
+			return;
+		}
+		objects->thumbnail_states = grown_states;
+		SDL_memset(grown + objects->thumbnail_capacity, 0, sizeof(gpu_texture_t *) * more);
+		SDL_memset(grown_states + objects->thumbnail_capacity, 0, more);
 		objects->thumbnail_capacity = objects->model_count;
 	}
-	picture = SDL_malloc((size_t)IMPOSTOR_THUMBNAIL_PIXELS * IMPOSTOR_THUMBNAIL_PIXELS * 4);
-	if (picture == NULL)
+	for (int m = 0; m < objects->model_count
+		&& (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency() < THUMBNAILS_SECONDS; m++)
 	{
-		return;
-	}
-	while (objects->thumbnails_made < objects->model_count && made < THUMBNAILS_PER_FRAME)
-	{
-		int m = objects->thumbnails_made;
+		impostor_geometry_t geometry;
 
+		if (objects->thumbnail_states[m] != OBJECT_THUMBNAIL_ASKED)
+		{
+			continue;
+		}
+		if (objects->models[m].waiting)
+		{
+			load_waiting(objects, m);
+		}
 		// (of its textures whole: asked for, and it waits for them)
-		if (objects->thumbnails[m] == NULL && objects->models[m].geometry && !model_textures_whole(objects, m))
+		if (objects->models[m].geometry && !model_textures_whole(objects, m))
 		{
 			want_model_whole(objects, m, 2u, true);
 			break;
 		}
+		if (picture == NULL)
+		{
+			picture = SDL_malloc((size_t)IMPOSTOR_THUMBNAIL_PIXELS * IMPOSTOR_THUMBNAIL_PIXELS * 4);
+			if (picture == NULL)
+			{
+				return;
+			}
+		}
 		want_model_whole(objects, m, 2u, false);
-		objects->thumbnails_made++;
-		impostor_geometry_t geometry;
-
-		if (objects->thumbnails[m] == NULL && objects->models[m].geometry && baker_takes_model(objects, m, &geometry)
+		objects->thumbnail_states[m] = OBJECT_THUMBNAIL_DONE;
+		if (objects->models[m].geometry && baker_takes_model(objects, m, &geometry)
 			&& impostor_make_thumbnail(&objects->impostor_baker, &objects->models[m], picture))
 		{
 			objects->thumbnails[m] = object_texture_upload(picture, IMPOSTOR_THUMBNAIL_PIXELS, IMPOSTOR_THUMBNAIL_PIXELS);
 		}
 		objects->impostor_baker.geometry = NULL;
-		made++;
 	}
 	SDL_free(picture);
 }
@@ -2212,6 +2303,7 @@ void objects_destroy(objects_t *objects)
 	gpu_group_release(objects->impostor_shadow_group);
 	gpu_group_release(objects->occlusion_debug_group);
 	SDL_free(objects->thumbnails);
+	SDL_free(objects->thumbnail_states);
 
 	SDL_zerop(objects);
 }
@@ -2932,11 +3024,7 @@ bool objects_add_lifted(objects_t *objects, const terrain_t *terrain, int type, 
 	object_instance_t *instance;
 	float map_meters = (float)terrain->size * terrain->cell_size_meters;
 
-	if (type < 0 || type >= objects->types.type_count || objects->types.types[type].model < 0)
-	{
-		return false;
-	}
-	if (x < 0.0f || z < 0.0f || x >= map_meters || z >= map_meters)
+	if (x < 0.0f || z < 0.0f || x >= map_meters || z >= map_meters || !objects_need_type(objects, type))
 	{
 		return false;
 	}
@@ -3210,7 +3298,7 @@ bool objects_retype(objects_t *objects, int index, int type)
 {
 	object_instance_t *instance;
 
-	if (index < 0 || index >= objects->instance_count || type < 0 || type >= objects->types.type_count || objects->types.types[type].model < 0)
+	if (index < 0 || index >= objects->instance_count || !objects_need_type(objects, type))
 	{
 		return false;
 	}
@@ -5096,6 +5184,7 @@ static bool upload_tables(objects_t *objects)
 					// ten times a second while a building breaks, it filled the log)
 					if (!objects->draws_told)
 					{
+						SDL_Log("Objects: %d of the files' models loaded so far, in %.2f s", objects->models_loaded, objects->models_seconds);
 						SDL_Log("Objects: %d of %d draws go into the shadows in one call; the buildings' %d in %d calls (one a material) for the camera",
 							objects->shadow_batch_count, material_draws, objects->building_batch_count, runs);
 						objects->draws_told = true;

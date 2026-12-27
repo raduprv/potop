@@ -3102,6 +3102,25 @@ bool object_model_load(object_model_t *model, const char *relative_path, object_
 	return loaded;
 }
 
+bool object_model_file_exists(const char *relative_path)
+{
+	size_t length = SDL_strlen(relative_path);
+
+	if (file_io_data_file_exists(relative_path))
+	{
+		return true;
+	}
+	// (named .e3d in objects.ini, a .pobj of the same name comes first)
+	if (length > 4 && SDL_strcmp(relative_path + length - 4, ".e3d") == 0 && length < OBJECT_MODEL_NAME_LENGTH)
+	{
+		char own[OBJECT_MODEL_NAME_LENGTH + 8];
+
+		SDL_snprintf(own, sizeof(own), "%.*s.pobj", (int)(length - 4), relative_path);
+		return file_io_data_file_exists(own);
+	}
+	return false;
+}
+
 static bool load_model(object_model_t *model, const char *relative_path, object_texture_cache_t *cache)
 {
 	size_t length = SDL_strlen(relative_path);

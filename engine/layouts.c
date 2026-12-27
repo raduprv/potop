@@ -734,7 +734,7 @@ static void place_object(place_context_t *context, const frame_t *frame, const l
 	float unused_yaw;
 	float lift = part->lift_minimum + (part->lift_maximum - part->lift_minimum) * random_float(context->random);
 
-	if (type < 0)
+	if (!objects_need_type(context->objects, type))
 	{
 		return;
 	}
@@ -846,7 +846,7 @@ static void lay_fence_side(place_context_t *context, const layout_part_t *part, 
 		float extent_z;
 		float piece_length;
 
-		if (type < 0 || context->objects->types.types[type].model < 0)
+		if (!objects_need_type(context->objects, type))
 		{
 			continue;
 		}
@@ -907,7 +907,7 @@ static void place_fence_post(place_context_t *context, const frame_t *frame, con
 {
 	int type = pick_choice(&part->posts, context->random);
 
-	if (type < 0 || context->objects->types.types[type].model < 0)
+	if (!objects_need_type(context->objects, type))
 	{
 		return;
 	}
@@ -1010,7 +1010,7 @@ static void place_lifted(place_context_t *context, const frame_t *frame, int typ
 	float x;
 	float z;
 
-	if (definition->model < 0)
+	if (!objects_need_type(context->objects, type))
 	{
 		return;
 	}
@@ -1036,14 +1036,14 @@ static void place_stack(place_context_t *context, frame_t *frame, const layout_p
 	float height;
 	float lift = part->lift_minimum;
 
-	if (type < 0 || context->objects->types.types[type].model < 0)
+	if (!objects_need_type(context->objects, type))
 	{
 		return;
 	}
 	definition = &context->objects->types.types[type];
 	model = &context->objects->models[definition->model];
 	height = (model->bounds_maximum.y - model->bounds_minimum.y) * scale;
-	if (part->support_type >= 0 && context->objects->types.types[part->support_type].model >= 0)
+	if (objects_need_type(context->objects, part->support_type))
 	{
 		const object_model_t *support = &context->objects->models[context->objects->types.types[part->support_type].model];
 		float extent_x = model->bounds_maximum.x - model->bounds_minimum.x;

@@ -894,6 +894,7 @@ void populate_map_categories(objects_t *objects, const terrain_t *terrain, const
 					continue;
 				}
 				// Its crown's room among its layer's, and the trees' shade
+				objects_need_type(objects, t);
 				crown = type_crown(objects, type, scale);
 				if (!canopy_check(&context, x, z, crown, layer, &shade))
 				{

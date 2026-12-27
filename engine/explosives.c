@@ -564,7 +564,7 @@ bool explosives_throw(explosives_t *explosives, world_t *world, int type_index, 
 	{
 		slot = explosives->grenades[i].used ? -1 : i;
 	}
-	if (model_type < 0 || objects->types.types[model_type].model < 0 || slot < 0)
+	if (slot < 0 || !objects_need_type(objects, model_type))
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Explosives: %s cannot be thrown (no objects.ini type \"%s\", or too many in the air)", type->name,
 			type->model);
@@ -970,7 +970,7 @@ uint32_t explosives_place(explosives_t *explosives, world_t *world, int type_ind
 	{
 		slot = explosives->grenades[i].used ? -1 : i;
 	}
-	if (model_type < 0 || objects->types.types[model_type].model < 0 || slot < 0)
+	if (slot < 0 || !objects_need_type(objects, model_type))
 	{
 		SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Explosives: %s cannot be put down (no objects.ini type \"%s\", or too many)", type->name, type->model);
 		return 0;
