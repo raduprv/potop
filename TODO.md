@@ -500,5 +500,20 @@ things come first.
 - Then the real map, with all the leafy trees grown so.
 - The bear: its fur's shells draw the whole skin (67 thousand triangles)
   again each; the shells on a coarse mesh, and levels of detail for animals.
-- The trees in a cloud's shadow come out near black beside the grass: is the
-  crown's shade counted twice (the grown one and the sky's map)?
+
+## Which way an object is seen from at all, by rays (talked over 28 Dec; Radu's idea)
+
+A console command (visibility bake) on a card with rays, saved with the map
+(a word an object, in objects.bin's order): for each tree and large bush, for each of 8
+directions, from how many meters on nine rays in ten are stopped (100 or 200
+m long, from some points of it, itself left out; sky_fill map's way of going
+through a whole map by patches). Seen from there it goes to its levels 2 and
+3 sooner, as in a wood now (wood_sides by a grid: it knows only of trees
+beside it, not of hills and houses).
+- Not to leave anything out altogether: 8 directions are 40 m apart at 50 m,
+  and mushrooms would vanish down a path. HiZ does that part, but not
+  through leaves.
+- Not worth it yet: a thousand oaks, all at level 3 against each by its
+  distance, were 0.7 ms apart (28 Dec); that is the most it could ever give
+  there, and the grid has some of it already.
+- What is cut down or broken: all within the rays' length back to "seen".

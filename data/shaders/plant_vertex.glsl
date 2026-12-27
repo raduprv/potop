@@ -198,6 +198,16 @@ float plant_sky_light(vec3 position, float above)
 	return sky_seen(sky_seen_raw_above(position.xz, above, false));
 }
 
+// A leaf's sky light, its crown's own shade (shade: grown with the plant)
+// multiplying it later: the map has the crown in it too, and the two are of
+// the same leaves. The darker of them is what is left, not one times the
+// other: in a cloud's shadow, with the sky's light alone, the crowns came
+// out near black
+float leaf_sky_light(float seen, float shade)
+{
+	return shade > 1e-3 ? min(seen / min(shade, 1.0), 1.0) : seen;
+}
+
 vec3 rotate(vec4 rotation, vec3 vector)
 {
 	vec3 twice_cross = 2.0 * cross(rotation.xyz, vector);
@@ -360,6 +370,10 @@ void main()
 	crown_depth = abs(model_tangent.w);
 #endif
 #endif
+	if (cut_out.x > 0.5)
+	{
+		sky_light = leaf_sky_light(sky_light, crown_depth);
+	}
 	texture_uv = model_uv;
 	fade = instance_fade;
 	// A small offset along the normal keeps lit faces from shadowing

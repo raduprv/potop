@@ -82,6 +82,13 @@ void main()
 
 	impostor_basis(eye_direction, right, up);
 	sky_light = sky_seen(sky_seen_raw_above(center.xz, center.y - instance_placement.y, false));
+	// (a plant's crown's own shade is in its picture already: the darker of
+	// the two, as plant_vertex.glsl's leaf_sky_light. In the picture an outer
+	// leaf's shade, some 0.65, counts 0.375 and 0.625 times itself)
+	if (picture.y < 0.0)
+	{
+		sky_light = min(sky_light / 0.78, 1.0);
+	}
 	// A little larger than the sphere: seen from near, its outline is
 	// wider than its radius. Only as wide as its pictures are covered
 	// (picture.x's fraction, objects.c: a tall tree a third of its sphere;
