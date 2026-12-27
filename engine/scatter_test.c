@@ -153,12 +153,12 @@ static const tuft_kind_t kinds[KIND_COUNT] =
 	{ 8, 5, 0.030f, 0.12f, 0.18f, 0.0187f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
 	{ 10, 7, 0.050f, 0.08f, 0.18f, 0.0103f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
 	{ 13, 8, 0.040f, 0.05f, 0.07f, 0.0086f, 4.0f, 32.0f, 0.55f, 0.22f, 0.0f, false, 0 },
-	{ 22, 10, 0.055f, 0.15f, 0.20f, 0.0062f, 3.0f, 30.0f, 0.55f, 1.0f, 0.14f, false, 2 },
-	{ 14, 9, 0.045f, 0.045f, 0.07f, 0.0064f, 8.0f, 46.0f, 0.40f, 1.0f, 0.10f, false, 0 },
-	{ 13, 8, 0.050f, 0.11f, 0.16f, 0.0064f, 38.0f, 46.0f, 0.50f, 1.0f, 0.42f, false, 1 },
+	{ 44, 14, 0.075f, 0.09f, 0.08f, 0.0060f, 3.0f, 44.0f, 0.50f, 1.0f, 0.08f, false, 0 },
+	{ 26, 10, 0.055f, 0.045f, 0.05f, 0.0062f, 6.0f, 50.0f, 0.40f, 1.0f, 0.05f, false, 0 },
+	{ 30, 10, 0.070f, 0.08f, 0.07f, 0.0062f, 24.0f, 52.0f, 0.50f, 1.0f, 0.25f, false, 0 },
 	// (always of the last level: three in ten of these, each 3.3 times as wide)
 	{ 38, 10, 0.75f, 0.22f, 0.30f, 0.0215f, 4.0f, 24.0f, 0.45f, 0.12f, 0.0f, false, 0 },
-	{ 36, 10, 0.75f, 0.13f, 0.20f, 0.0110f, 4.0f, 36.0f, 0.50f, 1.0f, 0.0f, false, 0 },
+	{ 36, 10, 0.75f, 0.09f, 0.09f, 0.0150f, 4.0f, 40.0f, 0.50f, 1.0f, 0.0f, false, 0 },
 };
 
 // What is laid round the eye in tiles of its own: the tufts, and past them
@@ -534,8 +534,11 @@ static void add_blade(tuft_mesh_t *mesh, uint32_t shape_first, const blade_t *bl
 static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int shape, int level)
 {
 	// (together they cover as much at every level)
-	static const float blade_share[LEVEL_COUNT] = { 1.0f, 0.55f, 0.30f };
-	static const float wider[LEVEL_COUNT] = { 1.0f, 1.8f, 3.3f };
+	static const float blade_shares[2][LEVEL_COUNT] = { { 1.0f, 0.55f, 0.30f }, { 1.0f, 0.70f, 0.42f } };
+	static const float widths[2][LEVEL_COUNT] = { { 1.0f, 1.8f, 3.3f }, { 1.0f, 1.4f, 2.3f } };
+	// (an arid ground's stand alone, each change is seen: smaller ones)
+	const float *blade_share = blade_shares[look == &arid_look ? 1 : 0];
+	const float *wider = widths[look == &arid_look ? 1 : 0];
 	const tuft_kind_t *kind = &kinds[kind_index];
 	const vec3_t earth = color_of(look->earth[0], look->earth[1], look->earth[2]);
 	const vec3_t green = color_of(look->dark[0], look->dark[1], look->dark[2]);
@@ -554,10 +557,17 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 	for (int i = 0; i < blade_count; i++)
 	{
 		blade_t blade;
-		float around = random_between(0.0f, 2.0f * SDL_PI_F);
-		float from_middle = kind->foot_meters * SDL_sqrtf(random_unit());
+		float around;
+		float from_middle;
 		bool dry;
 
+		// (each blade's chances its own, whatever the blades before it
+		// drew: a further level's are the nearer's first ones, where they
+		// were. One run of chances for them all put them elsewhere at
+		// every level, and the tuft changed before the eye)
+		random_state = scatter_spot_hash(kind_index * 1009 + shape * 37 + 11, i * 53 + 7);
+		around = random_between(0.0f, 2.0f * SDL_PI_F);
+		from_middle = kind->foot_meters * SDL_sqrtf(random_unit());
 		SDL_zero(blade);
 		blade.foot = vec3_make(SDL_cosf(around) * from_middle, -0.004f - 0.06f * kind->foot_meters, SDL_sinf(around) * from_middle);
 		blade.azimuth = random_unit() < 0.3f ? heavy_side + random_between(-0.6f, 0.6f) : around + random_between(-0.9f, 0.9f);
@@ -587,6 +597,7 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 		blade_t stalk;
 
 		SDL_zero(stalk);
+		random_state = scatter_spot_hash(kind_index * 1009 + shape * 37 + 11, i * 53 + 100003);
 		stalk.tip_color = vec3_scale(stalk_color, random_between(0.8f, 1.15f));
 		stalk.foot_color = blend(earth, stalk.tip_color, 0.6f);
 		stalk.azimuth = random_between(0.0f, 2.0f * SDL_PI_F);

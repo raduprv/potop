@@ -40,6 +40,7 @@ layout(local_size_x = 64) in;
 // The shapes of a kind (the arid ground's clumps are the kind after the
 // meadow's)
 #define SHAPES_PER_KIND 6u
+#define ARID_NEARER 0.4
 
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2D variation_texture;     // clouds.glsl's
 layout(set = TEXTURE_SET, binding = 1) uniform sampler2D sky_occlusion_texture;
@@ -177,7 +178,8 @@ void main()
 	}
 	// (each its own distance to change at, about there: not all at a line)
 	float own = fract(bytes.y * 7.31 + bytes.z * 3.17);
-	float level_distance = away * (0.9 + 0.2 * own);
+	// (the arid ground's, alone on it, change farther off)
+	float level_distance = away * (0.9 + 0.2 * own) * (arid ? ARID_NEARER : 1.0);
 	uint level = clump ? 2u : level_distance < levels.x ? 0u : (level_distance < levels.y ? 1u : 2u);
 	uint draw = ((tuft.w >> 24u) * LEVEL_COUNT + level) * DRAW_WORDS;
 	uint own_place = atomicAdd(draws[draw + 1u], 1u);
