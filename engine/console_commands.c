@@ -2167,6 +2167,8 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		SDL_Log("Textures: %d of the models' %d are streamed, %d of them whole now; %.0f MB on the GPU of %.0f MB whole (streaming %s, whole within %.0f m)",
 			streamed, potop->world.objects.textures.count, whole, megabytes, whole_megabytes,
 			potop->world.objects.textures.streaming ? "on" : "off", (double)potop->world.objects.texture_full_meters);
+		// (and who holds the large ones there)
+		objects_log_textures(&potop->world.objects);
 	}
 	else if (SDL_strcmp(command, "farshadow") == 0)
 	{

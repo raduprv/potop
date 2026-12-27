@@ -1311,5 +1311,9 @@ void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, f
 // baked; one texture at a time is changed, and every model pointed at the
 // new one
 void objects_stream_textures(objects_t *objects);
+// Who holds the textures' large levels on the GPU, to the log: the
+// megabytes for each reason, and the largest ones with the model that asks
+// for each (the console's textures)
+void objects_log_textures(const objects_t *objects);
 
 #endif

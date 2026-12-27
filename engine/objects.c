@@ -1370,6 +1370,136 @@ static void want_model_whole(objects_t *objects, int m, uint8_t reason, bool wan
 // The wants are told again every this many frames (a few thousand lookups)
 #define TEXTURE_WANT_FRAMES 8
 
+// Why a texture is as large as it is (objects_log_textures)
+typedef enum
+{
+	HELD_BY_NAME,                     // someone keeps its pointer: never made smaller
+	HELD_BY_LOOSE,                    // a loose object's model: taken for near wherever it is
+	HELD_WHOLE,                       // a picture of the model waits for it, or someone else draws with it
+	HELD_NEAR,                        // something in view is near
+	HELD_WAITING,                     // nothing asks for it so large: to be made smaller
+	HELD_REASONS
+} texture_held_t;
+
+typedef struct
+{
+	int entry;
+	size_t bytes;
+	texture_held_t reason;
+	int model;
+	float distance;
+} held_texture_t;
+
+static int SDLCALL compare_held_textures(const void *a, const void *b)
+{
+	const held_texture_t *first = a;
+	const held_texture_t *second = b;
+
+	return first->bytes < second->bytes ? 1 : (first->bytes > second->bytes ? -1 : first->entry - second->entry);
+}
+
+void objects_log_textures(const objects_t *objects)
+{
+	static const char *const reasons[HELD_REASONS] =
+	{
+		"kept by name (never made smaller)", "of loose objects (taken for near wherever they are)", "wanted whole (a picture waits, or drawn by others)",
+		"of something near, in view", "asked for by nothing so large: to be made smaller",
+	};
+	const object_texture_cache_t *cache = &objects->textures;
+	held_texture_t *held = SDL_calloc((size_t)SDL_max(cache->count, 1), sizeof(held_texture_t));
+	size_t bytes[HELD_REASONS] = { 0 };
+	int counts[HELD_REASONS] = { 0 };
+	size_t small_bytes = 0;
+	int held_count = 0;
+
+	if (held == NULL)
+	{
+		return;
+	}
+	for (int i = 0; i < cache->count; i++)
+	{
+		const object_texture_entry_t *entry = &cache->entries[i];
+		size_t least = 0;
+		size_t now = object_texture_entry_bytes(entry, &least);
+		held_texture_t *one = &held[held_count];
+
+		if (now <= least)
+		{
+			small_bytes += now;
+			continue;
+		}
+		one->entry = i;
+		one->bytes = now;
+		one->model = -1;
+		one->distance = FLT_MAX;
+		one->reason = entry->pinned ? HELD_BY_NAME : HELD_WAITING;
+		// (the model that asks for it the largest)
+		for (int m = 0; m < objects->model_count && !entry->pinned && entry->wanted <= entry->left_out; m++)
+		{
+			const object_model_t *model = &objects->models[m];
+			bool uses = false;
+			float distance = objects->model_distance != NULL && m < objects->model_distance_capacity ? objects->model_distance[m] : 0.0f;
+			texture_held_t reason = HELD_NEAR;
+
+			for (int k = 0; k < model->material_count && !uses; k++)
+			{
+				const object_material_t *material = &model->materials[k];
+
+				uses = material->texture == entry->texture || material->normal_texture == entry->texture || material->orm_texture == entry->texture
+					|| material->emissive_texture == entry->texture;
+			}
+			if (!uses)
+			{
+				continue;
+			}
+			// (nearest in view first; else what takes it for near)
+			if (distance == FLT_MAX || distance > 0.0f)
+			{
+				if (objects->loose_valid && objects->loose_models != NULL && m < objects->loose_model_count && objects->loose_models[m] != 0)
+				{
+					distance = 0.0f;
+					reason = HELD_BY_LOOSE;
+				}
+				else if (m < objects->textures_whole_wanted_capacity && objects->textures_whole_wanted[m] != 0)
+				{
+					distance = 0.0f;
+					reason = HELD_WHOLE;
+				}
+			}
+			if (distance < one->distance)
+			{
+				one->distance = distance;
+				one->model = m;
+				one->reason = reason;
+			}
+		}
+		bytes[one->reason] += now;
+		counts[one->reason]++;
+		held_count++;
+	}
+	for (int r = 0; r < HELD_REASONS; r++)
+	{
+		SDL_Log("  %8.1f MB  %4d x  %s", (double)bytes[r] / 1048576.0, counts[r], reasons[r]);
+	}
+	SDL_Log("  %8.1f MB  %4d x  small already", (double)small_bytes / 1048576.0, cache->count - held_count);
+	SDL_qsort(held, (size_t)held_count, sizeof(held_texture_t), compare_held_textures);
+	for (int i = 0; i < SDL_min(held_count, 30); i++)
+	{
+		const object_texture_entry_t *entry = &cache->entries[held[i].entry];
+		char asker[OBJECT_MODEL_NAME_LENGTH + 64] = "";
+
+		if (held[i].model >= 0)
+		{
+			SDL_snprintf(asker, sizeof(asker), ": %s, %.0f m", objects->models[held[i].model].name, (double)held[i].distance);
+		}
+		SDL_Log("  %6.1f MB  %4u x %-4u  %s  [%s%s]", (double)held[i].bytes / 1048576.0, SDL_max(entry->width >> entry->left_out, 1u),
+			SDL_max(entry->height >> entry->left_out, 1u), entry->path,
+			held[i].reason == HELD_BY_NAME ? "by name" : (held[i].reason == HELD_BY_LOOSE ? "loose" : (held[i].reason == HELD_WHOLE ? "whole"
+				: (held[i].reason == HELD_NEAR ? "near" : "to be made smaller"))), asker);
+	}
+	SDL_free(held);
+}
+
 void objects_stream_textures(objects_t *objects)
 {
 	double seconds = (double)SDL_GetTicksNS() * 1e-9;

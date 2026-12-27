@@ -1525,6 +1525,17 @@ static size_t entry_bytes_from(const object_texture_entry_t *entry, uint32_t fir
 	return bytes;
 }
 
+size_t object_texture_entry_bytes(const object_texture_entry_t *entry, size_t *least_out)
+{
+	if (entry->blocks_file[0] == '\0')
+	{
+		*least_out = 0;
+		return 0;
+	}
+	*least_out = entry_bytes_from(entry, texture_cache_levels_most_left_out(entry->width, entry->height, entry->level_count));
+	return entry_bytes_from(entry, entry->left_out);
+}
+
 bool object_texture_cache_take_change(object_texture_cache_t *cache, SDL_GPUTexture **old_out, SDL_GPUTexture **new_out)
 {
 	if (cache->changed_count <= 0)

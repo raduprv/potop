@@ -307,6 +307,8 @@ gpu_texture_t *object_texture_cache_pin(object_texture_cache_t *cache, gpu_textu
 // how many of its levels are left out, what is wanted of it, whether it is
 // streamed or why not (the console's "textures <text>")
 void object_texture_cache_log(const object_texture_cache_t *cache, const char *text);
+// Its bytes on the GPU now, and how small it could be let down to
+size_t object_texture_entry_bytes(const object_texture_entry_t *entry, size_t *least_out);
 void object_texture_cache_want_none(object_texture_cache_t *cache);
 void object_texture_cache_want(object_texture_cache_t *cache, gpu_texture_t *texture, uint32_t left_out);
 bool object_texture_cache_whole(object_texture_cache_t *cache, gpu_texture_t *texture);
