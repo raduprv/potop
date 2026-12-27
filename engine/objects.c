@@ -637,6 +637,12 @@ static bool create_model_pipelines(objects_t *objects)
 				lit.depth_write = false;
 				lit.depth_compare = SDL_GPU_COMPAREOP_EQUAL;
 				objects->plant_leaves_lit_pipeline = gpu_make_pipeline(&lit, "plants' leaves (lit after their depth)");
+				// (the far foliage's triangles: the same shader, which
+				// discards nothing, their own depth tested and written
+				// before it runs)
+				lit.depth_write = true;
+				lit.depth_compare = info.depth_compare;
+				objects->plant_leaf_triangles_pipeline = gpu_make_pipeline(&lit, "plants' far leaves (triangles)");
 				gpu_release_shader(lit_fragment);
 			}
 		}
@@ -2002,10 +2008,11 @@ void objects_destroy(objects_t *objects)
 		gpu_release_pipeline(objects->shadow_pipeline);
 	}
 	{
-		gpu_pipeline_t *plant_pipelines[6] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
-			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1], objects->plant_leaves_lit_pipeline };
+		gpu_pipeline_t *plant_pipelines[7] = { objects->plant_pipeline, objects->plant_alpha_pipeline, objects->plant_shadow_pipeline,
+			objects->plant_depth_pipelines[0], objects->plant_depth_pipelines[1], objects->plant_leaves_lit_pipeline,
+			objects->plant_leaf_triangles_pipeline };
 
-		for (int i = 0; i < 6; i++)
+		for (int i = 0; i < 7; i++)
 		{
 			if (plant_pipelines[i] != NULL)
 			{
@@ -4067,11 +4074,11 @@ typedef struct
 	int32_t box[4];                    // the pass's reach in cells: its first column and row, its columns, its rows
 	int32_t extra_ranges[4];           // the loose objects' range of the order, the tail's
 	float view_reach[4];               // the view's middle (x, z) and its distance (0: none), the camera's passes
-	int32_t class_first[8];            // where each class's draws start among the ordered ones (the pass's kind's)
+	int32_t class_first[12];           // where each class's draws start among the ordered ones (the pass's kind's)
 	float under_water[4];              // x: what lies wholly under the water farther than this (m) is not drawn (0: all is); y: the map's cell (m); z: its cells a side; w: the mirror's plane's height (m)
 } cull_uniforms_t;
 
-SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS + 64 + 80 + 32 + 16);
+SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS + 64 + 80 + 48 + 16);
 
 // Levels of detail (objects_cull.comp): each model's objects counted per
 // level, its impostors after; a model's four vec4s in the model table
@@ -4099,7 +4106,7 @@ static const float lod_base_pixels[3] = { 300.0f, 120.0f, 50.0f };
 // is drawn in with the texture table, one a pipeline; for the camera in
 // bits 16 to 19 of its flags, for the shadow maps in bits 20 to 23. A
 // draw not of the shared buffers is in none, and drawn alone
-#define DRAW_CLASSES 8
+#define DRAW_CLASSES 9
 #define DRAW_IN_NO_CLASS 15u
 #define DRAW_CLASS_CAMERA_SHIFT 16
 #define DRAW_CLASS_SHADOW_SHIFT 20
@@ -4762,7 +4769,9 @@ static bool upload_tables(objects_t *objects)
 			models[MODEL_FLOATS * m + 9] = SDL_max(model->bounds_maximum.y - model->bounds_minimum.y, 1.6f * model->horizontal_radius);
 			for (int k = 0; k < model->material_count; k++)
 			{
-				if (model->materials[k].lod_meshes && !whole)
+				// (the far leaves' triangles alone: the plant's levels are
+				// still by its height)
+				if (model->materials[k].lod_meshes && !model->materials[k].leaf_triangles && !whole)
 				{
 					models[MODEL_FLOATS * m + 8] = 2.0f;
 					SDL_memcpy(&models[MODEL_FLOATS * m + 9], model->lod_errors, sizeof(float) * 3);
@@ -6899,6 +6908,7 @@ typedef enum
 {
 	DRAW_OTHERS,                      // all but the plants (the camera's: and the props)
 	DRAW_PLANTS,
+	DRAW_LEAF_TRIANGLES,              // the camera's only: the plants' far foliage as triangles (the shadows draw them with the plants' wood)
 	DRAW_PROPS,                       // the camera's only (the shadows draw them with the others)
 	DRAW_BUILDINGS,                   // the same
 	DRAW_CUT_OUT_ONE_SIDED,           // the camera's alpha tested: a building's, not double sided (its details)
@@ -6942,7 +6952,7 @@ static void wind_block(const objects_t *objects, int model_index, const object_m
 	out[9] = model_index < objects->model_wind_count ? objects->model_wind[3 * model_index + 1] : 0.0f;
 	out[10] = model->bounds_minimum.y;
 	out[11] = model->bounds_maximum.y - model->bounds_minimum.y;
-	out[12] = material->alpha_tested ? 1.0f : 0.0f;
+	out[12] = material->alpha_tested || material->leaf_triangles ? 1.0f : 0.0f;
 	out[13] = 0.0f;
 	out[14] = model_index < objects->model_wind_count ? objects->model_wind[3 * model_index + 2] : 0.0f;
 	out[15] = detail;
@@ -7236,7 +7246,7 @@ static bool camera_cut_out(const object_material_t *material)
 
 static uint8_t draw_class(bool camera, bool alpha_tested, bool plants, draw_kind_t kind)
 {
-	return (uint8_t)((alpha_tested ? 1u : 0u) | (plants ? 2u : 0u) | (camera && !plants ? (uint32_t)kind << 2 : 0u));
+	return (uint8_t)((alpha_tested ? 1u : 0u) | (plants ? 2u : 0u) | (camera && (!plants || kind == DRAW_LEAF_TRIANGLES) ? (uint32_t)kind << 2 : 0u));
 }
 
 // Each draw's class for the pass prepared, once before its draw_models
@@ -7278,7 +7288,8 @@ static void classify_draws(objects_t *objects)
 			continue;
 		}
 		objects->draw_classes[d] = draw_class(camera, camera ? camera_cut_out(material) : material->alpha_tested, plants,
-			camera && !plants ? camera_draw_kind(objects, model, material) : DRAW_OTHERS);
+			!camera ? DRAW_OTHERS : (!plants ? camera_draw_kind(objects, model, material)
+				: (material->leaf_triangles ? DRAW_LEAF_TRIANGLES : DRAW_PLANTS)));
 	}
 }
 
@@ -7507,7 +7518,7 @@ static void refresh_draw_records(objects_t *objects)
 				float wind_uniforms[16];
 				float fragment_words[8] =
 				{
-					material->moss, material->tips, material->alpha_tested ? 1.0f : 0.0f, material->lighting_normals ? 1.0f : 0.0f,
+					material->moss, material->tips, material->alpha_tested || material->leaf_triangles ? 1.0f : 0.0f, material->lighting_normals ? 1.0f : 0.0f,
 					objects->pbr_shading && material->shaded ? 1.0f : 0.0f, 0.0f, material->snow_cover ? 1.0f : 0.0f, 0.0f,
 				};
 
@@ -7600,7 +7611,7 @@ static uint32_t camera_class(bool alpha_tested, bool plants, draw_kind_t kind)
 {
 	if (plants)
 	{
-		return alpha_tested ? 6u : 3u;
+		return kind == DRAW_LEAF_TRIANGLES ? 8u : (alpha_tested ? 6u : 3u);
 	}
 	if (!alpha_tested)
 	{
@@ -7660,7 +7671,8 @@ static void assign_draw_classes(objects_t *objects, uint32_t *draws)
 
 			if ((draws[4 * d + 3] & DRAW_POOLED_CAMERA) != 0u)
 			{
-				camera = camera_class(camera_cut_out(material), plants, plants ? DRAW_PLANTS : camera_draw_kind(objects, model, material));
+				camera = camera_class(camera_cut_out(material), plants, !plants ? camera_draw_kind(objects, model, material)
+					: (material->leaf_triangles ? DRAW_LEAF_TRIANGLES : DRAW_PLANTS));
 			}
 			if ((draws[4 * d + 3] & DRAW_POOLED) != 0u)
 			{
@@ -7689,7 +7701,7 @@ static void assign_draw_classes(objects_t *objects, uint32_t *draws)
 	}
 	if (!objects->classes_told)
 	{
-		SDL_Log("Objects: of %d draws, %d go into the camera's eight calls and %d are made one by one; %d into a shadow map's four calls, %d one by one",
+		SDL_Log("Objects: of %d draws, %d go into the camera's nine calls and %d are made one by one; %d into a shadow map's four calls, %d one by one",
 			objects->draw_count, classed_draws[0], objects->unclassed_count[0], classed_draws[1], objects->unclassed_count[1]);
 		objects->classes_told = true;
 	}
@@ -7728,7 +7740,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 {
 	int draw_calls = 0;
 	int bound_model = -1;
-	bool plants = kind == DRAW_PLANTS;
+	bool plants = kind == DRAW_PLANTS || kind == DRAW_LEAF_TRIANGLES;
 	bool buildings = kind == DRAW_BUILDINGS;
 	material_uniforms_t material_uniforms;
 
@@ -7905,6 +7917,10 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		material = &model->materials[objects->draw_materials[d]];
 		if ((camera_drawn(objects->prepared_pass) ? camera_cut_out(material) : material->alpha_tested) != alpha_pass
 			|| material->texture == NULL || model->plant != plants)
+		{
+			continue;
+		}
+		if (camera_drawn(objects->prepared_pass) && plants && material->leaf_triangles != (kind == DRAW_LEAF_TRIANGLES))
 		{
 			continue;
 		}
@@ -8315,14 +8331,15 @@ static const object_material_t *plant_material(const objects_t *objects, int typ
 	for (int k = 0; k < model->material_count && material == NULL; k++)
 	{
 		if (model->materials[k].alpha_tested == cut_out && model->materials[k].texture != NULL && !model->materials[k].fruit
-			&& !model->materials[k].snow_cover && (cut_out || !model->materials[k].solid))
+			&& !model->materials[k].leaf_triangles && !model->materials[k].snow_cover && (cut_out || !model->materials[k].solid))
 		{
 			material = &model->materials[k];
 		}
 	}
 	for (int k = 0; k < model->material_count && material == NULL; k++)
 	{
-		if (model->materials[k].alpha_tested == cut_out && model->materials[k].texture != NULL && !model->materials[k].snow_cover)
+		if (model->materials[k].alpha_tested == cut_out && model->materials[k].texture != NULL && !model->materials[k].leaf_triangles
+			&& !model->materials[k].snow_cover)
 		{
 			material = &model->materials[k];
 		}
@@ -8402,6 +8419,11 @@ static void draw_plant_leaves(objects_t *objects, gpu_render_pass_t *pass, bool 
 		gpu_timer_mark_begin(GPU_PASS_PLANT_LEAVES);
 		gpu_timer_count_begin(GPU_PASS_PLANT_LEAVES);
 	}
+	// (the far ones' triangles first: they hide what is behind them, and
+	// cost a card nothing where something hides them)
+	gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1]
+		: (objects->plant_leaf_triangles_pipeline != NULL ? objects->plant_leaf_triangles_pipeline : objects->plant_alpha_pipeline));
+	objects->draw_call_count += draw_models(objects, pass, false, DRAW_LEAF_TRIANGLES);
 	gpu_pass_pipeline(pass, plants_unlit ? objects->plant_depth_pipelines[1]
 		: (after_depth ? objects->plant_leaves_lit_pipeline
 			: objects->plant_alpha_pipeline));
@@ -9616,7 +9638,7 @@ static uint32_t ray_part_look(const object_model_t *model, const object_material
 	{
 		look |= (uint32_t)(SDL_clamp(material->ray_colour[k], 0.0f, 1.0f) * 255.0f + 0.5f) << (8 * k);
 	}
-	if (material->alpha_tested && (material->plant || model->plant))
+	if ((material->alpha_tested || material->leaf_triangles) && (material->plant || model->plant))
 	{
 		look |= RAY_LOOK_LEAF;
 	}

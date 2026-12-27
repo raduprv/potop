@@ -1996,6 +1996,10 @@ typedef struct
 	size_t lod_mesh_index_count[MATERIAL_COUNT][3];
 	float lod_meters[3];
 	float impostor_meters;
+	// Written: the foliage at level of detail 2 as triangles (add_leaf_triangles;
+	// NULL: none), a material of their own
+	uint32_t *leaf_triangle_indices;
+	size_t leaf_triangle_index_count;
 } mesh_t;
 
 #define BARK_LEVEL_STALK 255
@@ -11314,6 +11318,11 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 			header.index_count += (uint32_t)mesh->lod_mesh_index_count[m][k];
 		}
 	}
+	if (mesh->leaf_triangle_index_count > 0)
+	{
+		header.index_count += (uint32_t)mesh->leaf_triangle_index_count;
+		material_count++;
+	}
 	header.material_count = material_count;
 	header.texture_count = (uint32_t)references->count;
 	memcpy(header.bounds_minimum, &mesh->minimum, sizeof(float) * 3);
@@ -11345,6 +11354,7 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		}
 		fwrite(mesh->indices[m], sizeof(uint32_t), written, file);
 	}
+	fwrite(mesh->leaf_triangle_indices, sizeof(uint32_t), mesh->leaf_triangle_index_count, file);
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		object_file_material_t material;
@@ -11415,12 +11425,41 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		}
 		fwrite(&material, sizeof(material), 1, file);
 	}
+	if (mesh->leaf_triangle_index_count > 0)
+	{
+		// (nothing of its own: only its level 2)
+		object_file_material_t material;
+
+		memset(&material, 0, sizeof(material));
+		snprintf(material.name, sizeof(material.name), "%s", OBJECT_FILE_LEAF_TRIANGLES_MATERIAL);
+		material.flags = OBJECT_MATERIAL_DOUBLE_SIDED | OBJECT_MATERIAL_LIGHTING_NORMALS | OBJECT_MATERIAL_PASSABLE | OBJECT_MATERIAL_LODS
+			| OBJECT_MATERIAL_LOD_MESHES;
+		material.index_offset = offset;
+		material.lod_index_count[1] = (uint32_t)mesh->leaf_triangle_index_count;
+		for (int k = 0; k < 4; k++)
+		{
+			material.base_color[k] = 1.0f;
+		}
+		material.roughness = 0.9f;
+		material.normal_scale = 1.0f;
+		material.occlusion_strength = 1.0f;
+		material.alpha_cutoff = 0.5f;
+		material.base_color_texture = material_textures[MATERIAL_FOLIAGE][0];
+		material.normal_texture = -1;
+		material.orm_texture = -1;
+		material.emissive_texture = -1;
+		fwrite(&material, sizeof(material), 1, file);
+	}
 	for (int m = 0; m < MATERIAL_COUNT && (header.flags & OBJECT_FILE_PLANT); m++)
 	{
 		if (mesh->index_count[m] > 0)
 		{
 			fwrite(&plant_materials[m], sizeof(object_file_plant_material_t), 1, file);
 		}
+	}
+	if (mesh->leaf_triangle_index_count > 0 && (header.flags & OBJECT_FILE_PLANT))
+	{
+		fwrite(&plant_materials[MATERIAL_FOLIAGE], sizeof(object_file_plant_material_t), 1, file);
 	}
 	if (header.month_cell_count > 0)
 	{
@@ -13987,6 +14026,306 @@ void plant_stalk_color(const plant_recipe_t *recipe, int kind, float color_out[3
 	memcpy(color_out, kind >= 0 && plant_kind_is_tree(kind) ? plain_bark : plain_stalk, sizeof(float) * 3);
 }
 
+#define LEAF_TRIANGLES_THICKER 1.2f
+static int leaf_triangles_wanted = 0;
+
+void plant_set_leaf_triangles(int count)
+{
+	leaf_triangles_wanted = count > 0 ? count : 0;
+}
+
+// Whether the atlas's texel at u, v is leaf (not cut out), and so all round
+static bool leaf_texel(const atlas_t *atlas, float u, float v, int round_it, const uint8_t **texel_out)
+{
+	int x = (int)floorf(u * (float)atlas->size);
+	int y = (int)floorf(v * (float)atlas->size);
+
+	x = x < 0 ? 0 : (x >= atlas->size ? atlas->size - 1 : x);
+	y = y < 0 ? 0 : (y >= atlas->size ? atlas->size - 1 : y);
+	for (int j = -round_it; j <= round_it; j++)
+	{
+		for (int i = -round_it; i <= round_it; i++)
+		{
+			int at_x = x + i < 0 ? 0 : (x + i >= atlas->size ? atlas->size - 1 : x + i);
+			int at_y = y + j < 0 ? 0 : (y + j >= atlas->size ? atlas->size - 1 : y + j);
+
+			if (atlas->pixels[((size_t)at_y * (size_t)atlas->size + (size_t)at_x) * 4 + 3] < 128)
+			{
+				return false;
+			}
+		}
+	}
+	if (texel_out != NULL)
+	{
+		*texel_out = &atlas->pixels[((size_t)y * (size_t)atlas->size + (size_t)x) * 4];
+	}
+	return true;
+}
+
+// A place in a triangle, even over it: its three corners' shares
+static void random_in_triangle(float shares[3])
+{
+	float a = random_unit();
+	float b = random_unit();
+
+	if (a + b > 1.0f)
+	{
+		a = 1.0f - a;
+		b = 1.0f - b;
+	}
+	shares[0] = 1.0f - a - b;
+	shares[1] = a;
+	shares[2] = b;
+}
+
+// The foliage at level of detail 2 as triangles of the leaves' colour
+// (plant_set_leaf_triangles), in place of its cards there. Each stands
+// where a leaf is on a card, lying about as the card does; all of them
+// alike in area, and in all as much as the cards' leaves (their area, less
+// what is cut out of them): the crown is as thick as it was. Lit as the
+// card there; its texture coordinates one texel of the card's, the one
+// nearest its leaves' mean colour of some tried
+static bool add_leaf_triangles(mesh_t *mesh, const atlas_t *atlas, object_file_vertex_t **vertices_out,
+	object_file_plant_vertex_t **plant_vertices_out, object_file_snow_vertex_t **snow_vertices_out)
+{
+	enum { COVER_TRIES = 48, PLACE_TRIES = 64, COLOR_TRIES = 48 };
+	size_t first = 0;
+	size_t count = mesh->index_count[MATERIAL_FOLIAGE];
+	size_t source_vertices = mesh->vertex_count;
+	int wanted = leaf_triangles_wanted;
+	uint32_t *cards;
+	float *reached;
+	float (*means)[3];
+	float total = 0.0f;
+	float size;
+	size_t at = 0;
+
+	if (mesh->lod_meshes)
+	{
+		first = count + mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][0];
+		count = mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][1];
+	}
+	if (wanted <= 0 || count < 3 || mesh->plant_vertices == NULL || atlas->pixels == NULL)
+	{
+		return false;
+	}
+	count /= 3;
+	cards = &mesh->indices[MATERIAL_FOLIAGE][first];
+	reached = checked_realloc(NULL, sizeof(float) * count);
+	means = checked_realloc(NULL, sizeof(*means) * count);
+	random_state = 0x9E3779B9u;
+	// How much leaf each of the cards' triangles has, and its mean colour
+	// (linear)
+	for (size_t t = 0; t < count; t++)
+	{
+		const object_file_vertex_t *corners[3];
+		vec3 places[3];
+		float covered = 0.0f;
+
+		memset(means[t], 0, sizeof(means[t]));
+		for (int k = 0; k < 3; k++)
+		{
+			corners[k] = &mesh->vertices[cards[t * 3 + (size_t)k]];
+			places[k] = v3(corners[k]->position[0], corners[k]->position[1], corners[k]->position[2]);
+		}
+		for (int i = 0; i < COVER_TRIES; i++)
+		{
+			float shares[3];
+			const uint8_t *texel;
+
+			random_in_triangle(shares);
+			if (leaf_texel(atlas, corners[0]->uv[0] * shares[0] + corners[1]->uv[0] * shares[1] + corners[2]->uv[0] * shares[2],
+				corners[0]->uv[1] * shares[0] + corners[1]->uv[1] * shares[1] + corners[2]->uv[1] * shares[2], 0, &texel))
+			{
+				covered += 1.0f;
+				for (int k = 0; k < 3; k++)
+				{
+					means[t][k] += powf((float)texel[k] / 255.0f, 2.2f);
+				}
+			}
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			means[t][k] /= fmaxf(covered, 1.0f);
+		}
+		{
+			vec3 across = cross(sub(places[1], places[0]), sub(places[2], places[0]));
+
+			total += 0.5f * sqrtf(dot(across, across)) * covered / (float)COVER_TRIES;
+		}
+		reached[t] = total;
+	}
+	if (total <= 0.0f)
+	{
+		free(reached);
+		free(means);
+		return false;
+	}
+	*vertices_out = checked_realloc(NULL, sizeof(object_file_vertex_t) * (source_vertices + (size_t)wanted * 3));
+	*plant_vertices_out = checked_realloc(NULL, sizeof(object_file_plant_vertex_t) * (source_vertices + (size_t)wanted * 3));
+	memcpy(*vertices_out, mesh->vertices, sizeof(object_file_vertex_t) * source_vertices);
+	memcpy(*plant_vertices_out, mesh->plant_vertices, sizeof(object_file_plant_vertex_t) * source_vertices);
+	if (mesh->snow_vertices != NULL)
+	{
+		*snow_vertices_out = calloc(source_vertices + (size_t)wanted * 3, sizeof(object_file_snow_vertex_t));
+		memcpy(*snow_vertices_out, mesh->snow_vertices, sizeof(object_file_snow_vertex_t) * source_vertices);
+	}
+	mesh->leaf_triangle_indices = checked_realloc(NULL, sizeof(uint32_t) * (size_t)wanted * 3);
+	// (a little more than the cards have: far away their alpha is kept up,
+	// plant_body.glsl, and they look the thicker for it)
+	total *= LEAF_TRIANGLES_THICKER;
+	for (size_t t = 0; t < count; t++)
+	{
+		reached[t] *= LEAF_TRIANGLES_THICKER;
+	}
+	// (an even sided triangle's side, of its area)
+	size = sqrtf(total / (float)wanted * 4.0f / sqrtf(3.0f));
+	for (int n = 0; n < wanted; n++)
+	{
+		// (evenly over all the leaf there is: every card its share)
+		float mark = ((float)n + random_unit()) / (float)wanted * total;
+		const object_file_vertex_t *corners[3];
+		const object_file_plant_vertex_t *plants[3];
+		float shares[3];
+		float best_shares[3];
+		float nearest = 1e9f;
+		vec3 place = v3(0.0f, 0.0f, 0.0f);
+		vec3 normal = v3(0.0f, 0.0f, 0.0f);
+		vec3 along;
+		vec3 other;
+		vec3 facing;
+		float turn = random_unit() * 2.0f * PI_F;
+		float stretch = random_between(0.8f, 1.25f);
+		float uv[2] = { 0.0f, 0.0f };
+
+		while (at + 1 < count && reached[at] < mark)
+		{
+			at++;
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			corners[k] = &mesh->vertices[cards[at * 3 + (size_t)k]];
+			plants[k] = &mesh->plant_vertices[cards[at * 3 + (size_t)k]];
+		}
+		// Where: a leaf of the card's
+		for (int i = 0; i < PLACE_TRIES; i++)
+		{
+			random_in_triangle(shares);
+			if (leaf_texel(atlas, corners[0]->uv[0] * shares[0] + corners[1]->uv[0] * shares[1] + corners[2]->uv[0] * shares[2],
+				corners[0]->uv[1] * shares[0] + corners[1]->uv[1] * shares[1] + corners[2]->uv[1] * shares[2], 0, NULL))
+			{
+				break;
+			}
+		}
+		// Its colour's texel (inside a leaf: the texels round it leaf too,
+		// where there is any such)
+		memcpy(best_shares, shares, sizeof(best_shares));
+		for (int inside = 2; inside >= 0 && nearest > 1e8f; inside--)
+		{
+			for (int i = 0; i < COLOR_TRIES; i++)
+			{
+				float tried[3];
+				const uint8_t *texel;
+				float apart = 0.0f;
+
+				random_in_triangle(tried);
+				if (!leaf_texel(atlas, corners[0]->uv[0] * tried[0] + corners[1]->uv[0] * tried[1] + corners[2]->uv[0] * tried[2],
+					corners[0]->uv[1] * tried[0] + corners[1]->uv[1] * tried[1] + corners[2]->uv[1] * tried[2], inside, &texel))
+				{
+					continue;
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					float difference = (float)texel[k] / 255.0f - powf(means[at][k], 1.0f / 2.2f);
+
+					apart += difference * difference;
+				}
+				if (apart < nearest)
+				{
+					nearest = apart;
+					memcpy(best_shares, tried, sizeof(best_shares));
+				}
+			}
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			place = add(place, scale(v3(corners[k]->position[0], corners[k]->position[1], corners[k]->position[2]), shares[k]));
+			normal = add(normal, scale(v3(corners[k]->normal[0], corners[k]->normal[1], corners[k]->normal[2]), shares[k]));
+			uv[0] += corners[k]->uv[0] * best_shares[k];
+			uv[1] += corners[k]->uv[1] * best_shares[k];
+		}
+		// Which way: the card's face, tilted some (many on one card do not
+		// lie in one sheet), turned round any way
+		along = sub(v3(corners[1]->position[0], corners[1]->position[1], corners[1]->position[2]),
+			v3(corners[0]->position[0], corners[0]->position[1], corners[0]->position[2]));
+		other = sub(v3(corners[2]->position[0], corners[2]->position[1], corners[2]->position[2]),
+			v3(corners[0]->position[0], corners[0]->position[1], corners[0]->position[2]));
+		facing = normalized(cross(along, other));
+		facing = normalized(add(facing, v3(random_between(-0.5f, 0.5f), random_between(-0.5f, 0.5f), random_between(-0.5f, 0.5f))));
+		along = normalized(cross(facing, fabsf(facing.y) < 0.9f ? v3(0.0f, 1.0f, 0.0f) : v3(1.0f, 0.0f, 0.0f)));
+		other = cross(facing, along);
+		for (int k = 0; k < 3; k++)
+		{
+			size_t to = source_vertices + (size_t)n * 3 + (size_t)k;
+			object_file_vertex_t *vertex = &(*vertices_out)[to];
+			object_file_plant_vertex_t *plant = &(*plant_vertices_out)[to];
+			float angle = turn + (float)k * 2.0f * PI_F / 3.0f;
+			// (its corners as far from its middle as the area asks)
+			float reach = size / sqrtf(3.0f);
+			vec3 corner = add(place, add(scale(along, cosf(angle) * reach * stretch), scale(other, sinf(angle) * reach / stretch)));
+
+			*vertex = *corners[0];
+			// (within the plant's box, which the game goes by)
+			vertex->position[0] = fminf(fmaxf(corner.x, mesh->minimum.x), mesh->maximum.x);
+			vertex->position[1] = fminf(fmaxf(corner.y, mesh->minimum.y), mesh->maximum.y);
+			vertex->position[2] = fminf(fmaxf(corner.z, mesh->minimum.z), mesh->maximum.z);
+			normal = normalized(normal);
+			memcpy(vertex->normal, &normal, sizeof(float) * 3);
+			// (how deep in the crown: the tangent's sign and size)
+			vertex->tangent[3] = 0.0f;
+			plant->along = 0.0f;
+			plant->height = 0.0f;
+			plant->extra = 0.0f;
+			plant->random = plants[0]->random;
+			for (int c = 0; c < 3; c++)
+			{
+				vertex->tangent[3] += fabsf(corners[c]->tangent[3]) * shares[c];
+				plant->along += plants[c]->along * shares[c];
+				plant->height += plants[c]->height * shares[c];
+				plant->extra += plants[c]->extra * shares[c];
+			}
+			vertex->uv[0] = uv[0];
+			vertex->uv[1] = uv[1];
+			mesh->leaf_triangle_indices[n * 3 + k] = (uint32_t)to;
+		}
+	}
+	mesh->leaf_triangle_index_count = (size_t)wanted * 3;
+	mesh->vertices = *vertices_out;
+	mesh->plant_vertices = *plant_vertices_out;
+	mesh->snow_vertices = *snow_vertices_out;
+	mesh->vertex_count = source_vertices + (size_t)wanted * 3;
+	printf("Level of detail 2's leaves: %d triangles of %.0f cm in place of %zu cut out ones (%.1f square meters of leaf)\n", wanted,
+		(double)(size * 100.0f), count, (double)total);
+	// The cards gone from that level
+	if (mesh->lod_meshes)
+	{
+		memmove(cards, &cards[count * 3], sizeof(uint32_t) * mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][2]);
+		mesh->lod_mesh_index_count[MATERIAL_FOLIAGE][1] = 0;
+	}
+	else
+	{
+		for (int k = 0; k < 3 && !mesh->lods[MATERIAL_FOLIAGE]; k++)
+		{
+			mesh->lod_index_count[MATERIAL_FOLIAGE][k] = (uint32_t)mesh->index_count[MATERIAL_FOLIAGE];
+		}
+		mesh->lod_index_count[MATERIAL_FOLIAGE][1] = 0;
+		mesh->lods[MATERIAL_FOLIAGE] = true;
+	}
+	free(reached);
+	free(means);
+	return true;
+}
+
 bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas,
 	const char *data_directory)
 {
@@ -14140,6 +14479,15 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 		inner.plant_vertices = all_plant_vertices;
 		inner.lod_meshes = true;
 	}
+	// (the far leaves as triangles, where asked: a trial)
+	object_file_vertex_t *leaf_vertices = NULL;
+	object_file_plant_vertex_t *leaf_plant_vertices = NULL;
+	object_file_snow_vertex_t *leaf_snow_vertices = NULL;
+
+	if (leaf_triangles_wanted > 0 && mesh->tree)
+	{
+		add_leaf_triangles(&inner, &atlas->atlas, &leaf_vertices, &leaf_plant_vertices, &leaf_snow_vertices);
+	}
 	bool written = write_pobj(path, &inner, &references, material_textures,
 		recipe->stalk_color[0] >= 0.0f ? recipe->stalk_color : (mesh->tree ? plain_bark : plain_stalk), mesh->plant_materials,
 		mesh->month_cells, mesh->month_cell_count, mesh->still, plant_kind_find(recipe->kind) >= 0 && plant_kind_is_log(plant_kind_find(recipe->kind)));
@@ -14147,6 +14495,10 @@ bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_
 	free(all_vertices);
 	free(all_plant_vertices);
 	free(all_snow_vertices);
+	free(leaf_vertices);
+	free(leaf_plant_vertices);
+	free(leaf_snow_vertices);
+	free(inner.leaf_triangle_indices);
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		free(all_indices[m]);

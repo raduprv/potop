@@ -100,6 +100,7 @@ typedef struct
 	float moss;
 	float tips;
 	bool fruit;                    // a plant's fruit (its material named "fruit"): each shakes in the wind as one, as the leaves do
+	bool leaf_triangles;           // a plant's far foliage as triangles, not cut out (OBJECT_FILE_LEAF_TRIANGLES_MATERIAL)
 	bool snow_cover;               // a plant's snow baked in (OBJECT_FILE_SNOW_MATERIAL): the snow lying on its boughs
 } object_material_t;
 

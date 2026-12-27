@@ -755,6 +755,12 @@ void plant_atlas_free(plant_atlas_t *atlas);
 bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_mesh_t *mesh_out);
 void plant_mesh_free(plant_mesh_t *mesh);
 
+// A trial (potop_plant's --leaf-triangles): the plants written from now on
+// have their foliage at level of detail 2 as this many triangles of the
+// leaves' colour, not cut out, as much leaf in all as the cards they stand
+// for have (0: cards, as ever)
+void plant_set_leaf_triangles(int count);
+
 // Writes the object (a .pobj naming the atlas and the bark)
 bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas,
 	const char *data_directory);

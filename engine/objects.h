@@ -565,8 +565,8 @@ typedef struct
 	// and in order. For the camera (0) and for the shadow maps (1): where
 	// each class's draws start among the ordered ones, and how many it
 	// has at most
-	int class_first[2][8];
-	int class_most[2][8];
+	int class_first[2][9];
+	int class_most[2][9];
 	bool classes_ready;
 	// (the draws in no class, for the camera and for the shadow maps, as
 	// they come in the table: the ones draw_models still makes one by one)
@@ -815,6 +815,7 @@ typedef struct
 	// the cut out leaves'. NULL: not made
 	gpu_pipeline_t *plant_depth_pipelines[2];
 	gpu_pipeline_t *plant_leaves_lit_pipeline;  // after the leaves' depth: lit where they are the nearest (plant_leaves_lit.frag)
+	gpu_pipeline_t *plant_leaf_triangles_pipeline; // the far foliage's triangles, not cut out (object_model.h, leaf_triangles; NULL: as the cut out ones)
 	// The props' (triplanar or weathered materials, object_format.h:
 	// prop.vert, prop.frag); their shadows are the others'
 	// (all of these: the vertices packed, the materials by the texture table)

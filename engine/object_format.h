@@ -182,6 +182,12 @@
 // within; objects_cull.comp leaves it out of the shadow maps)
 #define OBJECT_MATERIAL_NO_SHADOW 8192u
 
+// A plant's foliage far away as triangles of the leaves' colour, not cut
+// out (tools/potop_plant's --leaf-triangles: a trial): told by its name.
+// Only levels of detail (OBJECT_MATERIAL_LOD_MESHES, no indices of its
+// own), at the levels its foliage's cards have none
+#define OBJECT_FILE_LEAF_TRIANGLES_MATERIAL "leaf_triangles"
+
 // texture kinds
 #define OBJECT_TEXTURE_COLOR 0u           // sRGB
 #define OBJECT_TEXTURE_DATA 1u            // linear values (normals, orm)

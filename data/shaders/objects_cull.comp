@@ -103,7 +103,7 @@ layout(local_size_x = 256) in;
 // then how many each class got (DRAW_CLASSES words: the counted calls'
 // counts); then which draw is at each place (draw_count words: the vertex
 // shaders', common.glsl's draw_order_words)
-#define DRAW_CLASSES 8u
+#define DRAW_CLASSES 9u
 #define DRAW_CLASS_NONE 15u
 #define ORDER_STEPS 32u
 #define ORDER_STEP_METERS 8.0
@@ -228,7 +228,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	ivec4 box;                     // the pass's reach in cells: x, y its first column and row, z its columns, w its rows
 	ivec4 extra_ranges;            // the loose objects' range of the order (x, y: one past its last), the tail's (z, w)
 	vec4 view_reach;               // x, y: the view's middle (the world's x and z); z: its distance (m; 0: none), the camera's passes: cells past it are left out
-	ivec4 class_first[2];          // where each class's draws start among the ordered ones (DRAW_CLASSES of them, the pass's kind's)
+	ivec4 class_first[3];          // where each class's draws start among the ordered ones (DRAW_CLASSES of them, the pass's kind's)
 	vec4 under_water;              // x: an object wholly under the water farther than this from the eye (m) is not drawn (the camera's pass; 0: all are); y: the map's cell (m); z: its cells a side; w: the mirror's plane's height (m; the mirror's pass: what lies wholly under it is not drawn)
 };
 
@@ -822,7 +822,7 @@ uint slot_of_work(uint item)
 
 shared uint offset_sums[256];
 // (MODE_OFFSETS: the draws by class and step, DRAW_CLASSES * ORDER_STEPS)
-shared uint order_bins[256];
+shared uint order_bins[DRAW_CLASSES * ORDER_STEPS];
 
 // What COUNT and SCATTER go through, a thread an item: the CPU's objects
 // to look at; or the card's units (MODE_CELLS), each UNIT_OBJECTS items of
@@ -1218,6 +1218,11 @@ void main()
 		uint order_words = class_counts + DRAW_CLASSES;
 
 		order_bins[thread] = 0u;
+		// (more of them than threads)
+		if (thread + 256u < DRAW_CLASSES * ORDER_STEPS)
+		{
+			order_bins[thread + 256u] = 0u;
+		}
 		// (no place holds a draw until one is put there: where the card
 		// cannot count its calls, every place of a class is drawn)
 		for (int p = int(thread); p < draw_count; p += 256)
