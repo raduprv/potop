@@ -1993,6 +1993,7 @@ typedef struct
 	// material's own indices, so many each (OBJECT_MATERIAL_LOD_MESHES;
 	// index_count the material's own), and their distances
 	bool lod_meshes;
+	bool lod_mesh_of[MATERIAL_COUNT];  // or of that material alone (a tree's wood at half its sides: plant_mesh_t's wood_levels)
 	size_t lod_mesh_index_count[MATERIAL_COUNT][3];
 	float lod_meters[3];
 	float impostor_meters;
@@ -11318,7 +11319,7 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 	{
 		header.index_count += (uint32_t)mesh->index_count[m];
 		material_count += mesh->index_count[m] > 0 ? 1u : 0u;
-		for (int k = 0; k < 3 && mesh->lod_meshes && mesh->index_count[m] > 0; k++)
+		for (int k = 0; k < 3 && (mesh->lod_meshes || mesh->lod_mesh_of[m]) && mesh->index_count[m] > 0; k++)
 		{
 			header.index_count += (uint32_t)mesh->lod_mesh_index_count[m][k];
 		}
@@ -11358,7 +11359,7 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 	{
 		size_t written = mesh->index_count[m];
 
-		for (int k = 0; k < 3 && mesh->lod_meshes && mesh->index_count[m] > 0; k++)
+		for (int k = 0; k < 3 && (mesh->lod_meshes || mesh->lod_mesh_of[m]) && mesh->index_count[m] > 0; k++)
 		{
 			written += mesh->lod_mesh_index_count[m][k];
 		}
@@ -11388,7 +11389,7 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		material.index_count = (uint32_t)mesh->index_count[m];
 		offset += material.index_count;
 		// (its levels' own meshes after its own)
-		if (mesh->lod_meshes)
+		if (mesh->lod_meshes || mesh->lod_mesh_of[m])
 		{
 			// (not shuffled: the game would thin each level's foliage out
 			// again, from its first cards, as the old way's whole one)
@@ -13569,6 +13570,8 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 	memset(mesh, 0, sizeof(*mesh));
 }
 
+static void halve_wood(plant_mesh_t *mesh);
+
 bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_mesh_t *mesh_out)
 {
 	static plant_t plant;
@@ -13991,8 +13994,123 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		}
 		mesh_out->lod_mesh_count = given;
 	}
+	// None: its wood at those levels with half its sides
+	else if (kind.shape == SHAPE_TREE)
+	{
+		halve_wood(mesh_out);
+	}
 	mesh_out->impostor_meters = recipe->impostor_meters > 0.0f ? recipe->impostor_meters : 0.0f;
 	return true;
+}
+
+// The columns of a tube of so many sides that its levels of detail keep
+// (columns_out: sides / 2 + 3 at most; its first, its last, the same place
+// round it, and its middle, where a branch's bark turns back: add_tube);
+// how many sides that leaves, three at least
+static int half_sides(int sides, uint32_t *columns_out)
+{
+	int middle = sides / 2;
+	int rest = sides - middle;
+	int before = (middle + 1) / 2;
+	int after = (rest + 1) / 2;
+	int count = 0;
+
+	before = before + after < 3 && middle >= 2 ? 2 : before;
+	if (before + after < 3)
+	{
+		return 0;
+	}
+	for (int j = 0; j < before; j++)
+	{
+		columns_out[count++] = (uint32_t)((j * middle + before / 2) / before);
+	}
+	for (int j = 0; j <= after; j++)
+	{
+		columns_out[count++] = (uint32_t)(middle + (j * rest + after / 2) / after);
+	}
+	return count - 1;
+}
+
+// A tree's wood at levels of detail 1 to 3: what they keep of its triangles
+// (lod_index_count; all of a trunk's), each tube (a bone's) with half its
+// sides round, of its own vertices; what is no tube as it is
+static void halve_wood(plant_mesh_t *mesh)
+{
+	int32_t *vertex_bones = checked_realloc(NULL, sizeof(int32_t) * (mesh->vertex_count > 0 ? mesh->vertex_count : 1));
+	int8_t *drawn = checked_realloc(NULL, mesh->bone_count > 0 ? mesh->bone_count : 1);
+
+	for (size_t v = 0; v < mesh->vertex_count; v++)
+	{
+		vertex_bones[v] = -1;
+	}
+	for (size_t b = 0; b < mesh->bone_count; b++)
+	{
+		for (uint32_t v = mesh->bones[b].first_vertex; v < mesh->bones[b].vertex_end && v < mesh->vertex_count; v++)
+		{
+			vertex_bones[v] = (int32_t)b;
+		}
+	}
+	for (int m = PLANT_MATERIAL_TRUNK; m <= PLANT_MATERIAL_BARK; m++)
+	{
+		size_t written = 0;
+
+		if (mesh->index_count[m] == 0)
+		{
+			continue;
+		}
+		mesh->wood_levels[m] = checked_realloc(NULL, sizeof(uint32_t) * mesh->index_count[m] * 3);
+		for (int level = 0; level < 3; level++)
+		{
+			size_t kept = mesh->lods[m] ? mesh->lod_index_count[m][level] : mesh->index_count[m];
+			size_t before = written;
+
+			// (0: not met yet, 1: halved, -1: as it is)
+			memset(drawn, 0, mesh->bone_count);
+			for (size_t t = 0; t + 2 < kept; t += 3)
+			{
+				const uint32_t *corners = &mesh->indices[m][t];
+				int32_t b = vertex_bones[corners[0]];
+				bool of_tube = b >= 0 && vertex_bones[corners[1]] == b && vertex_bones[corners[2]] == b;
+
+				if (of_tube && drawn[b] == 0)
+				{
+					const plant_bone_t *bone = &mesh->bones[b];
+					// (its first triangle tells how it is laid out: add_tube)
+					uint32_t first = bone->first_vertex;
+					uint32_t round = corners[2] > first ? corners[2] - first : 0;
+					uint32_t vertices = bone->vertex_end - first;
+					uint32_t columns[64];
+					int sides = 0;
+
+					if (corners[0] == first && corners[1] == first + 1 && round >= 5 && round <= 100 && vertices % round == 0)
+					{
+						sides = half_sides((int)round - 1, columns);
+					}
+					drawn[b] = sides >= 3 ? 1 : -1;
+					for (uint32_t ring = 0; sides >= 3 && ring + 1 < vertices / round; ring++)
+					{
+						for (int k = 0; k < sides; k++)
+						{
+							uint32_t near_ring = first + ring * round;
+							uint32_t quad[6] = { near_ring + columns[k], near_ring + columns[k + 1], near_ring + round + columns[k],
+								near_ring + columns[k + 1], near_ring + round + columns[k + 1], near_ring + round + columns[k] };
+
+							memcpy(&mesh->wood_levels[m][written], quad, sizeof(quad));
+							written += 6;
+						}
+					}
+				}
+				if (!of_tube || drawn[b] < 0)
+				{
+					memcpy(&mesh->wood_levels[m][written], corners, sizeof(uint32_t) * 3);
+					written += 3;
+				}
+			}
+			mesh->wood_level_count[m][level] = written - before;
+		}
+	}
+	free(vertex_bones);
+	free(drawn);
 }
 
 void plant_mesh_free(plant_mesh_t *mesh)
@@ -14006,6 +14124,8 @@ void plant_mesh_free(plant_mesh_t *mesh)
 			free(mesh->lod_meshes[level].indices[m]);
 		}
 	}
+	free(mesh->wood_levels[0]);
+	free(mesh->wood_levels[1]);
 	free(mesh->bones);
 	free(mesh->vertices);
 	free(mesh->plant_vertices);
@@ -14083,7 +14203,7 @@ void plant_stalk_color(const plant_recipe_t *recipe, int kind, float color_out[3
 // Nothing left of a material at a level of detail (0 to 2: levels 1 to 3)
 static void empty_level(mesh_t *mesh, int m, int level)
 {
-	if (mesh->lod_meshes)
+	if (mesh->lod_meshes || mesh->lod_mesh_of[m])
 	{
 		size_t before = mesh->index_count[m];
 		size_t after = 0;
@@ -14874,6 +14994,22 @@ static void inner_from_plant(const plant_mesh_t *mesh, const plant_recipe_t *rec
 		inner->vertex_count = vertex_count;
 		inner->plant_vertices = parts->plant_vertices[0];
 		inner->lod_meshes = true;
+	}
+	// (no levels of its own: its wood's, of half the sides)
+	for (int m = 0; m < 2 && !inner->lod_meshes; m++)
+	{
+		size_t count = mesh->wood_level_count[m][0] + mesh->wood_level_count[m][1] + mesh->wood_level_count[m][2];
+
+		if (mesh->wood_levels[m] == NULL)
+		{
+			continue;
+		}
+		parts->indices[m] = checked_realloc(NULL, sizeof(uint32_t) * (mesh->index_count[m] + count));
+		memcpy(parts->indices[m], mesh->indices[m], sizeof(uint32_t) * mesh->index_count[m]);
+		memcpy(&parts->indices[m][mesh->index_count[m]], mesh->wood_levels[m], sizeof(uint32_t) * count);
+		memcpy(inner->lod_mesh_index_count[m], mesh->wood_level_count[m], sizeof(inner->lod_mesh_index_count[m]));
+		inner->indices[m] = parts->indices[m];
+		inner->lod_mesh_of[m] = true;
 	}
 	// (the far leaves as triangles, where asked)
 	if (mesh->tree && (recipe->leaf_triangles[0] > 0 || recipe->leaf_triangles[1] > 0))

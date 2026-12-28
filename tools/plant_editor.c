@@ -1210,6 +1210,8 @@ static void show_lod(editor_t *editor)
 		shown.plant_vertices = editor->mesh.lod_meshes[level - 1].plant_vertices;
 		shown.vertex_count = editor->mesh.lod_meshes[level - 1].vertex_count;
 		shown.snow_vertices = NULL;
+		SDL_zeroa(shown.wood_levels);
+		SDL_zeroa(shown.wood_level_count);
 		for (int m = 0; m < PLANT_MATERIAL_COUNT; m++)
 		{
 			shown.indices[m] = editor->mesh.lod_meshes[level - 1].indices[m];
@@ -2163,9 +2165,16 @@ static void panel(editor_t *editor)
 		{
 			char text[128];
 
-			snprintf(text, sizeof(text), "  branches: %zu, %u, %u, %u triangles", editor->mesh.index_count[PLANT_MATERIAL_BARK] / 3,
-				editor->mesh.lod_index_count[PLANT_MATERIAL_BARK][0] / 3, editor->mesh.lod_index_count[PLANT_MATERIAL_BARK][1] / 3,
-				editor->mesh.lod_index_count[PLANT_MATERIAL_BARK][2] / 3);
+			const plant_mesh_t *mesh = &editor->mesh;
+			size_t levels[3];
+
+			for (int k = 0; k < 3; k++)
+			{
+				levels[k] = mesh->wood_levels[1] != NULL ? mesh->wood_level_count[0][k] + mesh->wood_level_count[1][k]
+					: mesh->index_count[PLANT_MATERIAL_TRUNK] + mesh->lod_index_count[PLANT_MATERIAL_BARK][k];
+			}
+			snprintf(text, sizeof(text), "  wood: %zu, %zu, %zu, %zu triangles", (mesh->index_count[PLANT_MATERIAL_TRUNK] + mesh->index_count[PLANT_MATERIAL_BARK]) / 3,
+				levels[0] / 3, levels[1] / 3, levels[2] / 3);
 			label(context, text);
 		}
 		nk_tree_pop(context);

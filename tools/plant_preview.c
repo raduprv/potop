@@ -341,6 +341,10 @@ void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh)
 	{
 		index_total += mesh->index_count[m];
 	}
+	for (int k = 0; k < 6; k++)
+	{
+		index_total += mesh->wood_level_count[k / 3][k % 3];
+	}
 	vertices = SDL_malloc(sizeof(float) * 8 * mesh->vertex_count);
 	tangents = SDL_malloc(sizeof(float) * 4 * mesh->vertex_count);
 	indices = SDL_malloc(sizeof(uint32_t) * SDL_max(index_total, 1));
@@ -372,6 +376,25 @@ void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh)
 			SDL_memcpy(&indices[index_total], mesh->indices[m], sizeof(uint32_t) * mesh->index_count[m]);
 		}
 		index_total += mesh->index_count[m];
+	}
+	for (int m = 0; m < 2; m++)
+	{
+		size_t from = 0;
+
+		preview->wood_levels[m] = mesh->wood_levels[m] != NULL;
+		for (int k = 0; k < 3; k++)
+		{
+			size_t count = mesh->wood_level_count[m][k];
+
+			preview->wood_first_index[m][k] = (uint32_t)index_total;
+			preview->wood_index_count[m][k] = (uint32_t)count;
+			if (count > 0)
+			{
+				SDL_memcpy(&indices[index_total], &mesh->wood_levels[m][from], sizeof(uint32_t) * count);
+			}
+			from += count;
+			index_total += count;
+		}
 	}
 	preview->vertex_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 8 * mesh->vertex_count));
 	preview->tangent_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_VERTEX, (uint32_t)(sizeof(float) * 4 * mesh->vertex_count));
@@ -720,15 +743,19 @@ void plant_preview_draw(plant_preview_t *preview, gpu_render_pass_t *pass, const
 		{
 			// (a stump's wood inside: the branches' material, its own textures)
 			bool wood = m == PLANT_MATERIAL_BARK && preview->wood_textures[0] != NULL;
+			bool own_level = preview->wood_levels[m] && view->detail > 0 && view->detail <= 3;
+			uint32_t first = own_level ? preview->wood_first_index[m][view->detail - 1] : preview->first_index[m];
+
+			counts[m] = own_level ? preview->wood_index_count[m][view->detail - 1] : counts[m];
 
 			if (preview->palette_texture != NULL)
 			{
 				draw_plant_part(preview, pass, preview->palette_texture, false, NULL, false, &preview->plant_materials[m], view, wind,
-					preview->first_index[m], counts[m], false);
+					first, counts[m], false);
 				continue;
 			}
 			draw_plant_part(preview, pass, wood ? preview->wood_textures[0] : bark, false, wood ? preview->wood_textures[1] : preview->bark_textures[1],
-				false, &preview->plant_materials[m], view, wind, preview->first_index[m], counts[m], false);
+				false, &preview->plant_materials[m], view, wind, first, counts[m], false);
 		}
 		// The snow baked in, lying on the boughs (the atlas: its edges)
 		{

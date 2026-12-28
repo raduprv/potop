@@ -28,6 +28,9 @@ typedef struct
 	uint32_t index_count[PLANT_MATERIAL_COUNT];
 	bool lods[PLANT_MATERIAL_COUNT];
 	uint32_t lod_index_count[PLANT_MATERIAL_COUNT][3];
+	uint32_t wood_first_index[2][3];         // its wood's own at each level of detail (plant_mesh_t's wood_levels)...
+	uint32_t wood_index_count[2][3];
+	bool wood_levels[2];                     // ...where it has them
 	float minimum[3];
 	float maximum[3];
 	gpu_buffer_t *instance_buffer;           // the one plant (and the ground), where it stands
