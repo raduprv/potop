@@ -33,6 +33,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "editor_idle.h"
 #include "gpu.h"
 #include "plant_grow.h"
 #include "plant_preview.h"
@@ -2409,6 +2410,8 @@ int main(int argument_count, char **arguments)
 		int pixel_height = 0;
 		int window_width = 0;
 		int window_height = 0;
+		// (behind another window: a few frames a second; not seen: none)
+		bool draw = screenshot_path != NULL || stutters_recording || editor_wait_turn(editor.window);
 
 		ui_backend_input_begin(&editor.ui);
 		while (SDL_PollEvent(&event))
@@ -2472,6 +2475,10 @@ int main(int argument_count, char **arguments)
 			}
 		}
 		ui_backend_input_end(&editor.ui);
+		if (!draw)
+		{
+			continue;
+		}
 		take_answer(&editor);
 		panel(&editor);
 		ui_backend_update_capture(&editor.ui);
