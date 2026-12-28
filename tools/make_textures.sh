@@ -94,7 +94,7 @@ make_texture --seed 1 --meters 2.2 bark_cypress bald_cypress_bark
 make_texture --seed 3 --meters 1 bark_linden bark_linden
 # A (black) poplar's: long straight broad ridges, deep furrows, gray
 make_texture --seed 4 --meters 1.5 bark_poplar bark_poplar
-# A hornbeam's: smooth silver gray, fluted, a faint net of streaks
+# A hornbeam's: smooth silver gray, flecked, thin cracks up it, some orange inside
 make_texture --seed 5 --meters 1 bark_hornbeam bark_hornbeam
 # A (silver) birch's: chalk white, dark dashes across, black blotches, peeling strips
 make_texture --seed 6 --meters 1 bark_birch bark_birch

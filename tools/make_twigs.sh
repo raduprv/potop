@@ -55,9 +55,9 @@ done
 for seed in 1 2 3; do
 	tools/potop_twig --width 256 --seed $seed maple plant_plans/twigs/maple_$seed.png
 done
-# A hornbeam's twigs (pointed toothed pleated leaves one by one)
+# A hornbeam's twigs (doubly toothed leaves pleated along their many straight veins)
 for seed in 1 2 3; do
-	tools/potop_twig --width 256 --seed $seed hornbeam plant_plans/twigs/hornbeam_$seed.png
+	tools/potop_twig --width 512 --seed $seed hornbeam plant_plans/twigs/hornbeam_$seed.png
 done
 # A poplar's twigs (a linden's, glossy)
 for seed in 1 2 3; do

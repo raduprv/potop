@@ -1837,6 +1837,7 @@ typedef struct
 	float teeth;                   // small teeth along each side, pointing forward (0: none; a horse chestnut's 40)
 	float teeth_depth;             // how deep, of the half width (a horse chestnut's 0.05)
 	const leaf_outline_t *outline; // its rim as a photograph's, not an egg (NULL: an egg)
+	float pleats;                  // straight side veins close together, so many a side, the blade folded along them (0: not; with an outline)
 } oval_leaf_paint_t;
 
 // What lies under a thing about to be drawn, darkened round it (not
@@ -2024,6 +2025,50 @@ static const leaf_outline_t *linden_leaf(void)
 	fill_leaf_field((const float (*)[2])corners, count, field);
 	leaf = (leaf_outline_t){ (const float (*)[2])corners, count, (const float (*)[3])veins, vein_count, 0.435f, LINDEN_BACK / whole, 0.036f,
 		(const float (*)[4])branches, branch_count, field };
+	return &leaf;
+}
+
+#define HORNBEAM_VEINS 14
+#define HORNBEAM_TEETH 3                   // from one side vein's end to the next: a large one at the vein, small ones between
+#define HORNBEAM_CORNERS (2 * (HORNBEAM_VEINS + 2) * HORNBEAM_TEETH * 4 + 2)
+
+// A hornbeam's leaf (after a photograph): an egg, widest a little before
+// its middle, rounded at its foot, drawn out to a point; its rim doubly
+// toothed, a large tooth at each side vein's end, smaller ones between
+static const leaf_outline_t *hornbeam_leaf(void)
+{
+	static float corners[HORNBEAM_CORNERS][2];
+	static float field[LEAF_FIELD_SIZE * LEAF_FIELD_SIZE];
+	static leaf_outline_t leaf;
+	const int teeth = (HORNBEAM_VEINS + 2) * HORNBEAM_TEETH;
+	const int steps = 4;
+	int count = 0;
+
+	if (leaf.corners != NULL)
+	{
+		return &leaf;
+	}
+	for (int side = 0; side < 2; side++)
+	{
+		for (int n = 0; n <= teeth * steps && count < HORNBEAM_CORNERS; n++)
+		{
+			int at = side == 0 ? n : teeth * steps - n;
+			float along = (float)at / (float)(teeth * steps);
+			float in_tooth = (float)(at % steps) / (float)(steps - 1);
+			bool large = (at / steps) % HORNBEAM_TEETH == HORNBEAM_TEETH - 1;
+			float before = clampf(along / 0.42f, 0.0f, 1.0f);
+			float past = clampf((along - 0.42f) / 0.58f, 0.0f, 1.0f);
+			// (its foot round, its tip hollowed in to the point)
+			float wide = along < 0.42f ? powf(sinf(before * PI_F * 0.5f), 0.72f) : cosf(past * PI_F * 0.5f) * mixf(1.0f, 0.6f, smooth_step(0.4f, 1.0f, past));
+			float tooth = in_tooth * (large ? 0.02f : 0.01f) * smooth_step(0.04f, 0.16f, along) * (1.0f - 0.75f * smooth_step(0.86f, 1.0f, along));
+
+			corners[count][0] = clampf(along + tooth * 0.9f, 0.0f, 1.0f);
+			corners[count][1] = (0.243f * wide + tooth * 0.75f) * (side == 0 ? 1.0f : -1.0f);
+			count++;
+		}
+	}
+	fill_leaf_field((const float (*)[2])corners, count, field);
+	leaf = (leaf_outline_t){ (const float (*)[2])corners, count, NULL, 0, 0.255f, 0.0f, 0.04f, NULL, 0, field };
 	return &leaf;
 }
 
@@ -2549,6 +2594,22 @@ static void draw_oval_leaf_part(canvas_t *canvas, float bx, float by, float angl
 					lobe_vein = 0.6f * (1.0f - smooth_step(0.003f, 0.008f, vein_distance * (1.0f + vein_along))) * (1.0f - smooth_step(0.75f, 0.95f, vein_along))
 						* smooth_step(0.0f, 0.1f, vein_along);
 				}
+				float pleat = 0.0f;
+
+				if (paint->pleats > 0.0f && t >= stalk)
+				{
+					float blade_length = length * (1.0f - stalk);
+					// (the veins leave the midrib by turns, straight out and
+					// forward, the last ones the most forward)
+					float b = (t - stalk) / (1.0f - stalk);
+					float out = fabsf(v_rib) / blade_length;
+					float at = (b - out * mixf(0.62f, 1.25f, b) - 0.015f + (v > 0.0f ? 0.0f : 0.45f / paint->pleats)) * (paint->pleats + 1.5f);
+					float within = at - floorf(at);
+					float to_vein = fminf(within, 1.0f - within) / (paint->pleats + 1.5f);
+
+					lobe_vein = at > 0.0f ? 0.8f * (1.0f - smooth_step(0.0022f, 0.0075f, to_vein)) * mixf(1.0f, 0.55f, smooth_step(0.05f, 0.25f, out)) : 0.0f;
+					pleat = at > 0.0f ? 0.14f * cosf((within - 0.26f) * 2.0f * PI_F) : 0.0f;
+				}
 				float vein_line = lobe_vein >= 0.0f ? lobe_vein : smooth_step(mixf(0.86f, 0.955f, paint->smooth), mixf(0.98f, 0.985f, paint->smooth), fabsf(sinf(vein_phase)))
 					* clampf((0.85f - across) / 0.3f, 0.0f, 1.0f);
 				float vein_field = 0.5f + 0.5f * cosf(vein_phase * 2.0f);
@@ -2584,6 +2645,12 @@ static void draw_oval_leaf_part(canvas_t *canvas, float bx, float by, float angl
 							- vein_line * 0.06f * (1.0f - paint->veins) + (vein_field - 0.5f) * 0.03f * (1.0f - paint->smooth)
 							- smooth_step(0.93f, 1.0f, net) * (0.04f + 0.08f * paint->veins) * (1.0f - paint->net) - fold);
 
+						if (paint->pleats > 0.0f)
+						{
+							// (from vein to vein: lit rising from one, in shade
+							// falling to the next, more so towards the rim)
+							shade *= 1.0f + pleat * smooth_step(0.02f, 0.4f, shape_across) * clampf((0.98f - t) / 0.12f, 0.0f, 1.0f);
+						}
 						// (its waxy sheen: a paler, greyer patch on its paler
 						// half, off the midrib, broken up; its own, not a
 						// light's)
@@ -4183,9 +4250,11 @@ static void draw_oak_twig(canvas_t *canvas, random_t *random)
 
 // A linden's shoot (grow_oak_shoot's) drawn, its leaves by turns each side,
 // from start of the way on, and one at its tip: out on long stalks, held
-// flat, hanging a little; each its own green, some of them yellower
+// flat, hanging a little; each its own green, some of them yellower. wide:
+// their half width, of their length; out: how far off the shoot's way they
+// point at the least (radians)
 static void draw_linden_shoot(canvas_t *canvas, canvas_t *wood, random_t *random, const oak_shoot_t *shoot, float ra, float rb, int count, float start,
-	float leaf_size, const paint_t *stem, const oval_leaf_paint_t *leaf)
+	float leaf_size, float wide, float out, const paint_t *stem, const oval_leaf_paint_t *leaf)
 {
 	float first_side = random_float(random) < 0.5f ? -1.0f : 1.0f;
 
@@ -4200,7 +4269,7 @@ static void draw_linden_shoot(canvas_t *canvas, canvas_t *wood, random_t *random
 		float along = tip ? 1.0f : mixf(start, 0.93f, count > 1 ? (float)i / (float)(count - 1) : 1.0f);
 		float way = shoot->angle + shoot->bend * along;
 		float side = i % 2 == 0 ? first_side : -first_side;
-		float angle = way + (tip ? random_range(random, -0.3f, 0.3f) : side * random_range(random, 0.85f, 1.35f));
+		float angle = way + (tip ? random_range(random, -0.3f, 0.3f) : side * random_range(random, out, out + 0.5f));
 		// (smaller at the shoot's end, the last ones)
 		float size = leaf_size * random_range(random, 0.82f, 1.12f) * (1.0f - 0.15f * along);
 		float pick = random_float(random);
@@ -4223,7 +4292,7 @@ static void draw_linden_shoot(canvas_t *canvas, canvas_t *wood, random_t *random
 			angle = mixf(angle, 0.0f, reach_x < 0.1f || reach_x > 0.9f ? 0.15f : 0.0f);
 			size *= 0.955f;
 		}
-		queue_oval_leaf(canvas, x, y, angle, size, size * random_range(random, 0.365f, 0.4f), random_range(random, -0.22f, 0.22f), random_range(random, 0.86f, 1.0f),
+		queue_oval_leaf(canvas, x, y, angle, size, size * random_range(random, wide, wide + 0.035f), random_range(random, -0.22f, 0.22f), random_range(random, 0.86f, 1.0f),
 			yellower, random_range(random, 0.88f, 1.08f), random_float(random) < 0.05f ? random_range(random, 0.4f, 0.8f) : 0.0f, leaf, 0.0f);
 	}
 	draw_bud(wood, shoot->x[OAK_PIECES], shoot->y[OAK_PIECES], shoot->angle + shoot->bend, random_range(random, 0.018f, 0.024f), 1.0f);
@@ -4268,9 +4337,9 @@ static void draw_linden_twig(canvas_t *canvas, random_t *random)
 
 		oak_shoot_point(&main_shoot, along, &x, &y);
 		shoot = grow_oak_shoot(random, x, y, main_bend * (along - 0.5f) + side * random_range(random, 0.75f, 0.92f), length, -side * random_range(random, 0.35f, 0.55f));
-		draw_linden_shoot(canvas, &wood, random, &shoot, 0.0085f, 0.004f, i < 2 ? 5 : (i < 4 ? 4 : 3), 0.3f, leaf_size * 0.93f, &stem, &leaf);
+		draw_linden_shoot(canvas, &wood, random, &shoot, 0.0085f, 0.004f, i < 2 ? 5 : (i < 4 ? 4 : 3), 0.3f, leaf_size * 0.93f, 0.365f, 0.85f, &stem, &leaf);
 	}
-	draw_linden_shoot(canvas, &wood, random, &main_shoot, 0.014f, 0.005f, 8, 0.2f, leaf_size, &stem, &leaf);
+	draw_linden_shoot(canvas, &wood, random, &main_shoot, 0.014f, 0.005f, 8, 0.2f, leaf_size, 0.365f, 0.85f, &stem, &leaf);
 	flush_oval_leaves(canvas, &wood);
 	free(wood.pixels);
 }
@@ -4500,52 +4569,48 @@ static void draw_maple_twig(canvas_t *canvas, random_t *random)
 
 // --- Hornbeam --------------------------------------------------------------------------
 
-// A hornbeam's twig: a thin zigzag shoot, gray brown, and two side shoots
-// off it, one each side; its leaves one by one, by turns each side, out
-// flat to the sides on short stalks; each an egg drawn to a long point,
-// its rim doubly toothed, many straight side veins close together, the
-// blade pleated along them (dark down each fold), dull mid green
+// A hornbeam's twig (after a photograph): a thin shoot, olive brown, and
+// others off it by turns each side, full of leaves, by turns too, held flat,
+// over one another; each an egg drawn to a point, its rim doubly toothed,
+// its many straight side veins close together, the blade pleated along
+// them; a fresh green, the shoots' last ones lighter
 static void draw_hornbeam_twig(canvas_t *canvas, random_t *random)
 {
 	oval_leaf_paint_t leaf = {
-		.blade = { 0.24f, 0.40f, 0.12f }, .midrib = { 0.46f, 0.56f, 0.24f }, .rim = { 0.17f, 0.30f, 0.08f },
-		.young = { 0.36f, 0.52f, 0.16f }, .under = { 0.42f, 0.52f, 0.28f }, .mottle = 0.15f, .pointed = 1.0f, .veins = 0.5f,
-		.widest = 0.42f, .slender = 1.0f, .smooth = 0.3f, .matte = 0.75f, .stalk = 0.07f, .net = 0.05f, .teeth = 46.0f, .teeth_depth = 0.05f,
+		.blade = { 0.31f, 0.45f, 0.185f }, .midrib = { 0.56f, 0.70f, 0.34f }, .rim = { 0.42f, 0.53f, 0.18f },
+		.young = { 0.435f, 0.57f, 0.205f }, .under = { 0.40f, 0.52f, 0.27f }, .mottle = 0.16f, .pointed = 1.0f, .veins = 0.5f,
+		.widest = 0.42f, .slender = 1.0f, .smooth = 0.6f, .matte = 0.6f, .stalk = 0.09f, .net = 0.1f, .outline = hornbeam_leaf(), .pleats = HORNBEAM_VEINS,
 	};
-	paint_t stem = { .dark = { 0.26f, 0.22f, 0.18f }, .light = { 0.50f, 0.44f, 0.36f }, .tip = { 0.46f, 0.36f, 0.26f }, .tip_from = 0.6f,
+	paint_t stem = { .dark = { 0.28f, 0.22f, 0.13f }, .light = { 0.52f, 0.44f, 0.27f }, .tip = { 0.50f, 0.47f, 0.24f }, .tip_from = 0.5f,
 		.rough = 0.3f, .bumps = 0.3f };
 	canvas_t wood = *canvas;
-	float foot_y = canvas->tall - 0.03f;
-	float leaf_size = random_range(random, 0.26f, 0.29f);
-	float main_length = foot_y - leaf_size - 0.04f;
-	float main_bend = random_range(random, 0.12f, 0.25f) * (random_float(random) < 0.5f ? -1.0f : 1.0f);
-	float main_angle = -main_bend * 0.5f;
+	const int side_count = 5;
+	float foot_y = canvas->tall - 0.02f;
+	float leaf_size = random_range(random, 0.37f, 0.39f);
+	float main_length = foot_y - leaf_size * 0.8f;
+	float main_bend = random_range(random, 0.1f, 0.22f) * (random_float(random) < 0.5f ? -1.0f : 1.0f);
 	float first_side = random_float(random) < 0.5f ? -1.0f : 1.0f;
+	oak_shoot_t main_shoot = grow_oak_shoot(random, 0.5f, foot_y, -main_bend * 0.5f, main_length, main_bend);
 
 	wood.pixels = calloc((size_t)canvas->width * (size_t)canvas->height * 4, sizeof(float));
 	if (wood.pixels == NULL)
 	{
 		return;
 	}
-	for (int i = 0; i < 2; i++)
+	for (int i = 0; i < side_count; i++)
 	{
-		float along = i == 0 ? random_range(random, 0.15f, 0.22f) : random_range(random, 0.38f, 0.46f);
-		float side = i == 0 ? first_side : -first_side;
-		float way_there = main_angle + main_bend * along;
-		float sx = 0.5f;
-		float sy = foot_y;
+		float along = mixf(0.08f, 0.72f, (float)i / (float)(side_count - 1)) + random_range(random, -0.02f, 0.02f);
+		float side = i % 2 == 0 ? first_side : -first_side;
+		float length = mixf(0.6f, 0.26f, along) * random_range(random, 0.92f, 1.08f);
+		oak_shoot_t shoot;
+		float x;
+		float y;
 
-		for (int k = 0; k < 16; k++)
-		{
-			float step_way = main_angle + main_bend * ((float)k + 0.5f) / 16.0f * along;
-
-			sx += sinf(step_way) * main_length * along / 16.0f;
-			sy -= cosf(step_way) * main_length * along / 16.0f;
-		}
-		oak_shoot(canvas, &wood, random, sx, sy, way_there + side * random_range(random, 0.5f, 0.7f), main_length * random_range(random, 0.42f, 0.5f),
-			-side * random_range(random, 0.25f, 0.45f), 0.009f, 0.004f, 4, 0.25f, leaf_size * 0.92f, 0.23f, 0.0f, 1.1f, &stem, &leaf);
+		oak_shoot_point(&main_shoot, along, &x, &y);
+		shoot = grow_oak_shoot(random, x, y, main_bend * (along - 0.5f) + side * random_range(random, 0.68f, 0.86f), length, -side * random_range(random, 0.3f, 0.5f));
+		draw_linden_shoot(canvas, &wood, random, &shoot, 0.0075f, 0.0035f, i < 2 ? 7 : (i < 4 ? 5 : 4), 0.22f, leaf_size * 0.92f, 0.25f, 0.62f, &stem, &leaf);
 	}
-	oak_shoot(canvas, &wood, random, 0.5f, foot_y, main_angle, main_length, main_bend, 0.014f, 0.006f, 5, 0.3f, leaf_size, 0.23f, 0.0f, 1.1f, &stem, &leaf);
+	draw_linden_shoot(canvas, &wood, random, &main_shoot, 0.012f, 0.0045f, 10, 0.14f, leaf_size, 0.25f, 0.62f, &stem, &leaf);
 	flush_oval_leaves(canvas, &wood);
 	free(wood.pixels);
 }

@@ -7410,117 +7410,130 @@ static bark_point_t birch_bark_sample(float meters, uint32_t seed, float x, floa
 	return point;
 }
 
-// A hornbeam's bark, modelled as relief first: a smooth skin, warm taupe,
-// and under it sinews down the trunk, each on its own (they run side by
-// side, never crossing): a low narrow rise, silver gray along it, a faint
-// shade beside it, wandering a little, swelling in and tapering out again
-// (where two taper toward each other, the long pointed diamonds). Over it:
-// fine fibers up it, pale specks and dark pores, a fine net of small cells
-// in the gaps between the sinews, a few small lichens, faint algae
+// A hornbeam's bark (Carpinus betulus; after photographs of one): smooth,
+// silver gray: a thin pale film, worn through in small flecks drawn out up
+// the trunk, the brown gray bark under it showing; short thin dark cracks
+// up it, everywhere; here and there one grown long, crooked, broken, open
+// down to the orange; soft dark smudges lying across; a few lens shaped
+// scars of old twigs, a wrinkle round it; the trunk under it all gently
+// fluted (relief alone)
 static bark_point_t hornbeam_bark_sample(float meters, uint32_t seed, float x, float y)
 {
 	float u = x / meters;
 	float v = y / meters;
 	bark_point_t point;
-	int strands = (int)fmaxf(roundf(meters / 0.085f), 4.0f);
-	// (in the tile's own units: the strands' spacing across)
-	float spacing = 1.0f / (float)strands;
-	float top = 0.0f;
-	float top_tone = 0.0f;
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0024f), 16.0f), 2, 0.6f, seed + 1u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.012f), 16.0f), 4, 0.62f, seed + 2u);
+	float bend = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 4.0f), 3, 0.55f, seed + 3u);
+	// (the crooks of the cracks: small, sharp)
+	float jag = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.009f), 16.0f), 3, 0.65f, seed + 4u);
+	float warp_u = u + (0.005f * bend + 0.0022f * jag) / meters;
+	float flute = staggered_noise(u + 0.02f * bend / meters, v, (int)fmaxf(roundf(meters / 0.1f), 3.0f), (int)fmaxf(roundf(meters / 0.7f), 1.0f), 2, seed + 5u);
+	float patch = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.07f), 4.0f), (int)fmaxf(roundf(meters / 0.22f), 2.0f), 4, seed + 6u);
+	// The film: whole here, in shreds there
+	float shreds = staggered_noise(warp_u, v + 0.002f * mottle / meters, (int)fmaxf(roundf(meters / 0.0034f), 16.0f), (int)fmaxf(roundf(meters / 0.0075f), 16.0f), 3, seed + 7u);
+	float film = smooth_step(-0.42f, 0.36f, shreds + 0.34f * patch + 0.16f * flute + 0.45f * mottle + 0.35f * grit + 0.14f);
+	// The short cracks: along where a noise crosses nothing, that is drawn
+	// out up the trunk; only pieces of them
+	float short_line = staggered_noise(warp_u, v, (int)fmaxf(roundf(meters / 0.0075f), 16.0f), (int)fmaxf(roundf(meters / 0.045f), 8.0f), 2, seed + 8u);
+	float short_where = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.008f), 16.0f), (int)fmaxf(roundf(meters / 0.024f), 8.0f), 2, seed + 9u);
+	float dash = (1.0f - smooth_step(0.03f, 0.14f, fabsf(short_line))) * smooth_step(0.04f, 0.26f, short_where - 0.5f * patch);
+	// The long ones, orange inside: few, some side by side; beaded, broken
+	float long_where = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.06f), 4.0f), (int)fmaxf(roundf(meters / 0.2f), 3.0f), 3, seed + 11u);
+	float beads = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.01f), 16.0f), (int)fmaxf(roundf(meters / 0.012f), 16.0f), 2, seed + 12u);
+	float split = 0.0f;
+	float lips = 0.0f;
+	// The smudges, wider than high
+	float smudge = smooth_step(0.2f, 0.5f, staggered_noise(v + 0.004f * jag / meters, u, (int)fmaxf(roundf(meters / 0.014f), 8.0f), (int)fmaxf(roundf(meters / 0.04f), 4.0f), 3, seed + 13u) + 0.25f * mottle);
+	// Wrinkles round it, two or three a meter, not all the way
+	float wrinkle = 0.0f;
+	float wrinkle_side = 0.0f;
+	int wrinkles = (int)fmaxf(roundf(meters * 2.5f), 1.0f);
+	// The scars: a grid's cells, few of them holding one
+	float scar = 0.0f;
+	float scar_rim = 0.0f;
+	float scar_wood = 0.0f;
+	const float silver[3] = { 0.60f, 0.595f, 0.608f };
+	const float under[3] = { 0.485f, 0.465f, 0.455f };
+	const float brown[3] = { 0.29f, 0.235f, 0.205f };
+	const float orange[3] = { 0.585f, 0.385f, 0.255f };
+	const float tan[3] = { 0.60f, 0.52f, 0.41f };
 
-	float beside = 0.0f;
-
-	for (int i = 0; i < strands; i++)
+	// (each a line of its own up the picture, in pieces; at a point those of
+	// the nearest places across)
 	{
-		// (each its own: where it runs, how it wanders (less than half the
-		// gap to the next: it never reaches it), where it swells and fades;
-		// whole waves up the tile, so it tiles)
-		int wander_waves = 1 + (int)(hash_unit(i, 2, seed + 1u) * 2.0f);
-		int swell_waves = 1;
-		float wander_phase = hash_unit(i, 4, seed + 1u);
-		float swell_phase = hash_unit(i, 5, seed + 1u);
-		float middle = ((float)i + 0.2f * (hash_unit(i, 1, seed + 1u) - 0.5f)) * spacing
-			+ spacing * (0.15f + 0.15f * hash_unit(i, 7, seed + 1u)) * sinf(2.0f * PI_F * ((float)wander_waves * v + wander_phase));
-		// (unbroken all the way up, swelling and thinning slowly)
-		float swell = 0.6f + 0.4f * (0.5f + 0.5f * sinf(2.0f * PI_F * ((float)swell_waves * v + swell_phase)));
-		float half_width = spacing * (0.2f + 0.2f * hash_unit(i, 9, seed + 1u)) * sqrtf(swell);
-		float across = u - middle;
-		float distance;
+		int lines = (int)fmaxf(roundf(meters / 0.02f), 6.0f);
+		int nearest = (int)floorf(u * (float)lines);
 
-		across -= floorf(across + 0.5f);
-		distance = fabsf(across) / fmaxf(half_width, 1e-5f);
-		if (swell > 0.0f)
+		for (int i = nearest - 1; i <= nearest + 1; i++)
 		{
-			float rise = swell * fmaxf(1.0f - distance * distance, 0.0f);
-			// (the faint shade beside it, on its far side from the light, a
-			// little: the skin dipping where it lifts)
-			float dip = swell * smooth_step(1.0f, 1.3f, distance) * (1.0f - smooth_step(1.3f, 2.2f, distance)) * (across > 0.0f ? 1.0f : 0.5f);
+			int line = wrap_index(i, lines);
+			float own = 0.13f + 0.317f * (float)line;
+			float place = ((float)i + 0.5f + 0.8f * (hash_unit(line, 1, seed + 40u) - 0.5f)) / (float)lines
+				+ 0.006f * tiling_fractal(own, v, (int)fmaxf(roundf(meters / 0.09f), 3.0f), 3, 0.55f, seed + 41u) / meters;
+			float away = fabsf((u - place) * meters + 0.0016f * jag + 0.0016f * bend);
+			float there = smooth_step(0.06f, 0.3f, tiling_fractal(own + 0.5f, v, (int)fmaxf(roundf(meters / 0.13f), 3.0f), 3, 0.6f, seed + 42u) + 0.5f * long_where
+				+ 0.3f * (hash_unit(line, 2, seed + 43u) - 0.5f));
+			float half = 0.0008f * there * clamp_unit(0.5f + 1.6f * beads);
 
-			if (rise > top)
+			if (there > 0.0f)
 			{
-				top = rise;
-				top_tone = hash_unit(i, 8, seed + 1u);
+				split = fmaxf(split, clamp_unit(half * 2600.0f) * (1.0f - smooth_step(half, half + 0.0005f, away)));
+				lips = fmaxf(lips, there * (1.0f - smooth_step(0.0008f, 0.0035f, away)));
 			}
-			beside = fmaxf(beside, dip);
 		}
 	}
-	float relief = top - 0.35f * beside;
-	float overlap_shade = beside;
-
-	// Fine: fibers up it, specks and pores, broad patches
-	float fibers = unit_stretched(u, v, (int)fmaxf(roundf(meters / 0.0025f), 16.0f), (int)fmaxf(roundf(meters / 0.04f), 8.0f), 2, seed + 2u);
-	float grain = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.0015f), 32.0f), 2, 0.6f, seed + 3u);
-	cells_t speck_cell = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), 0.9f, seed + 4u);
-	float speck_id = hash_unit(speck_cell.cell_x, speck_cell.cell_y, seed + 5u);
-	float speck = (1.0f - smooth_step(0.08f, 0.25f, speck_cell.nearest)) * (speck_id < 0.05f ? 1.0f : 0.0f);
-	float pore = (1.0f - smooth_step(0.1f, 0.25f, speck_cell.nearest)) * (speck_id > 0.94f ? 1.0f : 0.0f);
-	float patch = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), 3, 0.55f, seed + 6u);
-	float mottle = unit_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 4.0f), 3, 0.6f, seed + 7u);
-	// The gaps between the sinews: a fine net of small cells (a few
-	// millimeters), their edges shallow dark
-	// creases, each cell a tone of its own; fading out up onto the sinews
-	cells_t gap_cell = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.007f), 16.0f), 0.9f, seed + 16u);
-	float gap = 1.0f - smooth_step(0.15f, 0.6f, top);
-	float crease = (1.0f - smooth_step(0.02f, 0.09f, gap_cell.second - gap_cell.nearest)) * gap;
-	float gap_tone = (hash_unit(gap_cell.cell_x, gap_cell.cell_y, seed + 17u) - 0.5f) * gap;
-	// A few small lichens
-	cells_t lichen_cell = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 0.9f, seed + 12u);
-	float lichen = 0.0f;
-
-	if (hash_unit(lichen_cell.cell_x, lichen_cell.cell_y, seed + 13u) < 0.05f)
+	for (int i = 0; i < wrinkles; i++)
 	{
-		float radius = 0.1f + 0.2f * hash_unit(lichen_cell.cell_x, lichen_cell.cell_y, seed + 14u);
-		float ragged = 0.9f * (grain - 0.5f) + 0.5f * (mottle - 0.5f);
+		float place = ((float)i + 0.5f + 0.7f * (hash_unit(i, 1, seed + 20u) - 0.5f)) / (float)wrinkles
+			+ 0.03f * tiling_fractal(u, 0.37f * (float)i, (int)fmaxf(roundf(meters / 0.4f), 2.0f), 3, 0.5f, seed + 21u) / meters;
+		float away = v - place;
+		float there = smooth_step(-0.02f, 0.2f, tiling_fractal(u, 0.61f + 0.29f * (float)i, (int)fmaxf(roundf(meters / 0.25f), 3.0f), 2, 0.5f, seed + 22u));
 
-		lichen = smooth_step(0.0f, 0.05f, radius * (1.0f + ragged) - lichen_cell.nearest);
+		away = (away - floorf(away + 0.5f)) * meters + 0.0008f * jag;
+		if (fabsf(away) < 0.006f)
+		{
+			wrinkle = fmaxf(wrinkle, there * (1.0f - smooth_step(0.0006f, 0.0042f, fabsf(away))));
+			wrinkle_side += there * (1.0f - smooth_step(0.0004f, 0.002f, fabsf(away - 0.0022f)));
+		}
 	}
-	const float hollow_color[3] = { 0.47f, 0.43f, 0.40f };
-	const float crown_color[3] = { 0.57f, 0.57f, 0.56f };
-	const float warm_crown[3] = { 0.53f, 0.50f, 0.47f };
-	const float shade_color[3] = { 0.27f, 0.24f, 0.22f };
-	const float algae_color[3] = { 0.36f, 0.39f, 0.30f };
-	const float lichen_color[3] = { 0.62f, 0.63f, 0.60f };
-	// (silver along the crowns: how high, of the strand on top; some
-	// strands warmer than others)
-	// (silver along the sinews, as high as they rise; some paler)
-	float silver = smooth_step(0.0f, 0.8f, top) * (0.35f + 0.3f * top_tone) * (0.75f + 0.6f * (patch - 0.5f)) + 0.25f * smooth_step(0.4f, 0.8f, patch);
+	{
+		int cells = (int)fmaxf(roundf(meters / 0.11f), 4.0f);
+		int cell_x = (int)floorf(u * (float)cells);
+		int cell_y = (int)floorf(v * (float)cells);
+		int gx = wrap_index(cell_x, cells);
+		int gy = wrap_index(cell_y, cells);
 
+		if (hash_unit(gx, gy, seed + 30u) < 0.24f)
+		{
+			float size = 0.0045f + 0.014f * hash_unit(gx, gy, seed + 31u) * hash_unit(gx, gy, seed + 32u);
+			float dx = (u * (float)cells - (float)cell_x - 0.35f - 0.3f * hash_unit(gx, gy, seed + 33u)) * meters / (float)cells;
+			float dy = (v * (float)cells - (float)cell_y - 0.35f - 0.3f * hash_unit(gx, gy, seed + 34u)) * meters / (float)cells;
+			float away = sqrtf(dx * dx + 3.2f * dy * dy) / size + 0.18f * mottle + 0.1f * jag;
+
+			scar = 1.0f - smooth_step(0.9f, 1.15f, away);
+			scar_rim = 1.0f - smooth_step(0.0f, 0.16f, fabsf(away - 1.0f));
+			scar_rim = fmaxf(scar_rim, 0.5f * (1.0f - smooth_step(0.0f, 0.12f, fabsf(away - 0.62f))));
+			// (a small one: its dead wood still in it)
+			scar_wood = size < 0.0062f ? 1.0f - smooth_step(0.3f, 0.6f, away) : 0.0f;
+		}
+	}
+	dash *= 1.0f - 0.8f * scar;
+	split *= 1.0f - scar;
 	for (int k = 0; k < 3; k++)
 	{
-		float crown = mix_float(crown_color[k], warm_crown[k], top_tone * 0.7f);
-		float color = mix_float(hollow_color[k], crown, clamp_unit(silver));
+		float color = mix_float(under[k], silver[k], film);
 
-		color *= 0.9f + 0.12f * (mottle - 0.5f) + 0.1f * (fibers - 0.5f) * (1.0f - 0.6f * gap) + 0.08f * (grain - 0.5f) + 0.07f * gap_tone;
-		color = mix_float(color, shade_color[k], crease * 0.25f);
-		color = mix_float(color, algae_color[k], smooth_step(0.55f, 0.8f, mottle) * (1.0f - silver) * 0.35f);
-		color = mix_float(color, shade_color[k], overlap_shade * 0.2f);
-		color = mix_float(color, crown_color[k] * 1.1f, speck * 0.3f);
-		color = mix_float(color, shade_color[k], pore * 0.5f);
-		color = mix_float(color, lichen_color[k] * (0.92f + 0.12f * grain), lichen * 0.45f);
-		point.color[k] = color;
+		color *= (1.0f + 0.2f * grit) * (1.0f + 0.14f * mottle) * (1.0f + 0.14f * patch) * (1.0f - 0.34f * smudge);
+		color = mix_float(color, brown[k], 0.66f * dash + 0.34f * lips * (1.0f - split));
+		color = mix_float(color, orange[k] * (0.78f + 0.5f * clamp_unit(0.5f + beads)), split * 0.9f);
+		color = mix_float(color, tan[k] * (1.0f + 0.2f * grit), 0.8f * scar_wood);
+		color = mix_float(color, brown[k], 0.55f * scar_rim * (1.0f - scar_wood) + 0.4f * clamp_unit(wrinkle_side));
+		point.color[k] = color * (1.0f + 0.05f * wrinkle);
 	}
-	point.height = 0.0025f * relief - 0.00025f * crease - 0.0008f * overlap_shade + 0.0003f * fibers + 0.00012f * grain + 0.0001f * speck - 0.0001f * pore + 0.00015f * lichen;
-	point.roughness = clamp_unit(0.62f + 0.12f * (1.0f - silver) + 0.08f * lichen + 0.05f * grain);
+	point.height = 0.0036f * flute + 0.0006f * bend + 0.00025f * film + 0.0002f * mottle + 0.00008f * grit - 0.0006f * dash - 0.0010f * split + 0.0004f * lips
+		+ 0.0005f * wrinkle - 0.0004f * clamp_unit(wrinkle_side) + 0.0006f * scar - 0.0009f * scar_rim;
+	point.roughness = clamp_unit(0.74f - 0.06f * film + 0.12f * dash + 0.1f * split + 0.03f * mottle);
 	return point;
 }
 
