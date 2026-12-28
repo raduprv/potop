@@ -5484,20 +5484,20 @@ static void draw_fan_scale(canvas_t *canvas, float x0, float y0, float angle, fl
 
 			if (out > 1.0f && out < 1.3f && t > 0.2f)
 			{
-				darken_under(pixel, (out - 1.0f) / 0.3f, 1.0f, 0.55f);
+				darken_under(pixel, (out - 1.0f) / 0.3f, 1.0f, 0.62f);
 			}
 			if (coverage <= 0.0f)
 			{
 				continue;
 			}
 			{
-				float light = (0.70f + 0.42f * smooth_step(0.1f, 0.9f, t)) * (0.86f + 0.2f * sqrtf(fmaxf(1.0f - across * across, 0.0f)));
+				float light = (0.80f + 0.26f * smooth_step(0.1f, 0.8f, t)) * (0.86f + 0.2f * sqrtf(fmaxf(1.0f - across * across, 0.0f)));
 				float rim = smooth_step(0.76f, 0.95f, out) * smooth_step(0.45f, 0.85f, t);
 				float grain = 0.93f + 0.14f * value_noise((float)x / 2.0f, (float)y / 2.0f);
 
 				for (int k = 0; k < 3; k++)
 				{
-					float value = mixf(color[k] * light, seam[k], rim * 0.62f) * grain;
+					float value = mixf(color[k] * light, seam[k], rim * 0.38f) * grain;
 
 					pixel[k] = value * coverage + pixel[k] * (1.0f - coverage);
 				}
@@ -5513,7 +5513,7 @@ static void draw_fan_scale(canvas_t *canvas, float x0, float y0, float angle, fl
 // three, yellow green
 static void draw_fan_cord(canvas_t *canvas, random_t *random, const fan_cord_t *cord)
 {
-	static const float old_green[3] = { 0.275f, 0.435f, 0.165f };
+	static const float old_green[3] = { 0.31f, 0.475f, 0.185f };
 	static const float axis_green[3] = { 0.33f, 0.465f, 0.165f };
 	static const float young_green[3] = { 0.650f, 0.740f, 0.225f };
 	static const float seam_green[3] = { 0.47f, 0.61f, 0.30f };
@@ -5538,6 +5538,8 @@ static void draw_fan_cord(canvas_t *canvas, random_t *random, const fan_cord_t *
 	// (what lies under it, in its shade)
 	{
 		paint_t shadow = { .shadow = 0.42f, .tip_from = 1.0f };
+		// (and its own body under its scales: no light through between them)
+		paint_t body = { .dark = { 0.12f, 0.20f, 0.07f }, .light = { 0.18f, 0.28f, 0.10f }, .tip_from = 1.0f, .brightness = cord->shade };
 
 		for (int i = 0; i < 6; i++)
 		{
@@ -5550,9 +5552,10 @@ static void draw_fan_cord(canvas_t *canvas, random_t *random, const fan_cord_t *
 			quadratic_at(cord->ax, cord->ay, cord->cx, cord->cy, cord->bx, cord->by, (float)i / 6.0f, &x0, &y0, &heading);
 			quadratic_at(cord->ax, cord->ay, cord->cx, cord->cy, cord->bx, cord->by, (float)(i + 1) / 6.0f, &x1, &y1, &heading);
 			draw_segment(canvas, x0 + 0.004f, y0 + 0.007f, cord->width * 0.5f, x1 + 0.004f, y1 + 0.007f, cord->width * 0.46f, 0.0f, 1.0f, &shadow);
+			draw_segment(canvas, x0, y0, cord->width * 0.36f, x1, y1, cord->width * (i == 5 ? 0.2f : 0.36f), 0.0f, 1.0f, &body);
 		}
 	}
-	apart = cord->width * 0.36f;
+	apart = cord->width * 0.50f;
 	steps = (int)(length / apart) + 1;
 	for (int i = steps; i >= 0; i--)
 	{
@@ -5562,9 +5565,9 @@ static void draw_fan_cord(canvas_t *canvas, random_t *random, const fan_cord_t *
 		float heading;
 		// (fullest past its middle, its last scales a blunt bud)
 		float to_tip = (float)(steps - i) * apart / cord->width;
-		float width = cord->width * mixf(0.86f, 1.0f, smooth_step(0.0f, 0.5f, t)) * mixf(0.66f, 1.0f, smooth_step(0.0f, 1.1f, to_tip));
+		float width = cord->width * mixf(0.72f, 1.0f, smooth_step(0.0f, 0.55f, t)) * mixf(0.74f, 1.0f, smooth_step(0.0f, 1.5f, to_tip)) * random_range(random, 0.94f, 1.06f);
 		float young = cord->young * (1.0f - smooth_step(0.5f, 2.9f, to_tip));
-		float shade = cord->shade * mixf(cord->foot_shade, 1.0f, smooth_step(0.0f, 0.75f, t)) * random_range(random, 0.92f, 1.08f);
+		float shade = cord->shade * mixf(cord->foot_shade, 1.0f, smooth_step(0.0f, 0.75f, t)) * random_range(random, 0.94f, 1.06f);
 		float brown = cord->brown * (1.0f - smooth_step(0.2f, 1.0f, t));
 		float color[3];
 		float seam[3];
@@ -5577,20 +5580,24 @@ static void draw_fan_cord(canvas_t *canvas, random_t *random, const fan_cord_t *
 			seam[k] = mixf(mixf(seam_green[k] * shade, young_green[k] * 1.1f, young), seam_brown[k] * shade, brown);
 		}
 		quadratic_at(cord->ax, cord->ay, cord->cx, cord->cy, cord->bx, cord->by, t, &x, &y, &heading);
-		if ((i & 1) == 0)
+		// (the folded pair first, out each edge, its points standing off it:
+		// a toothed edge; the face-on one over their inner halves)
+		for (int side = -1; side <= 1; side += 2)
 		{
-			draw_fan_scale(canvas, x, y, heading + random_range(random, -0.05f, 0.05f), width * 1.3f, width * 0.58f, color, seam);
-		}
-		else
-		{
-			for (int side = -1; side <= 1; side += 2)
-			{
-				float out_x = cosf(heading) * (float)side * width * 0.26f;
-				float out_y = sinf(heading) * (float)side * width * 0.26f;
+			float slip = random_range(random, -0.28f, 0.28f) * apart;
+			float out = width * random_range(random, 0.24f, 0.29f);
+			float uneven = random_range(random, 0.74f, 1.14f);
+			float own[3] = { color[0] * uneven, color[1] * uneven, color[2] * uneven };
 
-				draw_fan_scale(canvas, x + out_x, y + out_y, heading + (float)side * random_range(random, 0.16f, 0.3f), width * 1.32f, width * 0.46f, color,
-					seam);
-			}
+			draw_fan_scale(canvas, x + cosf(heading) * (float)side * out + sinf(heading) * slip, y + sinf(heading) * (float)side * out - cosf(heading) * slip,
+				heading + (float)side * mixf(0.16f, random_range(random, 0.34f, 0.5f), smooth_step(0.2f, 1.6f, to_tip)), width * random_range(random, 0.90f, 1.02f), width * 0.52f, own, seam);
+		}
+		{
+			float uneven = random_range(random, 0.84f, 1.16f);
+			float own[3] = { color[0] * uneven, color[1] * uneven, color[2] * uneven };
+
+			draw_fan_scale(canvas, x + sinf(heading) * apart * 0.45f, y - cosf(heading) * apart * 0.45f, heading + random_range(random, -0.12f, 0.12f), width * 0.88f,
+				width * 0.50f, own, seam);
 		}
 	}
 }
@@ -5611,7 +5618,7 @@ static void aim_fan_cord(fan_cord_t *cord, float x, float y, float heading, floa
 // counted near its foot)
 static bool fan_cord_clear(const fan_cord_t *cords, int count, const fan_cord_t *cord, int parent)
 {
-	for (int i = 4; i <= 8; i++)
+	for (int i = 6; i <= 8; i++)
 	{
 		float x;
 		float y;
@@ -5624,7 +5631,10 @@ static bool fan_cord_clear(const fan_cord_t *cords, int count, const fan_cord_t 
 			{
 				float other_x;
 				float other_y;
-				float room = c == parent ? cord->width * 0.8f * (float)(i - 3) / 5.0f : cord->width * 0.98f;
+				// (its tip well clear, further down it may lie against them)
+				static const float others[3] = { 0.60f, 1.05f, 1.50f };
+				static const float own[3] = { 0.42f, 0.85f, 1.30f };
+				float room = cord->width * (c == parent ? own[i - 6] : others[i - 6]);
 
 				quadratic_at(cords[c].ax, cords[c].ay, cords[c].cx, cords[c].cy, cords[c].bx, cords[c].by, (float)j / 12.0f, &other_x, &other_y, &heading);
 				if ((other_x - x) * (other_x - x) + (other_y - y) * (other_y - y) < room * room)
@@ -5648,10 +5658,10 @@ static void draw_thuja_fan(canvas_t *canvas, random_t *random, float x, float y,
 {
 	enum { MOST_CORDS = 160 };
 	static fan_cord_t cords[MOST_CORDS];
-	const float width = 0.0290f;
+	const float width = 0.0250f;
 	int count = 0;
 	fan_cord_t axis = { .width = width * 0.86f, .order = 0, .shade = shade, .foot_shade = 0.9f, .young = young, .brown = 0.75f };
-	int branchlets = (int)lroundf(length / 0.050f);
+	int branchlets = (int)lroundf(length / 0.074f);
 	int first_lobe;
 	float side = random_float(random) < 0.5f ? -1.0f : 1.0f;
 
@@ -5659,7 +5669,7 @@ static void draw_thuja_fan(canvas_t *canvas, random_t *random, float x, float y,
 	// The branchlets
 	for (int i = 0; i < branchlets && count < MOST_CORDS; i++)
 	{
-		float t = clampf(0.10f + 0.80f * ((float)i + random_range(random, -0.12f, 0.12f)) / (float)branchlets, 0.04f, 0.94f);
+		float t = clampf(0.10f + 0.74f * ((float)i + random_range(random, -0.12f, 0.12f)) / (float)branchlets, 0.04f, 0.94f);
 		float here_x;
 		float here_y;
 		float here;
@@ -5668,10 +5678,10 @@ static void draw_thuja_fan(canvas_t *canvas, random_t *random, float x, float y,
 		// (short at its foot, longest a third up, shorter and shorter to
 		// its tip)
 		float profile = mixf(0.62f, 1.0f, smooth_step(0.0f, 0.28f, t)) * mixf(1.0f, 0.24f, smooth_step(0.28f, 1.0f, t));
-		float long_one = fmaxf(length * 0.58f * profile * random_range(random, 0.86f, 1.1f) * (side == outer ? 0.9f : 1.0f), 0.06f);
+		float long_one = fmaxf(length * 0.66f * profile * random_range(random, 0.86f, 1.1f) * (side == outer ? 0.9f : 1.0f), 0.06f);
 
 		quadratic_at(axis.ax, axis.ay, axis.cx, axis.cy, axis.bx, axis.by, t, &here_x, &here_y, &here);
-		aim_fan_cord(&branchlet, here_x, here_y, here + side * (mixf(0.70f, 0.56f, t) + random_range(random, -0.05f, 0.05f)), side * mixf(0.30f, 0.04f, t) * random_range(random, 0.4f, 1.4f),
+		aim_fan_cord(&branchlet, here_x, here_y, here + side * (mixf(0.52f, 0.46f, t) + random_range(random, -0.05f, 0.05f)), side * mixf(0.62f, 0.38f, t) * random_range(random, 0.7f, 1.25f),
 			long_one);
 		cords[count++] = branchlet;
 		side = -side;
@@ -5683,24 +5693,25 @@ static void draw_thuja_fan(canvas_t *canvas, random_t *random, float x, float y,
 	{
 		fan_cord_t branchlet = cords[i];
 		float long_one = sqrtf((branchlet.bx - branchlet.ax) * (branchlet.bx - branchlet.ax) + (branchlet.by - branchlet.ay) * (branchlet.by - branchlet.ay));
-		int places = (int)(long_one / 0.024f);
+		int places = (int)(long_one / 0.022f);
 
 		side = random_float(random) < 0.5f ? -1.0f : 1.0f;
 		for (int j = 0; j < places; j++)
 		{
-			float at = 0.26f + 0.62f * ((float)j + 0.5f) / (float)places;
+			float at = 0.18f + 0.64f * ((float)j + 0.5f) / (float)places;
 			float lobe_x;
 			float lobe_y;
 			float lobe_heading;
-			float leave = side * random_range(random, 0.58f, 0.72f);
-			float turn = -side * random_range(random, 0.0f, 0.25f);
 			fan_cord_t lobe = { .width = width * 0.93f, .order = 2, .shade = branchlet.shade * random_range(random, 0.94f, 1.04f), .foot_shade = 0.7f,
 				.young = branchlet.young * random_range(random, 0.7f, 1.0f) };
 
 			quadratic_at(branchlet.ax, branchlet.ay, branchlet.cx, branchlet.cy, branchlet.bx, branchlet.by, at, &lobe_x, &lobe_y, &lobe_heading);
-			for (float lobe_length = 0.095f; lobe_length > 0.034f && count < MOST_CORDS; lobe_length -= 0.010f)
+			for (float lobe_length = 0.100f; lobe_length > 0.032f && count < MOST_CORDS; lobe_length -= 0.0035f)
 			{
-				if (lobe_length > long_one * (1.0f - at) + 0.035f)
+				float leave = side * random_range(random, 0.46f, 0.80f);
+				float turn = side * random_range(random, -0.25f, 0.35f);
+
+				if (lobe_length > long_one * (1.0f - at) * 0.72f + 0.028f)
 				{
 					continue;
 				}
@@ -5747,16 +5758,16 @@ static void draw_thuja_fans(canvas_t *canvas, random_t *random)
 	enum { SIDES = 7, PIECES = 40 };
 
 	// Behind: darker fans between those of the sides
-	for (int i = 0; i < 5; i++)
+	for (int i = 0; i < 6; i++)
 	{
-		float t = 0.14f + 0.55f * ((float)i + random_range(random, -0.2f, 0.2f)) / 5.0f;
+		float t = 0.14f + 0.55f * ((float)i + random_range(random, -0.2f, 0.2f)) / 6.0f;
 		float side = i % 2 == 0 ? first : -first;
 		float x;
 		float y;
 		float heading;
 
 		quadratic_at(ax, ay, cx, cy, bx, by, t, &x, &y, &heading);
-		draw_thuja_fan(canvas, random, x, y, heading + side * random_range(random, 0.34f, 0.5f), side * 0.1f, 0.33f * (1.0f - 0.4f * t), 0.66f, 0.15f, side);
+		draw_thuja_fan(canvas, random, x, y, heading + side * random_range(random, 0.34f, 0.5f), side * 0.1f, 0.40f * (1.0f - 0.4f * t), 0.70f, 0.15f, side);
 	}
 	// The top: the stem's own end, a fan
 	{
@@ -5773,13 +5784,13 @@ static void draw_thuja_fans(canvas_t *canvas, random_t *random)
 		float t = 0.085f + 0.83f * ((float)i + random_range(random, -0.14f, 0.14f)) / (float)(SIDES - 1);
 		float side = i % 2 == 0 ? first : -first;
 		// (the lowest two small, the next the longest)
-		float length = 0.55f * mixf(0.55f, 1.0f, smooth_step(0.0f, 1.6f, (float)i)) * mixf(1.0f, 0.52f, smooth_step(0.3f, 1.0f, t)) * random_range(random, 0.94f, 1.05f);
+		float length = 0.60f * mixf(0.55f, 1.0f, smooth_step(0.0f, 1.6f, (float)i)) * mixf(1.0f, 0.52f, smooth_step(0.3f, 1.0f, t)) * random_range(random, 0.94f, 1.05f);
 		float x;
 		float y;
 		float heading;
 
 		quadratic_at(ax, ay, cx, cy, bx, by, t, &x, &y, &heading);
-		draw_thuja_fan(canvas, random, x, y, heading + side * random_range(random, 0.74f, 0.92f), side * random_range(random, 0.02f, 0.2f), length,
+		draw_thuja_fan(canvas, random, x, y, heading + side * random_range(random, 0.52f, 0.68f), side * random_range(random, 0.25f, 0.5f), length,
 			random_range(random, 0.94f, 1.04f), random_range(random, 0.8f, 1.0f), side);
 	}
 	// The stem over their feet: bark, then its own scales setting in up it
