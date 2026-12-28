@@ -937,10 +937,15 @@ static void draw_behind_loading(potop_t *potop, camera_t *camera, float fraction
 	frame_profile_finish();
 }
 
-// The frames behind the loading screen, at the least and the most seconds;
-// steady: the last few no longer than so many times the shortest
+// The frames behind the loading screen. Steady: the last few none longer
+// than so many times the shortest of them (of those few alone: a short one
+// long gone, when the card had nothing to do yet, says nothing of now).
+// Never steady, it goes on so many seconds after nothing waits any more;
+// the impostors waited for at the most so long without one coming
 #define READY_STEADY_FRAMES 6
 #define READY_STEADY_TIMES 1.5
+#define READY_UNSTEADY_SECONDS 1.5
+#define READY_IMPOSTOR_SECONDS 4.0
 #define READY_MOST_SECONDS 30.0
 
 // A map loaded: everything its first seconds would have made while it was
@@ -952,10 +957,17 @@ static void get_ready(potop_t *potop)
 	const camera_t *camera = &potop->camera;
 	uint64_t start = SDL_GetPerformanceCounter();
 	double frequency = (double)SDL_GetPerformanceFrequency();
-	double shortest = 1e30;
+	double last_frames[READY_STEADY_FRAMES] = { 0.0 };
 	double seconds = 0.0;
+	double settled_since = 0.0;        // when the impostors were last waited for
+	double impostor_since = 0.0;       // when one last came
+	double shortest = 0.0;
+	double longest = 0.0;
+	int impostors_made = 0;
 	int frames = 0;
-	int steady = 0;
+	int kept = 0;
+	bool steady = false;
+	bool waiting = true;
 
 	potop->getting_ready = false;
 	// (a test without the picture: as it was)
@@ -979,24 +991,46 @@ static void get_ready(potop_t *potop)
 		frames++;
 	}
 	// Then as he stands, until nothing waits and the frames go evenly
-	while (steady < READY_STEADY_FRAMES && seconds < READY_MOST_SECONDS)
+	seconds = (double)(SDL_GetPerformanceCounter() - start) / frequency;
+	settled_since = seconds;
+	impostor_since = seconds;
+	while (!steady && seconds < READY_MOST_SECONDS && seconds - settled_since < READY_UNSTEADY_SECONDS
+		&& seconds - impostor_since < READY_IMPOSTOR_SECONDS)
 	{
+		const impostor_baker_t *baker = &world->objects.impostor_baker;
 		camera_t looking = *camera;
 		uint64_t frame_start = SDL_GetPerformanceCounter();
-		double frame_seconds;
-		bool waiting;
 
 		draw_behind_loading(potop, &looking, 0.99f);
-		frame_seconds = (double)(SDL_GetPerformanceCounter() - frame_start) / frequency;
+		last_frames[kept % READY_STEADY_FRAMES] = (double)(SDL_GetPerformanceCounter() - frame_start) / frequency;
+		kept++;
 		frames++;
 		objects_textures_now(&world->objects);
 		waiting = world->objects.impostors_pending;
-		shortest = SDL_min(shortest, frame_seconds);
-		steady = !waiting && frame_seconds <= READY_STEADY_TIMES * shortest + 0.002 ? steady + 1 : 0;
 		seconds = (double)(SDL_GetPerformanceCounter() - start) / frequency;
+		if (!waiting || baker->baked + baker->loaded != impostors_made)
+		{
+			impostors_made = baker->baked + baker->loaded;
+			impostor_since = seconds;
+		}
+		if (waiting)
+		{
+			settled_since = seconds;
+			kept = 0;
+			continue;
+		}
+		shortest = last_frames[0];
+		longest = last_frames[0];
+		for (int i = 1; i < SDL_min(kept, READY_STEADY_FRAMES); i++)
+		{
+			shortest = SDL_min(shortest, last_frames[i]);
+			longest = SDL_max(longest, last_frames[i]);
+		}
+		steady = kept >= READY_STEADY_FRAMES && longest <= READY_STEADY_TIMES * shortest + 0.002;
 	}
-	SDL_Log("Startup: Getting ready: %.2f s, %d frames behind the loading screen%s", (double)(SDL_GetPerformanceCounter() - start) / frequency, frames,
-		steady < READY_STEADY_FRAMES ? " (not all done: went on without)" : "");
+	SDL_Log("Startup: Getting ready: %.2f s, %d frames behind the loading screen%s (the last ones %.1f to %.1f ms; %.2f s till nothing was waited for)",
+		(double)(SDL_GetPerformanceCounter() - start) / frequency, frames,
+		steady ? "" : waiting ? ", impostors still to come: went on without" : ", not steady: went on so", 1000.0 * shortest, 1000.0 * longest, settled_since);
 	SDL_Log("Startup: the objects' models: %d loaded so far, %.2f s in all (textures and ray trees in it)", world->objects.models_loaded, world->objects.models_seconds);
 	object_model_tell_ray_trees();
 	// (the mouse moved meanwhile: not a turn of the head all at once)
