@@ -37,6 +37,7 @@ typedef struct
 	gpu_buffer_t *ground_index_buffer;
 	gpu_texture_t *ground_texture;
 	gpu_texture_t *atlas_texture;            // the atlas
+	gpu_texture_t *palette_texture;          // the plant in view a far level's (plant_far_level): its colours, for its leaves and wood (NULL: not one)
 	gpu_texture_t *bark_textures[3];         // NULL: plain (bark_plain), the neutral maps
 	gpu_texture_t *bark_plain;
 	gpu_texture_t *wood_textures[3];         // a stump's wood inside (the branches' material): NULL: the bark's
@@ -69,6 +70,9 @@ bool plant_preview_create(plant_preview_t *preview);
 void plant_preview_destroy(plant_preview_t *preview);
 
 void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh);
+// The colours of a far level's triangles (plant_far_level; the mesh set is
+// that one); NULL: the plant as it is, its atlas and bark
+void plant_preview_set_palette(plant_preview_t *preview, const uint8_t *palette);
 void plant_preview_set_atlas(plant_preview_t *preview, const plant_atlas_t *atlas);
 // The bark from its files (three: color, normal, arm; empty: none, a plain
 // color: plain_color, sRGB), as seen from here or under the data directory

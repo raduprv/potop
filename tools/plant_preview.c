@@ -285,7 +285,7 @@ void plant_preview_destroy(plant_preview_t *preview)
 	gpu_buffer_t **buffers[] = { &preview->vertex_buffer, &preview->tangent_buffer, &preview->index_buffer, &preview->instance_buffer,
 		&preview->light_buffers[0], &preview->light_buffers[1], &preview->ground_vertex_buffer, &preview->ground_tangent_buffer,
 		&preview->ground_index_buffer };
-	gpu_texture_t **textures[] = { &preview->ground_texture, &preview->atlas_texture, &preview->bark_textures[0],
+	gpu_texture_t **textures[] = { &preview->ground_texture, &preview->atlas_texture, &preview->palette_texture, &preview->bark_textures[0],
 		&preview->bark_textures[1], &preview->bark_textures[2], &preview->bark_plain, &preview->shadow_dummy, &preview->neutral,
 		&preview->wood_textures[0], &preview->wood_textures[1], &preview->wood_textures[2] };
 
@@ -415,6 +415,15 @@ void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh)
 	SDL_free(vertices);
 	SDL_free(tangents);
 	SDL_free(indices);
+}
+
+void plant_preview_set_palette(plant_preview_t *preview, const uint8_t *palette)
+{
+	release_texture(&preview->palette_texture);
+	if (palette != NULL)
+	{
+		preview->palette_texture = object_texture_upload(palette, PLANT_FAR_PALETTE_SIZE, PLANT_FAR_PALETTE_SIZE);
+	}
 }
 
 void plant_preview_set_atlas(plant_preview_t *preview, const plant_atlas_t *atlas)
@@ -704,12 +713,20 @@ void plant_preview_draw(plant_preview_t *preview, gpu_render_pass_t *pass, const
 			counts[m] = view->detail > 0 && view->detail <= 3 && preview->lods[m] ? preview->lod_index_count[m][view->detail - 1]
 				: preview->index_count[m];
 		}
-		counts[PLANT_MATERIAL_FOLIAGE] = (uint32_t)((float)(counts[PLANT_MATERIAL_FOLIAGE] / 6) * SDL_clamp(view->foliage_kept, 0.0f, 1.0f)) * 6;
+		uint32_t card = preview->palette_texture != NULL ? 3 : 6;
+
+		counts[PLANT_MATERIAL_FOLIAGE] = (uint32_t)((float)(counts[PLANT_MATERIAL_FOLIAGE] / card) * SDL_clamp(view->foliage_kept, 0.0f, 1.0f)) * card;
 		for (int m = PLANT_MATERIAL_TRUNK; m <= PLANT_MATERIAL_BARK; m++)
 		{
 			// (a stump's wood inside: the branches' material, its own textures)
 			bool wood = m == PLANT_MATERIAL_BARK && preview->wood_textures[0] != NULL;
 
+			if (preview->palette_texture != NULL)
+			{
+				draw_plant_part(preview, pass, preview->palette_texture, false, NULL, false, &preview->plant_materials[m], view, wind,
+					preview->first_index[m], counts[m], false);
+				continue;
+			}
 			draw_plant_part(preview, pass, wood ? preview->wood_textures[0] : bark, false, wood ? preview->wood_textures[1] : preview->bark_textures[1],
 				false, &preview->plant_materials[m], view, wind, preview->first_index[m], counts[m], false);
 		}
@@ -720,7 +737,7 @@ void plant_preview_draw(plant_preview_t *preview, gpu_render_pass_t *pass, const
 		}
 		wind[12] = 1.0f;
 		gpu_pass_pipeline(pass, preview->plant_alpha_pipeline);
-		draw_plant_part(preview, pass, preview->atlas_texture, true, NULL, true, &preview->plant_materials[PLANT_MATERIAL_FOLIAGE], view, wind,
+		draw_plant_part(preview, pass, preview->palette_texture != NULL ? preview->palette_texture : preview->atlas_texture, true, NULL, true, &preview->plant_materials[PLANT_MATERIAL_FOLIAGE], view, wind,
 			preview->first_index[PLANT_MATERIAL_FOLIAGE], counts[PLANT_MATERIAL_FOLIAGE], false);
 		draw_plant_part(preview, pass, preview->atlas_texture, true, NULL, false, &preview->plant_materials[PLANT_MATERIAL_FRUIT], view, wind,
 			preview->first_index[PLANT_MATERIAL_FRUIT], counts[PLANT_MATERIAL_FRUIT], false);

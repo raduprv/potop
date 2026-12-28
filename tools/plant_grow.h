@@ -591,6 +591,12 @@ typedef struct
 	plant_lod_t lods[PLANT_LOD_LEVELS];
 	int lod_count;                     // how many of lods are given (in order: lod1, lod2, lod3)
 	float impostor_meters;             // drawn as its picture from this far on (meters; 0: by the game's settings)
+	// A tree's foliage at levels of detail 2 and 3 as this many triangles of
+	// the leaves' colour, not cut out (0: its cards, as ever), and how much
+	// leaf they are in all, times the cards'; the wood there prisms (level 3:
+	// the trunk alone)
+	int leaf_triangles[2];
+	float leaf_triangles_scale[2];
 } plant_recipe_t;
 
 // A small plant's preset: its kind, its leaf size, its height and its
@@ -732,6 +738,9 @@ float plant_kind_snow_sag(int kind);
 
 void plant_recipe_defaults(plant_recipe_t *recipe);
 bool plant_recipe_load(plant_recipe_t *recipe, const char *path);
+// "N[,X]" into the recipe's leaf_triangles of that level of detail (2, 3)
+#define PLANT_LEAF_TRIANGLES_MOST 60000
+void plant_parse_leaf_triangles(plant_recipe_t *recipe, int level, const char *value);
 bool plant_recipe_save(const plant_recipe_t *recipe, const char *path);
 bool plant_pictures_add(plant_pictures_t *pictures, const char *color);
 void plant_pictures_remove(plant_pictures_t *pictures, int index);
@@ -755,16 +764,19 @@ void plant_atlas_free(plant_atlas_t *atlas);
 bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_mesh_t *mesh_out);
 void plant_mesh_free(plant_mesh_t *mesh);
 
-// A trial (potop_plant's --leaf-triangles): the plants written from now on
-// have their foliage at level of detail 2 as this many triangles of the
-// leaves' colour, not cut out, as much leaf in all as the cards they stand
-// for have (0: cards, as ever)
-// (level of detail 3's, with those: 1000 where not set; 0: its cards)
-void plant_set_leaf_triangles_far(int count, float thicker);
 // How light a picture is: the mean of what is not cut out of it (linear,
 // 0..1). False: it cannot be read
 bool plant_picture_albedo(const char *path, float *albedo_out);
-void plant_set_leaf_triangles(int count, float thicker);   // thicker: their leaf in all, times the cards' (0: the usual)
+
+// A tree at level of detail 2 or 3 as its recipe's leaf_triangles make it,
+// for the editor to show: the triangles as the foliage's material, the
+// prisms as the trunk's (no bark, fruit or snow); each triangle's uv its own
+// place in palette_out (RGBA8, sRGB; PLANT_FAR_PALETTE_SIZE each way; the
+// caller's), its colour. False: none there (its cards). Freed with
+// plant_mesh_free
+#define PLANT_FAR_PALETTE_SIZE 256
+bool plant_far_level(const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas, int level, plant_mesh_t *far_out,
+	uint8_t *palette_out);
 
 // Writes the object (a .pobj naming the atlas and the bark)
 bool plant_write(const char *path, const plant_mesh_t *mesh, const plant_recipe_t *recipe, const plant_atlas_t *atlas,

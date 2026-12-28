@@ -60,8 +60,9 @@
 //   --fruit-cluster N[,M]            N to M together, their stalks from one point (1)
 //   --fruit-per-branch X             clusters on each finest branch (or twig), on average (1)
 //   --fruit-zone Z                   top (the crown's top), outer (its outside), all (conifers top, the rest outer)
-//   --leaf-triangles N               a trial: at level of detail 2 the foliage as N triangles, not cut out cards
-//   --leaf-triangles-far N           with it, level of detail 3's: fewer and larger (1000), and of the wood the trunk alone
+//   --leaf-triangles N[,X]           trees: at level of detail 2 the foliage as N triangles, not cut out cards, their area
+//                                    in all X times the leaves' (0: the cards; the recipe's lod2_leaf_triangles)
+//   --leaf-triangles-far N[,X]       at level of detail 3, and of the wood the trunk alone (lod3_leaf_triangles)
 //   --atlas NAME                     another atlas than the kind's (data/textures/NAME.ini)
 //   --data DIR                       the game's data directory (data)
 //   --wreck FILE                     trees: its wood also as a destructible wreck (side_projects/wrecking_ball reads
@@ -147,8 +148,8 @@ static void usage(void)
 		"  --fruit-cluster N[,M]   N to M together (1)\n"
 		"  --fruit-per-branch X    clusters per finest branch or twig (1)\n"
 		"  --fruit-zone Z          top, outer, all (the kind's)\n"
-		"  --leaf-triangles N[,X]  a trial: at level of detail 2 the foliage as N triangles, not cut out cards, X times their leaf in all (1.9)\n"
-		"  --leaf-triangles-far N[,X]  with it, at level of detail 3 (1000; 0: the cards), and the trunk alone\n"
+		"  --leaf-triangles N[,X]  trees: at level of detail 2 the foliage as N triangles, not cut out cards, X times their leaf in all (0: cards)\n"
+		"  --leaf-triangles-far N[,X]  at level of detail 3, and the trunk alone (0: cards)\n"
 		"  --atlas NAME            another atlas than the kind's (data/textures/NAME.ini)\n"
 		"  --data DIR              the game's data directory (data)\n"
 		"  --wreck FILE [--wreck-thinnest M] [--wreck-segment M]   trees: the wood also as a wreck (WreckingBall)\n"
@@ -364,19 +365,7 @@ int main(int argument_count, char **arguments)
 		}
 		else if (strcmp(argument, "--leaf-triangles") == 0 || strcmp(argument, "--leaf-triangles-far") == 0)
 		{
-			char *end = NULL;
-			int count = (int)strtol(value, &end, 10);
-
-			float thicker = *end == ',' ? strtof(end + 1, NULL) : 0.0f;
-
-			if (strcmp(argument, "--leaf-triangles-far") == 0)
-			{
-				plant_set_leaf_triangles_far(count, thicker);
-			}
-			else
-			{
-				plant_set_leaf_triangles(count, thicker);
-			}
+			plant_parse_leaf_triangles(&recipe, strcmp(argument, "--leaf-triangles-far") == 0 ? 3 : 2, value);
 		}
 		else if (strcmp(argument, "--seed") == 0) { recipe.seed = (unsigned)strtoul(value, NULL, 10); }
 		else if (strcmp(argument, "--height") == 0) { recipe.height = strtof(value, NULL); }

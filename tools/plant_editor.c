@@ -106,6 +106,7 @@ typedef struct
 	int lod_shown;
 	bool lod_by_distance;
 	int lod_uploaded;
+	int far_uploaded;               // the far level in the preview, its triangles (2, 3; 0: none)
 	float new_growth;               // how much of its lighter tips shows (0..1)
 	float foliage_kept;
 	bool turning;
@@ -532,6 +533,8 @@ static void grow_if_changed(editor_t *editor)
 	editor->mesh_ok = plant_grow(&editor->recipe, editor->atlas, &editor->mesh);
 	plant_preview_set_mesh(&editor->preview, editor->mesh_ok ? &editor->mesh : NULL);
 	editor->lod_uploaded = 0;
+	editor->far_uploaded = 0;
+	plant_preview_set_palette(&editor->preview, NULL);
 	if (editor->mesh_ok)
 	{
 		if (editor->message_is_error)
@@ -1159,16 +1162,45 @@ static int lod_wanted(const editor_t *editor)
 	return level;
 }
 
+// The far level to show as its triangles (2, 3; 0: none): the level of
+// detail in view, its own or the old way's, where the recipe has it so
+static int far_wanted(const editor_t *editor)
+{
+	int level = editor->mesh_ok && editor->mesh.lod_mesh_count > 0 ? lod_wanted(editor) : editor->detail;
+
+	return editor->mesh_ok && editor->mesh.tree && level >= 2 && editor->recipe.leaf_triangles[level - 2] > 0 ? level : 0;
+}
+
 // The preview's mesh: the level of detail wanted (lod_wanted), sent up
 // when it changes
 static void show_lod(editor_t *editor)
 {
 	int level = lod_wanted(editor);
+	int far = far_wanted(editor);
 	plant_mesh_t shown;
 
-	if (!editor->mesh_ok || level == editor->lod_uploaded)
+	if (!editor->mesh_ok || (level == editor->lod_uploaded && far == editor->far_uploaded))
 	{
 		return;
+	}
+	editor->lod_uploaded = level;
+	editor->far_uploaded = far;
+	plant_preview_set_palette(&editor->preview, NULL);
+	// (its leaves triangles there: those and its prisms, not its cards)
+	if (far > 0)
+	{
+		uint8_t *palette = SDL_malloc(PLANT_FAR_PALETTE_SIZE * PLANT_FAR_PALETTE_SIZE * 4);
+		plant_mesh_t far_mesh;
+
+		if (palette != NULL && plant_far_level(&editor->mesh, &editor->recipe, editor->atlas, far, &far_mesh, palette))
+		{
+			plant_preview_set_mesh(&editor->preview, &far_mesh);
+			plant_preview_set_palette(&editor->preview, palette);
+			plant_mesh_free(&far_mesh);
+			SDL_free(palette);
+			return;
+		}
+		SDL_free(palette);
 	}
 	shown = editor->mesh;
 	if (level > 0)
@@ -1185,7 +1217,6 @@ static void show_lod(editor_t *editor)
 		}
 	}
 	plant_preview_set_mesh(&editor->preview, &shown);
-	editor->lod_uploaded = level;
 }
 
 // A level's triangles: the wood's, and the foliage's cards (0: the whole plant)
@@ -1195,6 +1226,46 @@ static void lod_counts(const editor_t *editor, int level, size_t *wood_out, size
 
 	*wood_out = (counts[PLANT_MATERIAL_TRUNK] + counts[PLANT_MATERIAL_BARK]) / 3;
 	*cards_out = counts[PLANT_MATERIAL_FOLIAGE] / 6;
+}
+
+// A tree's far leaves as triangles (levels of detail 2 and 3): how many,
+// how much leaf they are in all; and which level is in view
+static void far_leaves_section(editor_t *editor, struct nk_context *context)
+{
+	plant_recipe_t *recipe = &editor->recipe;
+
+	nk_layout_row_dynamic(context, ROW, 1);
+	label(context, "  Far leaves as triangles, the wood as prisms (0: cards)");
+	for (int k = 0; k < 2; k++)
+	{
+		char name[64];
+
+		SDL_snprintf(name, sizeof(name), "LOD %d: triangles", k + 2);
+		nk_property_int(context, name, 0, &recipe->leaf_triangles[k], PLANT_LEAF_TRIANGLES_MOST, k == 0 ? 500 : 100, 10.0f);
+		SDL_snprintf(name, sizeof(name), "LOD %d: scale (area, times)", k + 2);
+		nk_property_float(context, name, 0.1f, &recipe->leaf_triangles_scale[k], 10.0f, 0.05f, 0.01f);
+	}
+	if (recipe->leaf_triangles[0] == 0 && recipe->leaf_triangles[1] == 0
+		&& nk_button_label(context, "Start with 5000 and 1000"))
+	{
+		recipe->leaf_triangles[0] = 5000;
+		recipe->leaf_triangles[1] = 1000;
+	}
+	// (one with levels of its own: which is shown is picked below)
+	if (recipe->lod_count == 0)
+	{
+		nk_layout_row_dynamic(context, ROW, 4);
+		for (int k = 0; k <= 3; k++)
+		{
+			char name[16];
+
+			SDL_snprintf(name, sizeof(name), k == 0 ? "Whole" : "LOD %d", k);
+			if (nk_option_label(context, name, editor->detail == k) && k != editor->detail)
+			{
+				editor->detail = k;
+			}
+		}
+	}
 }
 
 // The levels of detail of their own (trees): how many, each one's settings,
@@ -1281,6 +1352,10 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 			if (k == 0)
 			{
 				SDL_snprintf(text, sizeof(text), "  whole: %zu wood triangles, %zu cards", wood, cards);
+			}
+			else if (k >= 2 && recipe->leaf_triangles[k - 2] > 0)
+			{
+				SDL_snprintf(text, sizeof(text), "  LOD %d: %d triangles for the leaves, prisms", k, recipe->leaf_triangles[k - 2]);
 			}
 			else
 			{
@@ -2025,8 +2100,9 @@ static void panel(editor_t *editor)
 	}
 	// The view
 	// Its levels of detail (trees)
-	if (tree && nk_tree_push_id(context, NK_TREE_TAB, "Levels of detail", recipe->lod_count > 0 ? NK_MAXIMIZED : NK_MINIMIZED, 14))
+	if (tree && nk_tree_push_id(context, NK_TREE_TAB, "Levels of detail", recipe->lod_count > 0 || recipe->leaf_triangles[0] > 0 || recipe->leaf_triangles[1] > 0 ? NK_MAXIMIZED : NK_MINIMIZED, 14))
 	{
+		far_leaves_section(editor, context);
 		lod_section(editor, context);
 		nk_tree_pop(context);
 	}
