@@ -106,6 +106,9 @@
 //           their rims in thin layers; wide crumbly olive gray furrows
 //   bark_spruce  a Norway spruce's bark: thin rounded scales, many deep,
 //           gray brown, red brown where some fell, a little lichen
+//   bark_willow  a willow's bark, wrapping round a trunk (1.5 m): thick rough
+//           ridges crossing one another, gray brown and olive, orange brown
+//           fibers between them (and NAME_height.png, NAME_arm.png)
 //   bark_thuja  a thuja's bark, wrapping round a trunk (1 m): long flat
 //           strips up it, gray, mauve and olive, thin red brown furrows
 //           between them running into one another; pink where a sheet came
@@ -7962,6 +7965,210 @@ static bark_point_t thuja_bark_sample(float meters, uint32_t seed, float x, floa
 	return point;
 }
 
+// A willow's bark's sheets in one of its layers: how wide apart across the
+// trunk, how far up it, how wide and long each, how much they lean out of
+// upright, how high they lie and how much that differs from one to the
+// next, how many there are of those there could be
+typedef struct
+{
+	float across;
+	float down;
+	float wide;
+	float tall;
+	float lean;
+	float high;
+	float high_range;
+	float cover;
+	uint32_t seed;
+} willow_layer_t;
+
+// The sheet on top at a point, among all the layers'
+typedef struct
+{
+	int layer;                     // -1: none
+	float high;
+	float inside;                  // how far inside its edge (meters)
+	float along;                   // up it from its middle, across it (meters)
+	float out;
+	float half;                    // half its width there
+	float tone;
+	float hue;
+	float number;                  // one more of its own, 0..1
+	float shade;                   // the shade on it of those over it, 0..1
+} willow_sheet_t;
+
+#define WILLOW_LAYERS 3
+
+// How far inside a sheet a point is (meters, under 0 outside)
+static float willow_sheet_inside(const willow_layer_t *layer, int column, int row, int columns, int rows, float u, float v, float meters, float torn, willow_sheet_t *sheet)
+{
+	int x = wrap_index(column, columns);
+	int y = wrap_index(row, rows);
+	float middle_u = ((float)column + 0.5f + 0.9f * (hash_unit(x, y, layer->seed) - 0.5f)) / (float)columns;
+	float middle_v = ((float)row + 0.5f + 0.9f * (hash_unit(x, y, layer->seed + 1u) - 0.5f)) / (float)rows;
+	float lean = hash_unit(x, y, layer->seed + 2u) * 2.0f - 1.0f;
+	float size = 0.75f + 0.5f * hash_unit(x, y, layer->seed + 3u);
+	float bow = (hash_unit(x, y, layer->seed + 4u) - 0.5f) * 0.5f;
+	float along = (v - middle_v) * meters;
+	float reach = 0.5f * layer->tall * size;
+	float t = along / reach;
+	float out;
+
+	if (fabsf(t) >= 1.15f || hash_unit(x, y, layer->seed + 5u) > layer->cover)
+	{
+		return -1.0f;
+	}
+	// (most of them near upright, a few leaning well over)
+	lean = layer->lean * lean * (0.35f + 0.65f * lean * lean);
+	out = (u - middle_u) * meters - lean * along - bow * layer->wide * t * t;
+	sheet->along = along;
+	sheet->out = out;
+	// (ending in long torn points, not both alike)
+	sheet->half = 0.5f * layer->wide * (0.7f + 0.6f * hash_unit(x, y, layer->seed + 6u)) * (1.0f - powf(fabsf(clamp_unit(fabsf(t))), t < 0.0f ? 3.2f : 2.2f));
+	sheet->tone = hash_unit(x, y, layer->seed + 7u);
+	sheet->hue = hash_unit(x, y, layer->seed + 8u);
+	sheet->number = hash_unit(x, y, layer->seed + 9u);
+	sheet->high = layer->high + layer->high_range * hash_unit(x, y, layer->seed + 10u);
+	return fminf(sheet->half - fabsf(out) + torn, (1.0f - fabsf(t)) * reach * 0.25f + torn);
+}
+
+static willow_sheet_t willow_top_sheet(const willow_layer_t *layers, int layer_count, float u, float v, float meters, const float *torn)
+{
+	willow_sheet_t top = { .layer = -1, .high = -1.0f };
+	willow_sheet_t found[96];
+	float inside[96];
+	int count = 0;
+
+	for (int l = 0; l < layer_count; l++)
+	{
+		int columns = (int)fmaxf(roundf(meters / layers[l].across), 4.0f);
+		int rows = (int)fmaxf(roundf(meters / layers[l].down), 2.0f);
+		int column = (int)floorf(u * (float)columns);
+		int row = (int)floorf(v * (float)rows);
+
+		for (int n = 0; n < 25 && count < 96; n++)
+		{
+			willow_sheet_t sheet = { .layer = l };
+			float in = willow_sheet_inside(&layers[l], column + n % 5 - 2, row + n / 5 - 2, columns, rows, u, v, meters, torn[l], &sheet);
+
+			if (in < -0.012f)
+			{
+				continue;
+			}
+			found[count] = sheet;
+			inside[count++] = in;
+			if (in > 0.0f && sheet.high > top.high)
+			{
+				top = sheet;
+				top.inside = in;
+			}
+		}
+	}
+	top.shade = 0.0f;
+	for (int i = 0; i < count; i++)
+	{
+		// (over it, its edge near: the higher over it, the wider its shade)
+		if (inside[i] <= 0.0f && found[i].high > top.high)
+		{
+			float wide = 0.0015f + 0.9f * fminf(found[i].high - fmaxf(top.high, 0.0f), 0.010f);
+
+			top.shade = fmaxf(top.shade, 1.0f - smooth_step(0.0f, wide, -inside[i]));
+		}
+	}
+	return top;
+}
+
+// A willow's bark (Salix; after a photograph): long torn sheets up the
+// trunk, lying over one another, most near upright, some leaning across
+// the others; gray brown, olive where algae are, rough, of small scales,
+// cracked across here and there; between and under them stringy ones,
+// straw and orange brown
+static bark_point_t willow_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	const willow_layer_t layers[WILLOW_LAYERS] = {
+		{ 0.064f, 0.32f, 0.062f, 0.56f, 0.12f, 0.0080f, 0.0055f, 0.58f, seed + 100u },
+		{ 0.030f, 0.17f, 0.030f, 0.36f, 0.42f, 0.0042f, 0.0085f, 0.85f, seed + 200u },
+		{ 0.015f, 0.12f, 0.019f, 0.30f, 0.26f, 0.0010f, 0.0050f, 0.95f, seed + 300u },
+	};
+	const willow_layer_t scales = { 0.0090f, 0.034f, 0.0120f, 0.074f, 0.16f, 0.0f, 0.0013f, 0.80f, seed + 400u };
+	const float gray[3] = { 0.605f, 0.530f, 0.430f };
+	const float dun[3] = { 0.560f, 0.475f, 0.365f };
+	const float olive[3] = { 0.545f, 0.510f, 0.325f };
+	const float orange[3] = { 0.590f, 0.440f, 0.315f };
+	const float straw[3] = { 0.665f, 0.555f, 0.415f };
+	const float deep[3] = { 0.310f, 0.235f, 0.155f };
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.020f), 8.0f), 4, 0.6f, seed + 2u);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0045f), 16.0f), 3, 0.6f, seed + 3u);
+	float moss = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.18f), 3.0f), 4, 0.6f, seed + 4u);
+	float sway = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.05f), 5.0f), (int)fmaxf(roundf(meters / 0.16f), 3.0f), 3, seed + 5u);
+	float swayed = u + 0.0120f * sway / meters;
+	float jag = staggered_noise(swayed, v, (int)fmaxf(roundf(meters / 0.0075f), 16.0f), (int)fmaxf(roundf(meters / 0.024f), 8.0f), 4, seed + 6u);
+	const float torn[WILLOW_LAYERS] = { 0.0105f * jag + 0.0015f * grit, 0.0070f * jag + 0.0012f * grit, 0.0030f * jag };
+	const float scale_torn = 0.0058f * jag + 0.0026f * grit + 0.0012f * mottle;
+	willow_sheet_t sheet = willow_top_sheet(layers, WILLOW_LAYERS, swayed, v, meters, torn);
+	willow_sheet_t scale = willow_top_sheet(&scales, 1, swayed + 0.0015f * grit / meters, v, meters, &scale_torn);
+	// (the strings of it run along the sheet, whichever way it leans)
+	float grain_u = sheet.layer >= 0 ? sheet.out / meters + sheet.tone * 7.0f : swayed;
+	float fibers = staggered_noise(sheet.layer >= 0 ? floorf(sheet.number * 97.0f) + grain_u : grain_u, v, (int)fmaxf(roundf(meters / 0.0045f), 16.0f),
+		(int)fmaxf(roundf(meters / 0.09f), 8.0f), 3, seed + 7u);
+	float fine = staggered_noise(swayed, v, (int)fmaxf(roundf(meters / 0.0026f), 32.0f), (int)fmaxf(roundf(meters / 0.020f), 16.0f), 2, seed + 8u);
+	float stringy = 1.0f;
+	float cover = sheet.layer >= 0 ? smooth_step(0.0f, 0.0012f, sheet.inside) : 0.0f;
+	float round = sheet.layer >= 0 ? smooth_step(0.0f, sheet.layer == 0 ? 0.018f : 0.009f, sheet.inside) : 0.0f;
+	float crack = 0.0f;
+	float algae;
+	float scale_on;
+
+	if (sheet.layer == 0)
+	{
+		stringy = 0.0f;
+	}
+	else if (sheet.layer == 1)
+	{
+		stringy = smooth_step(0.66f, 0.76f, sheet.hue);
+	}
+	else if (sheet.layer == 2)
+	{
+		stringy = smooth_step(0.25f, 0.45f, sheet.hue);
+	}
+	// A crack across some of the broad ones, jagged, open a little
+	if (sheet.layer == 0 && sheet.number < 0.55f)
+	{
+		float line = fabsf(sheet.along - (sheet.number - 0.27f) * 0.45f - 0.012f * mottle - 0.004f * jag);
+
+		crack = 1.0f - smooth_step(0.0004f, 0.0021f, line);
+	}
+	scale_on = (scale.layer >= 0 ? 1.0f : 0.0f) * (1.0f - 0.55f * stringy);
+	algae = smooth_step(-0.02f, 0.48f, moss + 0.30f * (sheet.hue - 0.5f) + 0.30f * mottle) * (1.0f - 0.85f * stringy);
+	for (int k = 0; k < 3; k++)
+	{
+		float face = mix_float(dun[k], gray[k], smooth_step(0.1f, 0.8f, sheet.tone + 0.4f * mottle));
+		float strung = mix_float(orange[k], straw[k], smooth_step(0.25f, 0.85f, sheet.tone + 0.30f * fibers));
+		float value;
+
+		face = mix_float(face, olive[k], 0.80f * algae);
+		face *= 1.0f + scale_on * (0.26f * (scale.tone - 0.5f) - 0.26f * scale.shade * (0.5f + scale.number));
+		face *= (1.0f + 0.26f * grit) * (1.0f + 0.18f * mottle) * (1.0f + 0.12f * fibers) * (1.0f + 0.10f * fine);
+		// (weathered gray on its back, orange down its sides)
+		strung = mix_float(strung, dun[k], 0.75f * smooth_step(-0.15f, 0.55f, mottle + 0.9f * (round - 0.55f) + 0.7f * fibers + 0.8f * (sheet.tone - 0.4f)));
+		strung *= 1.0f + scale_on * (0.20f * (scale.tone - 0.5f) - 0.22f * scale.shade);
+		strung *= (1.0f + 0.36f * fibers) * (1.0f + 0.22f * fine) * (1.0f + 0.10f * mottle);
+		value = mix_float(face, strung, stringy) * (0.90f + 0.20f * sheet.number);
+		value *= mix_float(0.86f, 1.04f, round);
+		value *= 1.0f - 0.38f * sheet.shade;
+		value *= sheet.layer == 2 ? 0.88f : 1.0f;
+		value = mix_float(value, deep[k], 0.8f * crack);
+		point.color[k] = mix_float(deep[k] * (1.0f + 0.5f * fibers), value, cover);
+	}
+	point.height = fmaxf(sheet.high, 0.0f) + 0.0034f * round + 0.0007f * grit + 0.0006f * mottle + (0.0006f + 0.0008f * stringy) * fibers + 0.0003f * fine;
+	point.height += scale_on * (fmaxf(scale.high, 0.0f) - 0.0005f * scale.shade) - 0.0035f * crack - 0.0015f * (1.0f - cover);
+	point.roughness = clamp_unit(0.90f + 0.03f * mottle);
+	return point;
+}
+
 // A plane tree's bark's plates in one of its layers: how they are laid out
 // and where they are still on the trunk
 typedef struct
@@ -10192,6 +10399,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_pine", 1.0f, { 0.45f, 0.37f, 0.36f } },
 			{ "bark_spruce", 1.0f, { 0.45f, 0.40f, 0.36f } },
 			{ "bark_thuja", 1.0f, { 0.64f, 0.55f, 0.47f } },
+			{ "bark_willow", 1.5f, { 0.49f, 0.42f, 0.325f } },
 			{ "bark_dead", 1.0f, { 0.40f, 0.30f, 0.21f } },
 			{ "bark_oak", 1.0f, { 0.56f, 0.50f, 0.44f } },
 			{ "bark_chestnut", 1.0f, { 0.50f, 0.44f, 0.37f } },
@@ -10400,6 +10608,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bark_thuja") == 0)
 	{
 		ok = make_bark_sampled(&settings, &field, thuja_bark_sample, 0.004f, 0.35f);
+	}
+	else if (strcmp(kind, "bark_willow") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, willow_bark_sample, 0.010f, 0.25f);
 	}
 	else if (strcmp(kind, "bark_dead") == 0)
 	{

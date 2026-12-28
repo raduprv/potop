@@ -15,6 +15,8 @@
 //   thuja_fan  a thuja's twig of flat fans: blunt lobes of pressed scales,
 //            yellow green at their tips, on a stem brown at its foot; a few pieces
 //            dry and brown, more of them on one twig than on another
+//   willow  a willow's twig: a thin olive shoot, long narrow leaves bent up
+//            along it like sickles, by turns each side
 //   juniper  a juniper's: a branchy twig, needles in threes, short, sharp,
 //            spreading, each with a pale stripe along it; blue green
 //   corn_leaf  a maize leaf's blade, flat, upright (six times as tall as
@@ -5806,6 +5808,268 @@ static void draw_thuja_fans(canvas_t *canvas, random_t *random)
 
 		quadratic_at(ax, ay, cx, cy, bx, by, t, &x, &y, &heading);
 		draw_thuja_fan(canvas, random, x, y, heading + side * random_range(random, 0.3f, 0.45f), -side * 0.1f, random_range(random, 0.20f, 0.27f), 1.04f, 0.9f, 0.0f);
+	}
+}
+
+// --- Willow ----------------------------------------------------------------------------
+
+#define WILLOW_STEPS 40                // pieces of a leaf's midrib
+
+// A willow's leaf: from (x, y), its midrib setting off at heading (radians,
+// 0 up) and bending by turn on its way, most of it past its middle
+// (a sickle), length long and width wide, on a short stalk; long and
+// narrow, widest before its middle, drawn out to a fine point, its rim
+// finely toothed. shade: how bright, young: how much of the young leaves'
+// yellower green
+typedef struct
+{
+	float x;
+	float y;
+	float heading;
+	float turn;
+	float length;
+	float width;
+	float shade;
+	float young;
+	float seed;
+} willow_leaf_t;
+
+// How wide half of it is, 0..1, that far along (0 its stalk's end, 1 its tip)
+static float willow_leaf_width(float t)
+{
+	if (t <= 0.0f || t >= 1.0f)
+	{
+		return 0.0f;
+	}
+	return t < 0.40f ? powf(sinf(0.5f * PI_F * t / 0.40f), 0.85f) : powf(1.0f - powf((t - 0.40f) / 0.60f, 1.55f), 1.35f);
+}
+
+static void draw_willow_leaf(canvas_t *canvas, const willow_leaf_t *leaf)
+{
+	static const float blade[3] = { 0.375f, 0.485f, 0.215f };
+	static const float young[3] = { 0.575f, 0.650f, 0.285f };
+	static const float pale[3] = { 0.62f, 0.68f, 0.33f };
+	static const float rim_green[3] = { 0.47f, 0.52f, 0.20f };
+	const float stalk = 0.085f;
+	const float half_most = 0.5f * leaf->width;
+	const int veins = 15;
+	float s = canvas->scale;
+	float points[WILLOW_STEPS + 1][2];
+	float low_x = 1e9f;
+	float low_y = 1e9f;
+	float high_x = -1e9f;
+	float high_y = -1e9f;
+	float reach = half_most * 1.5f + 0.01f;
+
+	points[0][0] = leaf->x;
+	points[0][1] = leaf->y;
+	for (int i = 0; i <= WILLOW_STEPS; i++)
+	{
+		if (i > 0)
+		{
+			float t = ((float)i - 0.5f) / (float)WILLOW_STEPS;
+			float way = leaf->heading + leaf->turn * (0.22f * t + 0.78f * powf(t, 3.0f));
+
+			points[i][0] = points[i - 1][0] + sinf(way) * leaf->length / (float)WILLOW_STEPS;
+			points[i][1] = points[i - 1][1] - cosf(way) * leaf->length / (float)WILLOW_STEPS;
+		}
+		low_x = fminf(low_x, points[i][0]);
+		low_y = fminf(low_y, points[i][1]);
+		high_x = fmaxf(high_x, points[i][0]);
+		high_y = fmaxf(high_y, points[i][1]);
+	}
+	for (int y = (int)fmaxf((low_y - reach) * s, 0.0f); y <= (int)fminf((high_y + reach) * s, (float)(canvas->height - 1)); y++)
+	{
+		for (int x = (int)fmaxf((low_x - reach) * s, 0.0f); x <= (int)fminf((high_x + reach) * s, (float)(canvas->width - 1)); x++)
+		{
+			float px = ((float)x + 0.5f) / s;
+			float py = ((float)y + 0.5f) / s;
+			float nearest = 1e9f;
+			float along = 0.0f;
+			float side = 1.0f;
+			float *pixel;
+			float t;
+			float half;
+			float away;
+			float teeth;
+			float coverage;
+
+			// (the nearest point of its midrib)
+			for (int i = 0; i < WILLOW_STEPS; i++)
+			{
+				float dx = points[i + 1][0] - points[i][0];
+				float dy = points[i + 1][1] - points[i][1];
+				float at = clampf(((px - points[i][0]) * dx + (py - points[i][1]) * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
+				float ox = px - points[i][0] - dx * at;
+				float oy = py - points[i][1] - dy * at;
+				float distance = ox * ox + oy * oy;
+
+				if (distance < nearest)
+				{
+					nearest = distance;
+					along = ((float)i + at) / (float)WILLOW_STEPS;
+					side = dx * oy - dy * ox < 0.0f ? -1.0f : 1.0f;
+				}
+			}
+			away = sqrtf(nearest);
+			if (away > reach)
+			{
+				continue;
+			}
+			pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			t = (along - stalk) / (1.0f - stalk);
+			teeth = along * 64.0f + side * 0.3f;
+			teeth -= floorf(teeth);
+			half = half_most * willow_leaf_width(t) * (1.0f - 0.035f * teeth) + 0.0022f * smooth_step(1.0f, 0.9f, along);
+			// (its stalk running into its midrib)
+			half = fmaxf(half, mixf(0.0062f, 0.0f, smooth_step(0.0f, 0.5f, along)));
+			coverage = clampf((half - away) * s + 0.5f, 0.0f, 1.0f);
+			if (along > 0.02f && along < 0.999f)
+			{
+				darken_under(pixel, fmaxf(away - half, 0.0f), 0.022f, 0.62f);
+			}
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			{
+				float out = away / fmaxf(half, 1e-5f);
+				float rib_half = mixf(0.0058f, 0.0012f, smooth_step(0.0f, 0.9f, along)) * (leaf->width / 0.11f * 0.5f + 0.35f);
+				float rib = 1.0f - smooth_step(rib_half * 0.55f, rib_half * 1.1f, away);
+				float rib_shadow = (1.0f - smooth_step(rib_half, rib_half * 3.2f, away)) * (1.0f - rib);
+				// (the side veins, curving forward to the rim, by turns each side)
+				float vein_at = (t - 0.20f * out * (0.55f + 0.45f * out)) * (float)veins + (side > 0.0f ? 0.5f : 0.0f) + 0.35f * value_noise(t * 9.0f + leaf->seed * 31.0f, side * 3.0f);
+				float from_vein = fabsf(vein_at - floorf(vein_at) - 0.5f) * 2.0f;
+				float vein = smooth_step(0.84f, 0.98f, from_vein) * (1.0f - 0.75f * out) * smooth_step(0.02f, 0.1f, t) * smooth_step(1.0f, 0.85f, t);
+				// (between them the blade puffed up a little)
+				float puff = 0.97f + 0.05f * (1.0f - from_vein);
+				float net = fractal_noise(t * 90.0f + leaf->seed * 17.0f, out * side * 14.0f, 2);
+				float mottle = fractal_noise(px * 26.0f + leaf->seed * 9.0f, py * 26.0f, 3);
+				float rim = smooth_step(half - 0.0034f, half - 0.0010f, away) * smooth_step(0.0f, 0.1f, t);
+				// (one half of it a little lighter; darker by its foot and
+				// along its midrib, lighter outwards and to its tip)
+				float light = (side > 0.0f ? 1.03f : 0.965f) * mixf(0.84f, 1.07f, smooth_step(0.0f, 0.55f, t)) * mixf(0.93f, 1.05f, smooth_step(0.0f, 0.8f, out));
+
+				for (int k = 0; k < 3; k++)
+				{
+					float green = mixf(blade[k], young[k], clampf(leaf->young + 0.22f * smooth_step(0.6f, 1.0f, t), 0.0f, 1.0f));
+					float value = green * light * puff * (0.90f + 0.20f * mottle) * (0.94f + 0.12f * net);
+
+					value = mixf(value, pale[k], 0.50f * vein);
+					value *= 1.0f - 0.16f * rib_shadow;
+					value = mixf(value, rim_green[k], 0.55f * rim);
+					value = mixf(value, pale[k] * (0.92f + 0.12f * side * (out > 0.0f ? 1.0f : 0.0f)), along < stalk ? 1.0f : 0.88f * rib);
+					value *= leaf->shade;
+					pixel[k] = value * coverage + pixel[k] * (1.0f - coverage);
+				}
+				pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+			}
+		}
+	}
+}
+
+// A willow's twig (after three pictures): a thin olive shoot, swaying, a
+// long sickle of a leaf at each of its nodes, by turns each side, going
+// out from it and bending up along it; by some a small one bent outwards,
+// younger, a bud in some leaves' corners; on a dense one more leaves
+// behind and a few hanging over before it
+static void draw_willow_twig(canvas_t *canvas, random_t *random)
+{
+	enum { MOST_LEAVES = 64, PIECES = 60 };
+	const float tall = canvas->tall;
+	paint_t stem = { .dark = { 0.34f, 0.32f, 0.10f }, .light = { 0.68f, 0.60f, 0.22f }, .tip = { 0.60f, 0.62f, 0.26f }, .tip_from = 0.25f, .rough = 0.12f };
+	paint_t cut = { .dark = { 0.55f, 0.48f, 0.27f }, .light = { 0.76f, 0.70f, 0.46f }, .tip_from = 1.0f };
+	willow_leaf_t back[MOST_LEAVES];
+	willow_leaf_t front[MOST_LEAVES];
+	int back_count = 0;
+	int front_count = 0;
+	float dense = random_float(random);
+	int nodes = 9 + (int)(dense * 3.0f);
+	float first = random_float(random) < 0.5f ? -1.0f : 1.0f;
+	float phase = random_range(random, 0.0f, 6.28f);
+	float foot = tall - 0.03f;
+	float top = tall * 0.21f;
+	float way[PIECES + 1][3];
+
+	for (int i = 0; i <= PIECES; i++)
+	{
+		float t = (float)i / (float)PIECES;
+
+		way[i][0] = 0.5f + 0.030f * sinf(phase + 5.2f * t) + 0.018f * first * t;
+		way[i][1] = mixf(foot, top, t);
+		way[i][2] = 0.030f * 5.2f * cosf(phase + 5.2f * t) / (foot - top);
+	}
+	for (int n = 0; n < nodes; n++)
+	{
+		float t = 0.10f + 0.88f * ((float)n + random_range(random, -0.12f, 0.12f)) / (float)(nodes - 1);
+		int at = (int)(clampf(t, 0.0f, 1.0f) * (float)PIECES);
+		float side = n % 2 == 0 ? first : -first;
+		float x = way[at][0];
+		float y = way[at][1];
+		// (the longest a third of the way up, shorter to the tip)
+		float size = mixf(0.88f, 1.0f, smooth_step(0.0f, 0.3f, t)) * mixf(1.0f, 0.70f, smooth_step(0.4f, 1.0f, t));
+		float length = 0.62f * size * random_range(random, 0.90f, 1.08f);
+		float leave = mixf(0.98f, 0.52f, smooth_step(0.5f, 1.0f, t)) + random_range(random, -0.1f, 0.1f);
+
+		front[front_count++] = (willow_leaf_t){ x, y, way[at][2] + side * leave, -side * random_range(random, 1.15f, 1.75f), length,
+			length * random_range(random, 0.150f, 0.185f), random_range(random, 0.86f, 1.08f), clampf(0.55f * smooth_step(0.6f, 1.0f, t) + 0.75f * powf(random_float(random), 3.5f), 0.0f, 1.0f),
+			random_float(random) };
+		// (by its other side a small one, bent outwards)
+		if (random_float(random) < 0.45f + 0.5f * dense)
+		{
+			float small = random_range(random, 0.19f, 0.27f) * mixf(1.0f, 0.85f, t);
+			int up = (int)fminf((float)at + 2.0f, (float)PIECES);
+
+			back[back_count++] = (willow_leaf_t){ way[up][0], way[up][1], -side * random_range(random, 0.42f, 0.62f), -side * random_range(random, 0.5f, 1.15f), small,
+				small * random_range(random, 0.22f, 0.27f), random_range(random, 0.92f, 1.03f), random_range(random, 0.35f, 0.85f), random_float(random) };
+		}
+		// (a dense twig: another behind, darker)
+		if (random_float(random) < 1.1f * dense - 0.15f && t < 0.85f)
+		{
+			float other = length * random_range(random, 0.75f, 0.95f);
+
+			back[back_count++] = (willow_leaf_t){ x, y - 0.03f, -side * random_range(random, 0.45f, 0.95f), side * random_range(random, 0.5f, 1.1f), other,
+				other * random_range(random, 0.16f, 0.195f), random_range(random, 0.76f, 0.88f), 0.0f, random_float(random) };
+		}
+	}
+	for (int i = 0; i < back_count; i++)
+	{
+		draw_willow_leaf(canvas, &back[i]);
+	}
+	for (int i = front_count - 1; i >= 0; i--)
+	{
+		draw_willow_leaf(canvas, &front[i]);
+	}
+	for (int i = 1; i <= PIECES; i++)
+	{
+		float t0 = (float)(i - 1) / (float)PIECES;
+		float t1 = (float)i / (float)PIECES;
+
+		draw_segment(canvas, way[i - 1][0], way[i - 1][1], mixf(0.0155f, 0.0060f, powf(t0, 0.8f)), way[i][0], way[i][1], mixf(0.0155f, 0.0060f, powf(t1, 0.8f)), t0, t1, &stem);
+	}
+	draw_segment(canvas, 0.0f + way[0][0] - 0.007f, foot + 0.006f, 0.0062f, way[0][0] + 0.007f, foot + 0.006f, 0.0062f, 0.0f, 1.0f, &cut);
+	// The nodes: a swelling where each leaf's stalk leaves, a bud in some
+	for (int i = 0; i < front_count; i++)
+	{
+		const willow_leaf_t *leaf = &front[i];
+		float side = leaf->turn > 0.0f ? -1.0f : 1.0f;
+
+		draw_segment(canvas, leaf->x + side * 0.002f, leaf->y + 0.012f, 0.0085f, leaf->x + sinf(leaf->heading) * 0.022f, leaf->y - cosf(leaf->heading) * 0.022f, 0.0058f, 0.3f, 0.7f, &stem);
+		if (random_float(random) < 0.7f)
+		{
+			draw_segment(canvas, leaf->x + side * 0.009f, leaf->y - 0.010f, 0.0062f, leaf->x + side * 0.020f, leaf->y - 0.042f, 0.0018f, 0.5f, 1.0f, &stem);
+		}
+	}
+	// Hanging over before it, on a dense one
+	for (int i = 0; i < 2 && dense > 0.45f; i++)
+	{
+		int at = (int)((0.30f + 0.26f * (float)i + random_range(random, -0.05f, 0.05f)) * (float)PIECES);
+		float side = i == 0 ? first : random_float(random) < 0.5f ? -1.0f : 1.0f;
+		float length = random_range(random, 0.48f, 0.56f);
+		willow_leaf_t leaf = { way[at][0], way[at][1], side * random_range(random, 1.95f, 2.3f), side * random_range(random, 0.7f, 1.1f), length, length * 0.185f,
+			random_range(random, 1.0f, 1.06f), 0.1f, random_float(random) };
+
+		draw_willow_leaf(canvas, &leaf);
 	}
 }
 
@@ -13129,6 +13393,10 @@ int main(int argument_count, char **arguments)
 	{
 		draw_bald_cypress(&canvas, &random);
 	}
+	else if (strcmp(kind, "willow") == 0)
+	{
+		draw_willow_twig(&canvas, &random);
+	}
 	else if (strcmp(kind, "thuja_fan") == 0)
 	{
 		draw_thuja_fans(&canvas, &random);
@@ -13391,7 +13659,7 @@ int main(int argument_count, char **arguments)
 		free(canvas.pixels);
 		return 1;
 	}
-	if (!finish(&canvas, width, canvas.height / SUPERSAMPLE, path, strcmp(kind, "spruce") == 0 || strcmp(kind, "norway_spruce") == 0 || strcmp(kind, "cranberry") == 0 || strcmp(kind, "cranberry_leaves") == 0 || strcmp(kind, "blueberry_leaves") == 0 || strcmp(kind, "juniper_spread") == 0 || strcmp(kind, "juniper_awl") == 0 || strcmp(kind, "bald_cypress") == 0 || strcmp(kind, "thuja") == 0 || strcmp(kind, "thuja_fan") == 0 ? 2.0f : 0.0f))
+	if (!finish(&canvas, width, canvas.height / SUPERSAMPLE, path, strcmp(kind, "spruce") == 0 || strcmp(kind, "norway_spruce") == 0 || strcmp(kind, "cranberry") == 0 || strcmp(kind, "cranberry_leaves") == 0 || strcmp(kind, "blueberry_leaves") == 0 || strcmp(kind, "juniper_spread") == 0 || strcmp(kind, "juniper_awl") == 0 || strcmp(kind, "bald_cypress") == 0 || strcmp(kind, "thuja") == 0 || strcmp(kind, "thuja_fan") == 0 || strcmp(kind, "willow") == 0 ? 2.0f : 0.0f))
 	{
 		fprintf(stderr, "potop_twig: could not write %s\n", path);
 		free(canvas.pixels);

@@ -104,6 +104,8 @@ make_texture --seed 1 --meters 1 bark_maple bark_maple
 make_texture --seed 1 --meters 1.5 bark_pine pine_bark
 # A Norway spruce's: thin rounded gray brown scales, many deep
 make_texture --seed 1 --meters 1 bark_spruce spruce_bark
+# A willow's: long torn sheets over one another, gray brown, olive, orange brown between them
+make_texture --seed 1 --meters 1.5 bark_willow bark_willow
 # A thuja's: long flat strips, gray, mauve, olive, thin red brown furrows, pink where a sheet came off
 make_texture --seed 1 --meters 1 bark_thuja thuja_bark
 # A plane tree's: a patchwork, olive, white, cream and orange under mauve sheets and gray scales
