@@ -101,10 +101,11 @@
 //           edges paler, a faint grain, blue gray going green or purple in
 //           patches, weathered duller, rusty pyrite specks, pale lichen
 //           (--moss) (and NAME_height.png, NAME_arm.png)
-//   bark_pine  a pine's bark, wrapping round a trunk: long plates up it
-//           parted by a net of khaki furrows, their faces of thin flakes,
-//           weathered mauve gray, flaked off in long patches to the rusty
-//           orange under them (and NAME_height.png, NAME_arm.png)
+//   bark_pine  a pine's bark, wrapping round a trunk: plates like islands
+//           up it, mauve gray, flaked to the orange and rust under it,
+//           their rims in thin layers; wide crumbly olive gray furrows
+//   bark_spruce  a Norway spruce's bark: thin rounded scales, many deep,
+//           gray brown, red brown where some fell, a little lichen
 //   bark_thuja  a thuja's bark, wrapping round a trunk (0.6 m): narrow
 //           fibrous strips in two layers, the weathered tan over the
 //           redder, each streaked with the other, drawn to a torn tip down
@@ -6511,114 +6512,6 @@ static float long_cells(float u, float v, int across, int down, float jitter, ui
 	return 0.5f * (second - best);
 }
 
-static bark_point_t pine_bark_sample(float meters, uint32_t seed, float x, float y)
-{
-	float u = x / meters;
-	float v = y / meters;
-	bark_point_t point;
-	int across = (int)fmaxf(roundf(meters / 0.026f), 4.0f);
-	int down = (int)fmaxf(roundf(meters / 0.22f), 2.0f);
-	// (the plates' outlines wandering: no straight edges)
-	float warp_u = u + 0.25f / (float)across * tiling_fractal(u, v, across / 2 > 2 ? across / 2 : 2, 3, 0.55f, seed + 1u);
-	float warp_v = v + 0.15f / (float)down * tiling_fractal(u, v, across / 2 > 2 ? across / 2 : 2, 3, 0.55f, seed + 2u);
-	int plate_x;
-	int plate_y;
-	float plate_edge = long_cells(warp_u, warp_v, across, down, 0.9f, seed + 3u, &plate_x, &plate_y) * meters;
-	float plate_id = hash_unit(plate_x, plate_y, seed + 4u);
-	// Texture over all: grit, mottling, the furrow walls' fibers
-	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), 2, 0.6f, seed + 12u);
-	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.02f), 16.0f), 4, 0.62f, seed + 13u);
-	float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.15f), 4.0f), 4, 0.6f, seed + 14u);
-	float fibers = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.004f), 16.0f), (int)fmaxf(roundf(meters / 0.02f), 16.0f), 2, seed + 15u);
-	// (the furrows between them: wider here, narrower there, ragged)
-	float furrow_half = 0.0065f + 0.0035f * tiling_fractal(u, v, across, 2, 0.5f, seed + 5u)
-		+ 0.0025f * tiling_fractal(u, v, across * 4, 3, 0.6f, seed + 6u);
-	float on_plate = smooth_step(furrow_half * 0.6f + 0.002f * mottle, furrow_half * 1.5f + 0.002f * mottle, plate_edge);
-	float furrow_floor = (1.0f - smooth_step(0.0f, furrow_half * 0.35f, plate_edge)) * smooth_step(-0.2f, 0.4f, blotch);
-	// Flakes on each plate: smaller cells, each layer its own height; the
-	// outer ones gray, flaked off to the orange under them in patches
-	int flake_x;
-	int flake_y;
-	float flake_edge = long_cells(warp_u + 0.2f / (float)across * tiling_fractal(u, v, across * 2, 2, 0.6f, seed + 7u), warp_v, across * 3, down * 2, 0.95f,
-		seed + 8u, &flake_x, &flake_y) * meters;
-	float flake_id = hash_unit(flake_x, flake_y, seed + 9u);
-	// (the flaked patches drawn out up the trunk, as the plates are)
-	float flaked_patch = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), (int)fmaxf(roundf(meters / 0.12f), 4.0f), 3, seed + 10u);
-	// (where it has flaked: long patches up the trunk, their edges along
-	// the flakes' own)
-	float orange = smooth_step(0.04f, 0.12f, flaked_patch + 0.12f * (flake_id - 0.5f) + 0.1f * (plate_id - 0.5f));
-	float flake_line = (1.0f - smooth_step(0.0f, 0.0012f, flake_edge)) * on_plate;
-	float pit = smooth_step(0.996f, 0.999f, hash_unit(flake_x, flake_y, seed + 11u)) * smooth_step(0.0005f, 0.003f, flake_edge);
-	const float gray[3] = { 0.44f, 0.37f, 0.33f };
-	const float gray_brown[3] = { 0.43f, 0.31f, 0.24f };
-	const float orange_color[3] = { 0.48f, 0.30f, 0.17f };
-	const float khaki[3] = { 0.42f, 0.37f, 0.27f };
-	const float deep[3] = { 0.17f, 0.12f, 0.08f };
-
-	for (int k = 0; k < 3; k++)
-	{
-		float face = mix_float(gray[k], gray_brown[k], smooth_step(-0.3f, 0.5f, blotch) * 0.7f) * (0.88f + 0.24f * plate_id);
-		float inner = orange_color[k] * (0.85f + 0.3f * flake_id) * (1.0f + 0.12f * mottle);
-		float color = mix_float(face * (1.0f + 0.14f * mottle), inner, orange);
-		float wall = khaki[k] * (0.8f + 0.2f * fibers) * (1.0f + 0.25f * mottle) * (1.0f + 0.18f * blotch) * (1.0f + 0.15f * grit);
-
-		color *= (1.0f + 0.12f * grit) * (1.0f - 0.15f * flake_line);
-		color = mix_float(wall, color, on_plate);
-		color = mix_float(color, deep[k], furrow_floor * 0.6f);
-		// (a pit: a lighter brown, the bark's under-layer bare)
-		color = mix_float(color, gray_brown[k] * 0.85f, pit * 0.9f);
-		point.color[k] = color;
-	}
-	// Height: plates up, rounded off towards their edges; each flake its
-	// layer (the orange ones lower, under the gray); the furrows deep
-	point.height = on_plate * (0.005f * smooth_step(0.0f, 0.02f, plate_edge - furrow_half * 0.6f) + 0.0012f * (1.0f - orange) + 0.0006f * flake_id
-		- 0.0004f * flake_line) - 0.004f * furrow_floor + 0.0008f * fibers * (1.0f - on_plate) + 0.0008f * mottle * (1.0f - on_plate) + 0.0002f * grit + 0.0003f * mottle - 0.0015f * pit;
-	point.roughness = clamp_unit(0.82f + 0.08f * (1.0f - on_plate) - 0.06f * orange);
-	return point;
-}
-
-static bool make_bark_pine(const texture_settings_t *settings, field_t *field)
-{
-	int size = field->size;
-	float pixel_meters = field->meters / (float)size;
-
-#pragma omp parallel for schedule(dynamic, 8)
-	for (int y = 0; y < size; y++)
-	{
-		for (int x = 0; x < size; x++)
-		{
-			int index = y * size + x;
-			float height_sum = 0.0f;
-			float color_sum[3] = { 0.0f, 0.0f, 0.0f };
-			float roughness_sum = 0.0f;
-
-			for (int s = 0; s < 4; s++)
-			{
-				bark_point_t point = pine_bark_sample(field->meters, settings->seed, ((float)x + 0.25f + 0.5f * (float)(s & 1)) * pixel_meters,
-					((float)y + 0.25f + 0.5f * (float)(s >> 1)) * pixel_meters);
-
-				height_sum += point.height;
-				roughness_sum += point.roughness;
-				for (int k = 0; k < 3; k++)
-				{
-					color_sum[k] += point.color[k];
-				}
-			}
-			field->height[index] = height_sum * 0.25f;
-			field->roughness[index] = roughness_sum * 0.25f;
-			for (int k = 0; k < 3; k++)
-			{
-				field->color[index * 3 + k] = color_sum[k] * 0.25f;
-			}
-		}
-	}
-	shade_hollows(field, (int)fminf(fmaxf(0.004f / pixel_meters, 2.0f), 8.0f), 0.004f, 0.25f);
-	bake_light(field, settings->baked_light);
-	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.8f);
-	sharpen_color(field, 1, 1.4f);
-	return true;
-}
-
 // A dead broadleaf's bark, an old oak's or beech's gone gray on a stump or
 // a fallen log: thick ridges up the trunk, long cells parted by deep
 // furrows (their walls fibrous, their floors dark); its faces weathered
@@ -6815,6 +6708,93 @@ static float tall_cells(float u, float v, int across, int down, float jitter, fl
 		edge = fminf(edge, distance);
 	}
 	return fmaxf(edge, 0.0f);
+}
+
+// A pine's bark (after a scanned one): plates standing like islands up the
+// trunk, their outlines round and ragged, each worn in thin layers like a
+// map's contours at its rim; between them wide furrows full of crumbs and
+// fibers, olive gray, greener in places; the plates' skin mauve gray,
+// flaked off in smooth patches to the orange and rust under it
+static bark_point_t pine_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	int across = (int)fmaxf(roundf(meters / 0.082f), 4.0f);
+	int down = (int)fmaxf(roundf(meters / 0.17f), 2.0f);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0032f), 16.0f), 2, 0.6f, seed + 12u);
+	float crumbs = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.009f), 16.0f), 4, 0.68f, seed + 16u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 4, 0.6f, seed + 13u);
+	float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.35f), 2.0f), 3, 0.55f, seed + 14u);
+	float bend = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.13f), 3.0f), 3, 0.55f, seed + 1u);
+	float bend_up = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.13f), 3.0f), 3, 0.55f, seed + 2u);
+	float fibers = staggered_noise(u + 0.004f * bend / meters, v, (int)fmaxf(roundf(meters / 0.0055f), 16.0f), (int)fmaxf(roundf(meters / 0.035f), 8.0f), 3, seed + 15u);
+	float warp_u = u + (0.034f * bend + 0.012f * mottle) / meters;
+	float warp_v = v + (0.050f * bend_up + 0.014f * mottle) / meters;
+	int plate_x;
+	int plate_y;
+	int piece_x;
+	int piece_y;
+	float edge = tall_cells(warp_u, warp_v, across, down, 0.72f, meters, seed + 3u, &plate_x, &plate_y);
+	float plate_id = hash_unit(plate_x, plate_y, seed + 4u);
+	// The furrows' half width: wide here, a crack there
+	float wide = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.11f), 4.0f), 2, 0.5f, seed + 5u);
+	float furrow = fmaxf(0.0085f + 0.016f * wide + 0.004f * (plate_id - 0.5f), 0.0012f);
+	// (how far in over the plate's rim, its outline torn)
+	float inside = edge - furrow + 0.0055f * crumbs + 0.005f * mottle;
+	float on_plate = smooth_step(-0.0004f, 0.0012f, inside);
+	// (what fills them lies in layers, along the plates' sides, wavy, broken)
+	float flow = sinf(2.0f * PI_F * (edge / 0.0048f + 1.6f * mottle + 1.3f * crumbs)) * smooth_step(-0.45f, 0.15f, crumbs + 0.6f * mottle);
+	// Pieces of a plate, thin cracks between them, each a little higher or
+	// lower
+	float piece_edge = tall_cells(warp_u + 0.004f * crumbs / meters, warp_v + 0.005f * mottle / meters, across * 2, down * 2 + 1, 0.95f, meters, seed + 8u, &piece_x, &piece_y);
+	float piece_id = hash_unit(piece_x, piece_y, seed + 9u);
+	float crack = (1.0f - smooth_step(0.0003f, 0.0013f, piece_edge)) * smooth_step(-0.15f, 0.1f, crumbs + 0.4f * mottle) * on_plate;
+	// Its rim in steps: layers, each let further out, wide or narrow
+	float rim_wide = 0.005f + 0.009f * smooth_step(-0.35f, 0.4f, mottle + 0.5f * (piece_id - 0.5f));
+	float up_rim = clamp_unit(inside / rim_wide);
+	float layer_at = up_rim * 3.0f + 0.5f * crumbs * (1.0f - up_rim);
+	float layer = clamp_unit(floorf(layer_at) / 3.0f);
+	float layer_edge = (1.0f - smooth_step(0.0f, 0.3f, layer_at - floorf(layer_at))) * (1.0f - smooth_step(0.9f, 1.0f, up_rim));
+	// The skin, flaked off: whole patches, following the pieces some
+	float flaked = tiling_fractal(warp_u + 0.31f, warp_v, (int)fmaxf(roundf(meters / 0.075f), 4.0f), 3, 0.55f, seed + 10u) + 0.55f * (piece_id - 0.5f) + 0.3f * (plate_id - 0.5f)
+		+ 0.12f * crumbs + 0.22f * blotch;
+	float bare = smooth_step(0.05f, 0.10f, flaked);
+	float skin_edge = (1.0f - smooth_step(0.0f, 0.045f, fabsf(flaked - 0.055f))) * on_plate;
+	// (deeper in a patch the brighter)
+	float bright = smooth_step(0.06f, 0.4f, flaked + 0.25f * mottle);
+	float green = smooth_step(-0.1f, 0.4f, blotch + 0.5f * bend);
+	// (hollows in the furrows, nearly black)
+	float hollow = (1.0f - on_plate) * smooth_step(0.28f, 0.6f, -crumbs - 0.25f * flow + 0.6f * mottle + 0.4f * blotch) * smooth_step(-0.012f, -0.004f, inside);
+	const float gray[3] = { 0.50f, 0.435f, 0.39f };
+	const float mauve[3] = { 0.44f, 0.355f, 0.315f };
+	const float orange[3] = { 0.575f, 0.335f, 0.195f };
+	const float salmon[3] = { 0.52f, 0.375f, 0.30f };
+	const float rust[3] = { 0.475f, 0.285f, 0.19f };
+	const float olive[3] = { 0.40f, 0.34f, 0.255f };
+	const float gray_green[3] = { 0.385f, 0.36f, 0.285f };
+	const float deep[3] = { 0.16f, 0.125f, 0.095f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		float skin = mix_float(mauve[k], gray[k], clamp_unit(0.5f + 1.1f * mottle + 0.7f * (piece_id - 0.5f))) * (0.92f + 0.16f * plate_id);
+		// (thin there: what is under it glowing through)
+		skin = mix_float(skin, salmon[k], 0.75f * smooth_step(-0.3f, 0.12f, flaked + 0.3f * crumbs));
+		float under = mix_float(rust[k], orange[k], bright) * (1.0f + 0.16f * mottle);
+		float face = mix_float(skin * (1.0f + 0.1f * crumbs), under * (1.0f + 0.05f * crumbs), bare);
+		float floor_color = mix_float(olive[k], gray_green[k], green) * (1.0f + 0.42f * crumbs) * (1.0f + 0.13f * flow) * (1.0f + 0.12f * fibers) * (1.0f + 0.25f * grit);
+		// (its rim: the layers' own edges, rusty brown, dirt on them)
+		float rim = mix_float(floor_color, mix_float(rust[k], skin, 0.45f), 0.35f + 0.65f * layer);
+
+		face = mix_float(rim, face, smooth_step(0.75f, 1.0f, up_rim));
+		face *= (1.0f + 0.12f * grit) * (1.0f - 0.3f * layer_edge) * (1.0f - 0.18f * skin_edge * bare);
+		face = mix_float(face, deep[k], 0.6f * crack);
+		point.color[k] = mix_float(mix_float(floor_color, deep[k], 0.65f * hollow), face, on_plate);
+	}
+	point.height = on_plate * (0.0035f + 0.0030f * layer + 0.0022f * smooth_step(0.0f, 0.03f, inside) + 0.0012f * piece_id - 0.0010f * bare - 0.0011f * crack + 0.0004f * mottle
+		+ 0.0001f * crumbs) + (1.0f - on_plate) * (0.0018f * crumbs + 0.0007f * flow + 0.0003f * fibers - 0.0022f * hollow - 0.0015f * smooth_step(0.0f, 0.02f, -inside)) + 0.00018f * grit;
+	point.roughness = clamp_unit(0.86f + 0.05f * (1.0f - on_plate) - 0.10f * bare * on_plate + 0.03f * crumbs);
+	return point;
 }
 
 // A living broadleaf's bark, an oak's or an ash's: thick ridges up the
@@ -8093,6 +8073,7 @@ typedef struct
 	float cover;                   // about -0.5 (nearly all fallen) .. 0.5 (nearly all there)
 	float scatter;                 // how much each goes its own way (else in patches, together)
 	uint32_t seed;
+	float round;                   // their corners rounder by this much of their half width (0: as a plane tree's)
 } plane_layer_t;
 
 // How old the bark is at a place, about -0.6 (bare, its plates fallen) ..
@@ -8132,7 +8113,7 @@ static bark_strip_t plane_plate(float u, float v, float meters, const plane_laye
 		float px = u * meters - cx;
 		float py = v * meters - cy;
 		float x = px + py * (hash_unit(gx, gy, seed + 4u) - 0.5f) * 0.3f;
-		float corner = half_wide * (0.05f + 0.4f * hash_unit(gx, gy, seed + 5u) * hash_unit(gx, gy, seed + 11u));
+		float corner = half_wide * (0.05f + 0.4f * hash_unit(gx, gy, seed + 5u) * hash_unit(gx, gy, seed + 11u) + layer->round);
 		float step = 0.62f * cell_wide;
 		float left;
 		float right;
@@ -8225,14 +8206,14 @@ static bark_point_t plane_bark_sample(float meters, uint32_t seed, float x, floa
 	float color[3];
 	float shadow = 0.0f;
 	float crust = 0.0f;                // how much of a scale is here, 0..1
-	const plane_layer_t bared = { (int)fmaxf(roundf(meters / 0.065f), 5.0f), (int)fmaxf(roundf(meters / 0.13f), 4.0f), 0.0008f, 0.4f, 0.9f, seed + 100u };
+	const plane_layer_t bared = { (int)fmaxf(roundf(meters / 0.065f), 5.0f), (int)fmaxf(roundf(meters / 0.13f), 4.0f), 0.0008f, 0.4f, 0.9f, seed + 100u, 0.0f };
 	const plane_layer_t layers[4] =
 	{
 		// sheets, scales, chips, crusts
-		{ (int)fmaxf(roundf(meters / 0.075f), 5.0f), (int)fmaxf(roundf(meters / 0.13f), 4.0f), 0.0015f, -0.03f, 0.55f, seed + 200u },
-		{ (int)fmaxf(roundf(meters / 0.031f), 8.0f), (int)fmaxf(roundf(meters / 0.055f), 6.0f), 0.0036f, -0.05f, 0.5f, seed + 300u },
-		{ (int)fmaxf(roundf(meters / 0.019f), 8.0f), (int)fmaxf(roundf(meters / 0.034f), 6.0f), 0.0024f, -0.03f, 0.75f, seed + 500u },
-		{ (int)fmaxf(roundf(meters / 0.027f), 8.0f), (int)fmaxf(roundf(meters / 0.04f), 6.0f), 0.0040f, -0.25f, 0.42f, seed + 400u },
+		{ (int)fmaxf(roundf(meters / 0.075f), 5.0f), (int)fmaxf(roundf(meters / 0.13f), 4.0f), 0.0015f, -0.03f, 0.55f, seed + 200u, 0.0f },
+		{ (int)fmaxf(roundf(meters / 0.031f), 8.0f), (int)fmaxf(roundf(meters / 0.055f), 6.0f), 0.0036f, -0.05f, 0.5f, seed + 300u, 0.0f },
+		{ (int)fmaxf(roundf(meters / 0.019f), 8.0f), (int)fmaxf(roundf(meters / 0.034f), 6.0f), 0.0024f, -0.03f, 0.75f, seed + 500u, 0.0f },
+		{ (int)fmaxf(roundf(meters / 0.027f), 8.0f), (int)fmaxf(roundf(meters / 0.04f), 6.0f), 0.0040f, -0.25f, 0.42f, seed + 400u, 0.0f },
 	};
 	const float olive[3] = { 0.565f, 0.56f, 0.525f };
 	const float blue[3] = { 0.725f, 0.73f, 0.71f };
@@ -8384,6 +8365,92 @@ static bool make_bark_plane(const texture_settings_t *settings, field_t *field)
 {
 	plane_lichen = settings->moss >= 0.0f ? clamp_unit(settings->moss) : 0.25f;
 	return make_bark_sampled(settings, field, plane_bark_sample, 0.005f, 0.4f);
+}
+
+// A Norway spruce's bark (Picea abies): thin scales, rounded, a few
+// centimeters across, many deep, lying over one another, their rims come
+// off and curling, gray brown, grayer outside; where some fell the red
+// brown under them; fine grained, dry; now and then a crust of pale lichen
+static bark_point_t spruce_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0026f), 16.0f), 2, 0.6f, seed + 1u);
+	float crumbs = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.008f), 16.0f), 3, 0.62f, seed + 2u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 4, 0.6f, seed + 3u);
+	float bend = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.09f), 4.0f), 3, 0.55f, seed + 4u);
+	float patch = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.14f), 3.0f), (int)fmaxf(roundf(meters / 0.4f), 2.0f), 3, seed + 5u);
+	// (the trunk's own low ridges)
+	float ridge = staggered_noise(u + 0.02f * bend / meters, v, (int)fmaxf(roundf(meters / 0.055f), 4.0f), (int)fmaxf(roundf(meters / 0.3f), 2.0f), 2, seed + 6u);
+	float warp_u = u + (0.006f * bend + 0.0018f * crumbs) / meters;
+	float warp_v = v + (0.006f * mottle + 0.0018f * crumbs) / meters;
+	float height = 0.0f;
+	float color[3];
+	float shadow = 0.0f;
+	const plane_layer_t layers[4] =
+	{
+		{ (int)fmaxf(roundf(meters / 0.036f), 8.0f), (int)fmaxf(roundf(meters / 0.046f), 8.0f), 0.0020f, 0.62f, 0.5f, seed + 200u, 0.45f },
+		{ (int)fmaxf(roundf(meters / 0.027f), 8.0f), (int)fmaxf(roundf(meters / 0.034f), 8.0f), 0.0024f, 0.32f, 0.6f, seed + 300u, 0.5f },
+		{ (int)fmaxf(roundf(meters / 0.031f), 8.0f), (int)fmaxf(roundf(meters / 0.038f), 8.0f), 0.0026f, 0.05f, 0.7f, seed + 400u, 0.45f },
+		{ (int)fmaxf(roundf(meters / 0.016f), 8.0f), (int)fmaxf(roundf(meters / 0.021f), 8.0f), 0.0017f, -0.06f, 0.9f, seed + 500u, 0.4f },
+	};
+	const float under[3] = { 0.375f, 0.28f, 0.225f };
+	const float red_brown[3] = { 0.465f, 0.355f, 0.29f };
+	const float brown[3] = { 0.47f, 0.40f, 0.345f };
+	const float gray[3] = { 0.535f, 0.495f, 0.455f };
+	const float pale[3] = { 0.60f, 0.55f, 0.50f };
+	const float deep[3] = { 0.15f, 0.115f, 0.09f };
+	const float lichen_color[3] = { 0.56f, 0.575f, 0.50f };
+
+	for (int k = 0; k < 3; k++)
+	{
+		color[k] = under[k] * (1.0f + 0.25f * crumbs) * (1.0f + 0.15f * grit);
+	}
+	for (int n = 0; n < 4; n++)
+	{
+		float over;
+		bark_strip_t scale = plane_plate(warp_u, warp_v, meters, &layers[n], seed, &over);
+		float own;
+		float tone;
+		float weathered;
+		float rim;
+
+		if (scale.layer < 0.0f)
+		{
+			shadow = fmaxf(shadow, over);
+			continue;
+		}
+		shadow = over;
+		own = hash_unit((int)(scale.id * 7919.0f), n, seed + 20u);
+		tone = 0.88f + 0.24f * hash_unit((int)(scale.id * 5407.0f), n, seed + 21u);
+		rim = 1.0f - smooth_step(0.0f, 0.0022f, scale.inside);
+		// (the outer ones longer in the weather: grayer)
+		weathered = clamp_unit(0.16f + 0.2f * (float)n + 0.9f * (own - 0.5f) + 0.5f * patch + 0.35f * mottle);
+		for (int k = 0; k < 3; k++)
+		{
+			float face = weathered < 0.5f ? mix_float(red_brown[k], brown[k], 2.0f * weathered) : mix_float(brown[k], gray[k], 2.0f * weathered - 1.0f);
+
+			face *= tone * (1.0f + 0.2f * mottle) * (1.0f + 0.16f * crumbs) * (1.0f + 0.16f * grit);
+			// (its rim thin, paler where it stands off)
+			color[k] = mix_float(face, pale[k] * tone, 0.4f * rim * scale.free);
+		}
+		height += scale.height * smooth_step(0.0f, 0.0012f, scale.inside) + 0.0004f * crumbs;
+	}
+	{
+		float where = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.12f), 3.0f), 4, 0.62f, seed + 30u);
+		float crust = smooth_step(0.38f, 0.52f, where + 0.35f * crumbs + 0.2f * grit - 0.3f * shadow);
+
+		for (int k = 0; k < 3; k++)
+		{
+			point.color[k] = mix_float(color[k], lichen_color[k] * (1.0f + 0.25f * crumbs), 0.5f * crust);
+			point.color[k] = mix_float(point.color[k], deep[k], 0.8f * shadow) * (1.0f + 0.1f * ridge);
+		}
+		height += 0.0004f * crust;
+	}
+	point.height = height + 0.0035f * ridge + 0.0002f * grit;
+	point.roughness = clamp_unit(0.88f + 0.04f * shadow + 0.02f * mottle);
+	return point;
 }
 
 // Wood gone to brown rot: the fibers up the picture, split along them into
@@ -10224,6 +10291,7 @@ int main(int argument_count, char **arguments)
 			{ "slate", 1.0f, { 0.3f, 0.315f, 0.335f } },
 			{ "bark_cypress", 1.0f, { 0.47f, 0.39f, 0.37f } },
 			{ "bark_pine", 1.0f, { 0.45f, 0.37f, 0.36f } },
+			{ "bark_spruce", 1.0f, { 0.45f, 0.40f, 0.36f } },
 			{ "bark_thuja", 0.6f, { 0.54f, 0.43f, 0.35f } },
 			{ "bark_dead", 1.0f, { 0.40f, 0.30f, 0.21f } },
 			{ "bark_oak", 1.0f, { 0.56f, 0.50f, 0.44f } },
@@ -10261,7 +10329,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -10422,9 +10490,13 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_bark_cypress(&settings, &field);
 	}
+	else if (strcmp(kind, "bark_spruce") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, spruce_bark_sample, 0.005f, 0.4f);
+	}
 	else if (strcmp(kind, "bark_pine") == 0)
 	{
-		ok = make_bark_pine(&settings, &field);
+		ok = make_bark_sampled(&settings, &field, pine_bark_sample, 0.006f, 0.4f);
 	}
 	else if (strcmp(kind, "bark_thuja") == 0)
 	{

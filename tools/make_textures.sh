@@ -100,6 +100,10 @@ make_texture --seed 5 --meters 1 bark_hornbeam bark_hornbeam
 make_texture --seed 6 --meters 1 bark_birch bark_birch
 # A sycamore maple's: smooth pale gray, flaking in plates to buff under them
 make_texture --seed 1 --meters 1 bark_maple bark_maple
+# A pine's: plates like islands, flaked to the orange, in crumbly furrows
+make_texture --seed 1 --meters 1.5 bark_pine pine_bark
+# A Norway spruce's: thin rounded gray brown scales, many deep
+make_texture --seed 1 --meters 1 bark_spruce spruce_bark
 # A plane tree's: a patchwork, olive, white, cream and orange under mauve sheets and gray scales
 make_texture --seed 1 --meters 1.5 bark_plane bark_plane
 # A desert shrub's (creosote, sagebrush): thin gray stems, fine fibres and shallow dark fissures up them
