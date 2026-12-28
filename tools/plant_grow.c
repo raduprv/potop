@@ -13263,13 +13263,13 @@ static void spread_cards(size_t card_count, uint32_t *order, const vec3 *middles
 // levels (the fruit's stalks and the fruit at the first level alone, no
 // snow), the level's share of the foliage's cards (whole ones, the same
 // at every level: each by its own number, so a farther level's are some
-// of a nearer one's), each kept one that much larger from its foot; only
+// of a nearer one's), each kept one that much larger from near its tip; only
 // the vertices used, in mesh_out->lod_meshes[level]. Its vertices are
 // numbered as the whole plant's (lod_tube's padding): its foliage and fruit
-// are the whole plant's own, lit as they are in its crown. spread (a small
-// plant's, small_plant_lods): the cards kept spread evenly over it, not the
-// most open ones (seen through: with those alone its middle goes empty)
-static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int level, bool spread, plant_mesh_t *mesh_out)
+// are the whole plant's own, lit as they are in its crown. The cards kept
+// are spread evenly over it, not the most open ones: with those alone its
+// middle goes empty, and it gets lighter with every level
+static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int level, plant_mesh_t *mesh_out)
 {
 	static plant_t grown;
 	const plant_lod_t *lod = &recipe->lods[level];
@@ -13364,12 +13364,12 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 	// The foliage's cards: whole twigs (a curved twig is many quads, one
 	// card: a quad starts a new one when it uses no vertex up to the
 	// highest so far, as finish_lods tells them; a twig's crossed cards
-	// one), the level's share of them kept: the most open first, those
-	// the whole tree's crown lights the most (shade_crown: how much sky
-	// they see, and how far out they are), so what goes is inside the crown,
-	// where they lie over one another, its outline kept. The same order at
-	// every level: a farther level's are some of a nearer one's. Each kept
-	// one larger from its foot (card_scale), where the whole tree has it
+	// one), the level's share of them kept: the most open one first (the one
+	// the whole tree's crown lights the most: shade_crown), then each the
+	// farthest from those before it (spread_cards), the crown as thick all
+	// over. The same order at every level: a farther level's are some of a
+	// nearer one's. Each kept one larger from near its tip (card_scale),
+	// where the whole tree has it: into the crown, its outline kept
 	{
 		typedef struct
 		{
@@ -13470,10 +13470,7 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 			memcpy(by_openness, merged, sizeof(uint32_t) * card_count);
 			free(merged);
 		}
-		if (spread)
-		{
-			spread_cards(card_count, by_openness, &cards[0].middle, sizeof(lod_card_t));
-		}
+		spread_cards(card_count, by_openness, &cards[0].middle, sizeof(lod_card_t));
 		{
 			size_t keep_count = (size_t)lroundf((float)card_count * share);
 
@@ -13527,9 +13524,8 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 					}
 				}
 				foot = scale(foot, 1.0f / (float)(feet > 0 ? feet : 1));
-				// (a small plant's: from near its tip, into the crown, not
-				// out of it: the outline stays)
-				if (spread)
+				// (from near its tip, into the crown, not out of it: the outline
+				// stays)
 				{
 					float most_along = -1.0f;
 					vec3 tip = v3(0.0f, 0.0f, 0.0f);
@@ -14095,7 +14091,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		small_plant_lods(&with_levels, kind.levels);
 		for (int level = 0; level < PLANT_LOD_LEVELS; level++)
 		{
-			grow_lod(&before_growing, &with_levels, level, true, mesh_out);
+			grow_lod(&before_growing, &with_levels, level, mesh_out);
 		}
 		mesh_out->lod_mesh_count = PLANT_LOD_LEVELS;
 		mesh_out->lods_by_size = true;
@@ -14106,7 +14102,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 
 		for (int level = 0; level < given; level++)
 		{
-			grow_lod(&before_growing, recipe, level, false, mesh_out);
+			grow_lod(&before_growing, recipe, level, mesh_out);
 		}
 		mesh_out->lod_mesh_count = given;
 	}
