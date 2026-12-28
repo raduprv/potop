@@ -17,6 +17,7 @@ for seed in 1 2 3; do
 done
 for seed in 1 2 3; do
 	tools/potop_twig --width 512 --seed $seed norway_spruce plant_plans/twigs/norway_spruce_$seed.png
+	tools/potop_twig --width 512 --seed $seed thuja_fan plant_plans/twigs/thuja_fan_$seed.png
 done
 for seed in 1 2 3; do
 	tools/potop_twig --width 512 --seed $seed juniper plant_plans/twigs/juniper_$seed.png
