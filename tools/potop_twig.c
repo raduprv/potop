@@ -114,9 +114,11 @@
 //            heart-shaped; thistle: lobed, spine-tipped)
 //   cholla_spines  a cholla's spine tuft (long straw-gold spines fanning
 //            up from the picture's foot, for standing crossed cards)
-//   linden   a linden's twig: heart leaves one by one each side on long
-//            stalks, a few yellower, dull
-//   poplar   a poplar's: a linden's, its leaves glossy
+//   linden   a linden's twig: round heart shaped leaves, toothed, by turns
+//            each side of shoots all the way up the picture, lying over one
+//            another, some a little yellower, dull
+//   poplar   a poplar's twig: heart leaves one by one each side on long
+//            stalks, a few yellower, glossy
 //   birch    a (silver) birch's twig: small toothed triangle leaves one by
 //            one on thin dark shoots
 //   maple    a (Norway) maple's twig: five lobed leaves in pairs on long
@@ -1603,6 +1605,8 @@ typedef struct
 	float half_width;
 	float stalk_into;
 	float stalk_width;             // the stalk's half width, of the blade's (a wide leaf's thinner)
+	const float (*branches)[4];    // finer veins, off the side ones: from (along, out) to (along, out) (NULL: none)
+	int branch_count;
 	const float *field;            // how far inside the rim, worked out ahead over a grid (NULL: from the corners, each time)
 } leaf_outline_t;
 
@@ -1713,6 +1717,114 @@ static void fill_leaf_field(const float (*corners)[2], int count, float *field)
 	}
 }
 
+// A linden's leaf (after a photograph): a heart about as wide as long, one
+// of its lobes a little larger and further back than the other, round the
+// stalk's end; drawn to a short narrow point, bent aside. Its rim, right
+// side from the notch to the tip, then the left side back: along from the
+// stalk's end to the tip (the lobes behind it below 0), out from the midrib
+static const float LINDEN_RIM_RIGHT[][2] = {
+	{ 0.000f, 0.004f }, { -0.070f, 0.045f }, { -0.112f, 0.124f }, { -0.107f, 0.227f }, { -0.068f, 0.318f }, { 0.016f, 0.403f }, { 0.113f, 0.455f },
+	{ 0.237f, 0.482f }, { 0.367f, 0.473f }, { 0.471f, 0.436f }, { 0.578f, 0.372f }, { 0.663f, 0.288f }, { 0.741f, 0.188f }, { 0.803f, 0.116f },
+	{ 0.864f, 0.069f }, { 0.927f, 0.040f }, { 1.000f, 0.012f },
+};
+static const float LINDEN_RIM_LEFT[][2] = {
+	{ 0.000f, -0.004f }, { -0.040f, -0.095f }, { -0.047f, -0.173f }, { -0.021f, -0.250f }, { 0.050f, -0.334f }, { 0.156f, -0.401f }, { 0.261f, -0.437f },
+	{ 0.405f, -0.445f }, { 0.513f, -0.410f }, { 0.599f, -0.353f }, { 0.664f, -0.274f }, { 0.724f, -0.179f }, { 0.785f, -0.085f }, { 0.848f, -0.034f },
+	{ 0.929f, -0.006f }, { 1.000f, 0.008f },
+};
+
+// Its veins: out of the stalk's end into the lobes and up the midrib, those
+// swinging forward; and the finer ones off them, to the rim (the same axes)
+static const float LINDEN_SIDE_VEINS[][3] = {
+	{ 0.000f, -0.050f, 0.260f }, { 0.000f, 0.180f, 0.450f }, { 0.200f, 0.460f, 0.415f }, { 0.360f, 0.620f, 0.305f }, { 0.520f, 0.730f, 0.180f }, { 0.660f, 0.810f, 0.090f },
+	{ 0.000f, -0.010f, -0.190f }, { 0.000f, 0.290f, -0.415f }, { 0.200f, 0.500f, -0.385f }, { 0.350f, 0.630f, -0.285f }, { 0.500f, 0.720f, -0.165f }, { 0.640f, 0.790f, -0.070f },
+};
+static const float LINDEN_FINE_VEINS[][4] = {
+	{ 0.050f, 0.125f, 0.030f, 0.385f }, { 0.095f, 0.238f, 0.110f, 0.430f }, { 0.145f, 0.360f, 0.200f, 0.465f }, { 0.290f, 0.145f, 0.340f, 0.440f }, { 0.375f, 0.280f, 0.430f, 0.430f },
+	{ 0.460f, 0.118f, 0.555f, 0.360f }, { 0.080f, -0.115f, 0.040f, -0.300f }, { 0.140f, -0.200f, 0.130f, -0.370f }, { 0.205f, -0.293f, 0.220f, -0.415f },
+	{ 0.300f, -0.128f, 0.380f, -0.415f }, { 0.390f, -0.244f, 0.460f, -0.405f }, { 0.450f, -0.102f, 0.565f, -0.340f }, { -0.025f, 0.130f, -0.085f, 0.200f },
+};
+
+#define LINDEN_CORNERS 640
+#define LINDEN_BACK 0.114f                 // how far its lobes go behind the stalk's end (of the way from there to the tip)
+
+// That leaf whole: smooth through its rim's points, finely toothed, its
+// teeth towards the tip; along from its lobes' back (leaf_outline_t)
+static const leaf_outline_t *linden_leaf(void)
+{
+	static float corners[LINDEN_CORNERS][2];
+	static float veins[sizeof(LINDEN_SIDE_VEINS) / sizeof(LINDEN_SIDE_VEINS[0])][3];
+	static float branches[sizeof(LINDEN_FINE_VEINS) / sizeof(LINDEN_FINE_VEINS[0])][4];
+	static float field[LEAF_FIELD_SIZE * LEAF_FIELD_SIZE];
+	static leaf_outline_t leaf;
+	const float whole = 1.0f + LINDEN_BACK;
+	const int vein_count = (int)(sizeof(veins) / sizeof(veins[0]));
+	const int branch_count = (int)(sizeof(branches) / sizeof(branches[0]));
+	int count = 0;
+
+	if (leaf.corners != NULL)
+	{
+		return &leaf;
+	}
+	for (int side = 0; side < 2; side++)
+	{
+		const float (*rim)[2] = side == 0 ? LINDEN_RIM_RIGHT : LINDEN_RIM_LEFT;
+		int points = (int)(side == 0 ? sizeof(LINDEN_RIM_RIGHT) / sizeof(LINDEN_RIM_RIGHT[0]) : sizeof(LINDEN_RIM_LEFT) / sizeof(LINDEN_RIM_LEFT[0]));
+		const int steps = 18;
+		int total = (points - 1) * steps;
+
+		for (int n = 0; n <= total && count < LINDEN_CORNERS; n++)
+		{
+			int at = side == 0 ? n : total - n;
+			int i = at / steps < points - 1 ? at / steps : points - 2;
+			float t = (float)(at - i * steps) / (float)steps;
+			const float *a = rim[i > 0 ? i - 1 : 0];
+			const float *b = rim[i];
+			const float *c = rim[i + 1];
+			const float *d = rim[i + 2 < points ? i + 2 : points - 1];
+			float point[2];
+			float way[2];
+			float long_way;
+			// (two teeth from one of the rim's points to the next: rising
+			// slowly to the tip's side, then in again; none in the notch
+			// nor on the drawn point)
+			float phase = (float)(at % (steps / 2)) / (float)(steps / 2);
+			float tooth = 0.02f * phase * smooth_step(0.5f, 2.0f, (float)at / (float)steps) * (1.0f - smooth_step(0.8f, 0.95f, b[0]));
+
+			for (int k = 0; k < 2; k++)
+			{
+				point[k] = 0.5f * (2.0f * b[k] + (c[k] - a[k]) * t + (2.0f * a[k] - 5.0f * b[k] + 4.0f * c[k] - d[k]) * t * t
+					+ (3.0f * b[k] - a[k] - 3.0f * c[k] + d[k]) * t * t * t);
+				way[k] = c[k] - b[k];
+			}
+			long_way = fmaxf(sqrtf(way[0] * way[0] + way[1] * way[1]), 1e-6f);
+			// (out: square to the way, away from the midrib)
+			point[0] += (side == 0 ? -way[1] : way[1]) / long_way * tooth;
+			point[1] += (side == 0 ? way[0] : -way[0]) / long_way * tooth;
+			corners[count][0] = (point[0] + LINDEN_BACK) / whole;
+			corners[count][1] = point[1] / whole;
+			count++;
+		}
+	}
+	for (int v = 0; v < vein_count; v++)
+	{
+		veins[v][0] = (LINDEN_SIDE_VEINS[v][0] + LINDEN_BACK) / whole;
+		veins[v][1] = (LINDEN_SIDE_VEINS[v][1] + LINDEN_BACK) / whole;
+		veins[v][2] = LINDEN_SIDE_VEINS[v][2] / whole;
+	}
+	for (int v = 0; v < branch_count; v++)
+	{
+		for (int k = 0; k < 4; k++)
+		{
+			branches[v][k] = (LINDEN_FINE_VEINS[v][k] + (k % 2 == 0 ? LINDEN_BACK : 0.0f)) / whole;
+		}
+	}
+	fill_leaf_field((const float (*)[2])corners, count, field);
+	leaf = (leaf_outline_t){ (const float (*)[2])corners, count, (const float (*)[3])veins, vein_count, 0.435f, LINDEN_BACK / whole, 0.036f,
+		(const float (*)[4])branches, branch_count, field };
+	return &leaf;
+}
+
 // The two whole: both their sides, the left the right's mirrored, a little
 // behind it (the lobes of an oak's leaf do not face each other)
 static const leaf_outline_t *oak_leaves(void)
@@ -1773,7 +1885,7 @@ static const leaf_outline_t *oak_leaves(void)
 				vein[2] = side == 1 ? -rim_veins[v][2] * 0.95f : rim_veins[v][2];
 			}
 		}
-		leaves[n] = (leaf_outline_t){ (const float (*)[2])corners[n], count, (const float (*)[3])veins[n], vein_pairs * 2, 0.29f, 0.0f, 0.045f, fields[n] };
+		leaves[n] = (leaf_outline_t){ (const float (*)[2])corners[n], count, (const float (*)[3])veins[n], vein_pairs * 2, 0.29f, 0.0f, 0.045f, NULL, 0, fields[n] };
 		fill_leaf_field((const float (*)[2])corners[n], count, fields[n]);
 	}
 	made = true;
@@ -1856,7 +1968,7 @@ static const float LINDEN_VEINS[][3] = {
 
 static const leaf_outline_t LINDEN_LEAF = {
 	LINDEN_OUTLINE, (int)(sizeof(LINDEN_OUTLINE) / sizeof(LINDEN_OUTLINE[0])),
-	LINDEN_VEINS, (int)(sizeof(LINDEN_VEINS) / sizeof(LINDEN_VEINS[0])), 0.42f, 0.114f, 0.035f, NULL,
+	LINDEN_VEINS, (int)(sizeof(LINDEN_VEINS) / sizeof(LINDEN_VEINS[0])), 0.42f, 0.114f, 0.035f, NULL, 0, NULL,
 };
 
 // A (Norway) maple's leaf, its rim drawn (not traced): five broad lobes
@@ -1960,7 +2072,7 @@ static const float MAPLE_VEINS[][3] = {
 
 static const leaf_outline_t MAPLE_LEAF = {
 	MAPLE_OUTLINE, (int)(sizeof(MAPLE_OUTLINE) / sizeof(MAPLE_OUTLINE[0])),
-	MAPLE_VEINS, (int)(sizeof(MAPLE_VEINS) / sizeof(MAPLE_VEINS[0])), 0.59f, 0.256f, 0.03f, NULL,
+	MAPLE_VEINS, (int)(sizeof(MAPLE_VEINS) / sizeof(MAPLE_VEINS[0])), 0.59f, 0.256f, 0.03f, NULL, 0, NULL,
 };
 
 
@@ -2045,6 +2157,18 @@ static float lobed_leaf_inside(const oval_leaf_paint_t *paint, float widest, flo
 		{
 			*vein_distance = distance;
 			*vein_along = along;
+		}
+	}
+	// (the finer ones: thin all along, as a side vein is near its end)
+	for (int i = 0; i < outline->branch_count; i++)
+	{
+		float along;
+		float distance = 1.7f * distance_to_segment(x, y, outline->branches[i][0], outline->branches[i][1], outline->branches[i][2], outline->branches[i][3], &along);
+
+		if (distance < *vein_distance)
+		{
+			*vein_distance = distance;
+			*vein_along = fmaxf(0.25f, along);
 		}
 	}
 	// (the stalk on into the notch of a heart's foot, to the blade)
@@ -2160,7 +2284,10 @@ static void draw_oval_leaf_part(canvas_t *canvas, float bx, float by, float angl
 						hash_unit((int)(bx * 977.0f), (int)(by * 613.0f)), &vein_distance, &vein_along);
 
 					// (the midrib's thin strip on to the tip lobe, not out past it)
-					width = fmaxf(fabsf(v) + inside * blade_length, half_width * 0.07f * (1.0f - smooth_step(0.8f, 0.9f, b)));
+					// (in a heart's notch no wider than its stalk)
+					float strip = paint->outline->field != NULL && paint->outline->stalk_into > 0.0f ? paint->outline->stalk_width : 0.07f;
+
+					width = fmaxf(fabsf(v) + inside * blade_length, half_width * strip * (1.0f - smooth_step(0.8f, 0.9f, b)));
 					round = width / width_seen;
 				}
 				// (past its middle, where the blade has run out: a tiny
@@ -3852,13 +3979,106 @@ static void draw_oak_twig(canvas_t *canvas, random_t *random)
 
 // --- Linden ----------------------------------------------------------------------------
 
-// A linden's twig: a thin zigzag shoot, red brown, and two side shoots off
+// A linden's shoot (grow_oak_shoot's) drawn, its leaves by turns each side,
+// from start of the way on, and one at its tip: out on long stalks, held
+// flat, hanging a little; each its own green, some of them yellower
+static void draw_linden_shoot(canvas_t *canvas, canvas_t *wood, random_t *random, const oak_shoot_t *shoot, float ra, float rb, int count, float start,
+	float leaf_size, const paint_t *stem, const oval_leaf_paint_t *leaf)
+{
+	float first_side = random_float(random) < 0.5f ? -1.0f : 1.0f;
+
+	for (int i = 0; i < OAK_PIECES; i++)
+	{
+		draw_curve(wood, shoot->x[i], shoot->y[i], 0.5f * (shoot->x[i] + shoot->x[i + 1]), 0.5f * (shoot->y[i] + shoot->y[i + 1]),
+			shoot->x[i + 1], shoot->y[i + 1], mixf(ra, rb, (float)i / (float)OAK_PIECES), mixf(ra, rb, (float)(i + 1) / (float)OAK_PIECES), stem);
+	}
+	for (int i = 0; i <= count; i++)
+	{
+		bool tip = i == count;
+		float along = tip ? 1.0f : mixf(start, 0.93f, count > 1 ? (float)i / (float)(count - 1) : 1.0f);
+		float way = shoot->angle + shoot->bend * along;
+		float side = i % 2 == 0 ? first_side : -first_side;
+		float angle = way + (tip ? random_range(random, -0.3f, 0.3f) : side * random_range(random, 0.85f, 1.35f));
+		// (smaller at the shoot's end, the last ones)
+		float size = leaf_size * random_range(random, 0.82f, 1.12f) * (1.0f - 0.15f * along);
+		float pick = random_float(random);
+		float yellower = pick < 0.2f ? random_range(random, 0.5f, 0.95f) : random_range(random, 0.0f, 0.3f);
+		float x;
+		float y;
+
+		oak_shoot_point(shoot, along, &x, &y);
+		// (kept on the picture: turned towards its middle, then smaller)
+		for (int turn = 0; turn < 10; turn++)
+		{
+			float reach_x = x + sinf(angle) * size;
+			float reach_y = y - cosf(angle) * size;
+			float wide = 0.25f * size;
+
+			if (reach_x > 0.02f + wide * fabsf(cosf(angle)) && reach_x < 0.98f - wide * fabsf(cosf(angle)) && reach_y > 0.02f && reach_y < canvas->tall - 0.02f)
+			{
+				break;
+			}
+			angle = mixf(angle, 0.0f, reach_x < 0.1f || reach_x > 0.9f ? 0.15f : 0.0f);
+			size *= 0.955f;
+		}
+		queue_oval_leaf(canvas, x, y, angle, size, size * random_range(random, 0.365f, 0.4f), random_range(random, -0.22f, 0.22f), random_range(random, 0.86f, 1.0f),
+			yellower, random_range(random, 0.88f, 1.08f), random_float(random) < 0.05f ? random_range(random, 0.4f, 0.8f) : 0.0f, leaf, 0.0f);
+	}
+	draw_bud(wood, shoot->x[OAK_PIECES], shoot->y[OAK_PIECES], shoot->angle + shoot->bend, random_range(random, 0.018f, 0.024f), 1.0f);
+}
+
+// A linden's twig: a thin crooked shoot, red brown, and others off it by
+// turns each side all the way up the picture, full of round heart shaped
+// leaves on long stalks, lying over one another; dull, fresh green, some
+// a little yellower
+static void draw_linden_twig(canvas_t *canvas, random_t *random)
+{
+	oval_leaf_paint_t leaf = {
+		.blade = { 0.285f, 0.435f, 0.155f }, .midrib = { 0.52f, 0.65f, 0.34f }, .rim = { 0.23f, 0.36f, 0.12f },
+		.young = { 0.425f, 0.55f, 0.155f }, .under = { 0.40f, 0.52f, 0.27f }, .mottle = 0.22f, .pointed = 0.0f, .veins = 0.6f,
+		.widest = 0.5f, .slender = 1.0f, .smooth = 0.6f, .matte = 0.6f, .stalk = 0.17f, .net = 0.35f,
+		.outline = linden_leaf(),
+	};
+	paint_t stem = { .dark = { 0.28f, 0.17f, 0.12f }, .light = { 0.50f, 0.35f, 0.26f }, .tip = { 0.48f, 0.32f, 0.20f }, .tip_from = 0.6f,
+		.rough = 0.3f, .bumps = 0.3f };
+	canvas_t wood = *canvas;
+	const int side_count = 5;
+	float foot_y = canvas->tall - 0.02f;
+	float leaf_size = random_range(random, 0.36f, 0.38f);
+	float main_length = foot_y - leaf_size * 0.72f;
+	float main_bend = random_range(random, 0.1f, 0.22f) * (random_float(random) < 0.5f ? -1.0f : 1.0f);
+	float first_side = random_float(random) < 0.5f ? -1.0f : 1.0f;
+	oak_shoot_t main_shoot = grow_oak_shoot(random, 0.5f, foot_y, -main_bend * 0.5f, main_length, main_bend);
+
+	wood.pixels = calloc((size_t)canvas->width * (size_t)canvas->height * 4, sizeof(float));
+	if (wood.pixels == NULL)
+	{
+		return;
+	}
+	for (int i = 0; i < side_count; i++)
+	{
+		float along = mixf(0.1f, 0.74f, (float)i / (float)(side_count - 1)) + random_range(random, -0.02f, 0.02f);
+		float side = i % 2 == 0 ? first_side : -first_side;
+		float length = mixf(0.56f, 0.26f, along) * random_range(random, 0.92f, 1.08f);
+		oak_shoot_t shoot;
+		float x;
+		float y;
+
+		oak_shoot_point(&main_shoot, along, &x, &y);
+		shoot = grow_oak_shoot(random, x, y, main_bend * (along - 0.5f) + side * random_range(random, 0.75f, 0.92f), length, -side * random_range(random, 0.35f, 0.55f));
+		draw_linden_shoot(canvas, &wood, random, &shoot, 0.0085f, 0.004f, i < 2 ? 5 : (i < 4 ? 4 : 3), 0.3f, leaf_size * 0.93f, &stem, &leaf);
+	}
+	draw_linden_shoot(canvas, &wood, random, &main_shoot, 0.014f, 0.005f, 8, 0.2f, leaf_size, &stem, &leaf);
+	flush_oval_leaves(canvas, &wood);
+	free(wood.pixels);
+}
+
+// A poplar's twig: a thin zigzag shoot, red brown, and two side shoots off
 // it, one each side; its leaves one by one, by turns each side, out flat
 // to the sides on long stalks; each a heart, a little lopsided, drawn to a
-// short point, finely toothed (its rim traced off a photograph); a few
-// yellower than the rest; dull, hardly a sheen on them. A poplar's: the
-// same, its leaves glossy
-static void draw_linden_twig(canvas_t *canvas, random_t *random, bool poplar)
+// short point, finely toothed (its rim traced off a photograph of a
+// linden's); a few yellower than the rest; glossy
+static void draw_poplar_twig(canvas_t *canvas, random_t *random)
 {
 	oval_leaf_paint_t leaf = {
 		.blade = { 0.26f, 0.44f, 0.12f }, .midrib = { 0.50f, 0.62f, 0.26f }, .rim = { 0.18f, 0.32f, 0.08f },
@@ -3867,15 +4087,6 @@ static void draw_linden_twig(canvas_t *canvas, random_t *random, bool poplar)
 		.outline = &LINDEN_LEAF,
 	};
 
-	// (a linden's dull: no waxy sheen, a faint bloom, a little rougher, the
-	// fine net of veins showing more)
-	if (!poplar)
-	{
-		leaf.matte = 1.0f;
-		leaf.smooth = 0.5f;
-		leaf.net = 0.3f;
-		leaf.mottle = 0.12f;
-	}
 	paint_t stem = { .dark = { 0.28f, 0.16f, 0.12f }, .light = { 0.52f, 0.34f, 0.26f }, .tip = { 0.50f, 0.30f, 0.20f }, .tip_from = 0.6f,
 		.rough = 0.3f, .bumps = 0.3f };
 	canvas_t wood = *canvas;
@@ -12392,7 +12603,14 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "linden") == 0 || strcmp(kind, "poplar") == 0)
 	{
-		draw_linden_twig(&canvas, &random, strcmp(kind, "poplar") == 0);
+		if (strcmp(kind, "poplar") == 0)
+		{
+			draw_poplar_twig(&canvas, &random);
+		}
+		else
+		{
+			draw_linden_twig(&canvas, &random);
+		}
 	}
 	else if (strcmp(kind, "creosote") == 0)
 	{

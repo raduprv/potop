@@ -42,7 +42,7 @@ for seed in 1 2; do
 done
 # A linden's twigs (heart leaves one by one, a few yellower)
 for seed in 1 2 3; do
-	tools/potop_twig --width 256 --seed $seed linden plant_plans/twigs/linden_$seed.png
+	tools/potop_twig --width 512 --seed $seed linden plant_plans/twigs/linden_$seed.png
 done
 # A birch's twigs (small toothed triangle leaves on thin dark shoots)
 for seed in 1 2 3; do
