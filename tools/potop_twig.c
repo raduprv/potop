@@ -6094,13 +6094,18 @@ typedef struct
 	float seed;
 	bool bract;
 	bool under;                    // a ray's underside: duller
+	float foot;                    // a ray's width at its foot, of its widest
 } sunflower_blade_t;
 
 #define SUNFLOWER_STEPS 32
 
-static float sunflower_ray_width(float t)
+// (a ray: like a flame, narrow at its foot (foot: how much of its width
+// there), full before its middle, drawn in to a sharp tip)
+static float sunflower_ray_width(float t, float foot)
 {
-	return t <= 0.0f || t >= 1.0f ? 0.0f : t < 0.48f ? 0.52f + 0.48f * powf(sinf(0.5f * PI_F * t / 0.48f), 1.1f) : powf(1.0f - powf((t - 0.48f) / 0.52f, 2.1f), 0.95f);
+	float tip = (t - 0.46f) / 0.54f;
+
+	return t <= 0.0f || t >= 1.0f ? 0.0f : t < 0.46f ? foot + (1.0f - foot) * smooth_step(-0.10f, 0.46f, t) * (1.0f - 0.08f * (0.46f - t)) : powf(1.0f - powf(tip, 1.75f), 1.12f);
 }
 
 // (a bract: broad low, then drawn out into a long thin tail)
@@ -6135,7 +6140,8 @@ static void draw_sunflower_blade(canvas_t *canvas, const sunflower_blade_t *blad
 	for (int i = 1; i <= SUNFLOWER_STEPS; i++)
 	{
 		float t = ((float)i - 0.5f) / (float)SUNFLOWER_STEPS;
-		float heading = blade->heading + blade->turn * powf(fmaxf(t - blade->curl_from, 0.0f) / (1.0f - blade->curl_from), 1.6f);
+		float heading = blade->heading + blade->turn * (blade->bract ? powf(fmaxf(t - blade->curl_from, 0.0f) / (1.0f - blade->curl_from), 1.6f)
+			: sinf(PI_F * fminf(t * 1.15f, 1.0f)) * 0.55f - 1.15f * powf(t, 4.0f));
 
 		way[i][0] = way[i - 1][0] + sinf(heading) * blade->length / (float)SUNFLOWER_STEPS;
 		way[i][1] = way[i - 1][1] - cosf(heading) * blade->length / (float)SUNFLOWER_STEPS;
@@ -6179,7 +6185,7 @@ static void draw_sunflower_blade(canvas_t *canvas, const sunflower_blade_t *blad
 				continue;
 			}
 			pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
-			half = blade->half * (blade->bract ? sunflower_bract_width(t) : sunflower_ray_width(t))
+			half = blade->half * (blade->bract ? sunflower_bract_width(t) : sunflower_ray_width(t, blade->foot))
 				* (1.0f + 0.05f * sinf(t * 9.0f + blade->seed * 40.0f + side));
 			coverage = clampf((half - away) * s + 0.5f, 0.0f, 1.0f);
 			if (t > 0.03f && t < 0.995f)
@@ -6306,17 +6312,20 @@ static void draw_sunflower_head(canvas_t *canvas, random_t *random)
 	float s = canvas->scale;
 	float turn = random_range(random, 0.0f, 6.28f);
 
-	for (int ring = 0; ring < 2; ring++)
+	// (three rings: the lowest broad footed, dark orange, seen only between
+	// the feet of the others)
+	for (int ring = 0; ring < 3; ring++)
 	{
-		int count = ring == 0 ? 21 : 20;
+		int count = ring == 0 ? 23 : ring == 1 ? 19 : 21;
 
 		for (int i = 0; i < count; i++)
 		{
-			float angle = turn + ((float)i + (ring == 0 ? 0.5f : 0.0f) + random_range(random, -0.22f, 0.22f)) * 2.0f * PI_F / (float)count;
-			float length = random_range(random, 0.242f, 0.274f) * (ring == 0 ? 1.03f : 0.98f);
-			sunflower_blade_t ray = { .x = middle + sinf(angle) * 0.222f, .y = middle - cosf(angle) * 0.222f, .heading = angle + random_range(random, -0.08f, 0.08f),
-				.length = length, .half = random_range(random, 0.050f, 0.060f), .turn = random_range(random, -0.35f, 0.35f), .shade = ring == 0 ? random_range(random, 0.88f, 0.94f)
-				: random_range(random, 0.98f, 1.015f), .seed = random_float(random) };
+			float angle = turn * (float)(ring + 1) + ((float)i + random_range(random, -0.30f, 0.30f)) * 2.0f * PI_F / (float)count;
+			float from = ring == 0 ? 0.215f : random_range(random, 0.222f, 0.240f);
+			sunflower_blade_t ray = { .x = middle + sinf(angle) * from, .y = middle - cosf(angle) * from, .heading = angle + random_range(random, -0.13f, 0.13f),
+				.length = random_range(random, 0.225f, 0.272f) * (ring == 0 ? 0.90f : 1.0f), .half = random_range(random, 0.044f, 0.063f), .turn = random_range(random, -0.55f, 0.55f),
+				.shade = ring == 0 ? random_range(random, 0.80f, 0.87f) : ring == 1 ? random_range(random, 0.90f, 0.96f) : random_range(random, 0.98f, 1.015f), .seed = random_float(random),
+				.foot = ring == 0 ? 0.75f : random_range(random, 0.16f, 0.30f) };
 
 			draw_sunflower_blade(canvas, &ray);
 		}
@@ -6329,15 +6338,15 @@ static void draw_sunflower_head(canvas_t *canvas, random_t *random)
 			float px = ((float)x + 0.5f) / s - middle;
 			float py = ((float)y + 0.5f) / s - middle;
 			float r = hypotf(px, py);
-			float ragged = 0.007f * value_noise(atan2f(py, px) * 24.0f + 90.0f, 3.0f);
-			float coverage = clampf((disc - 0.010f + ragged - r) * s + 0.5f, 0.0f, 1.0f);
+			float ragged = 0.016f * value_noise(atan2f(py, px) * 19.0f + 90.0f, 3.0f) + 0.008f * value_noise(atan2f(py, px) * 61.0f + 290.0f, 7.0f);
+			float coverage = clampf((disc - 0.030f + ragged - r) * s + 0.5f, 0.0f, 1.0f);
 			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
 
 			if (r > disc + 0.05f)
 			{
 				continue;
 			}
-			darken_under(pixel, fmaxf(r - disc + 0.008f, 0.0f), 0.034f, 0.42f);
+			darken_under(pixel, fmaxf(r - disc + 0.020f - ragged, 0.0f), 0.045f, 0.50f);
 			for (int k = 0; k < 3; k++)
 			{
 				float value = mixf(dark[k], rust[k] * 0.55f, smooth_step(shut - 0.01f, shut + 0.03f, r)) * (0.7f + 0.6f * fractal_noise(px * 130.0f + 40.0f, py * 130.0f + 40.0f, 2));
@@ -6398,10 +6407,11 @@ static void draw_sunflower_head(canvas_t *canvas, random_t *random)
 			sunflower_bead(canvas, middle + sinf(angle) * r, middle - cosf(angle) * r, angle, 0.0052f, 0.0046f, 0.8f, pollen);
 		}
 	}
+	// (the outermost: some further out over the rays' feet, some not there)
 	{
 		const float step = 0.0122f;
 		int from = (int)(((shut + 0.014f) / step) * ((shut + 0.014f) / step));
-		int to = (int)(((disc + 0.001f) / step) * ((disc + 0.001f) / step));
+		int to = (int)(((disc + 0.006f) / step) * ((disc + 0.006f) / step));
 
 		for (int pass = 0; pass < 2; pass++)
 		{
@@ -6409,9 +6419,19 @@ static void draw_sunflower_head(canvas_t *canvas, random_t *random)
 			{
 				float r = step * sqrtf((float)n);
 				float angle = (float)n * 2.39996323f + turn;
-				float x = middle + sinf(angle) * r;
-				float y = middle - cosf(angle) * r;
-				float lean = angle + random_range(random, -0.10f, 0.10f);
+				float rim = smooth_step(disc - 0.022f, disc, r);
+				float edge = disc - 0.010f + 0.022f * (value_noise(sinf(angle) * 7.0f + 50.0f, cosf(angle) * 7.0f + 50.0f) - 0.35f);
+				float lean = angle + (0.10f + 0.30f * rim) * (2.0f * hash_unit(n, 71) - 1.0f);
+				float x;
+				float y;
+
+				if (r > edge)
+				{
+					continue;
+				}
+				r += 0.010f * rim * (hash_unit(n, 73) - 0.4f);
+				x = middle + sinf(angle) * r;
+				y = middle - cosf(angle) * r;
 				float outer = smooth_step(shut + 0.045f, disc - 0.010f, r);
 
 				if (pass == 0)
@@ -6466,7 +6486,7 @@ static void draw_sunflower_under(canvas_t *canvas, random_t *random)
 			float angle = turn + ((float)i + 0.5f * (float)ring + random_range(random, -0.16f, 0.16f)) * 2.0f * PI_F / (float)count;
 			sunflower_blade_t ray = { .x = middle + sinf(angle) * 0.225f, .y = middle - cosf(angle) * 0.225f, .heading = angle + random_range(random, -0.08f, 0.08f),
 				.length = random_range(random, 0.240f, 0.268f), .half = random_range(random, 0.050f, 0.059f), .turn = random_range(random, -0.3f, 0.3f), .shade = random_range(random, 0.94f, 1.02f),
-				.seed = random_float(random), .under = true };
+				.seed = random_float(random), .under = true, .foot = 0.6f };
 
 			draw_sunflower_blade(canvas, &ray);
 		}
