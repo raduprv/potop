@@ -17,6 +17,9 @@
 //            dry and brown, more of them on one twig than on another
 //   sunflower_head, sunflower_under, sunflower_leaf  a sunflower's head from
 //            above and from below, and its leaf
+//   cherry_leaves, cherry_flowers  a cherry's twig in leaf (broad toothed
+//            leaves, some folded, a red bud by each) and in flower (pale pink
+//            notched petals, facing every way, buds, the first small leaves)
 //   willow  a willow's twig: a thin olive shoot, long narrow leaves bent up
 //            along it like sickles, by turns each side
 //   juniper  a juniper's: a branchy twig, needles in threes, short, sharp,
@@ -6782,6 +6785,890 @@ static void draw_sunflower_leaf(canvas_t *canvas, random_t *random)
 					pixel[k] = value * coverage;
 				}
 				pixel[3] = coverage;
+			}
+		}
+	}
+}
+
+static void cell_distances(float x, float y, float cell_size, int seed, float *nearest, float *second);
+
+// --- Cherry ----------------------------------------------------------------------------
+
+// A pixel painted over: its color kept clean where what is under it is clear
+static void lay_over(float *pixel, const float color[3], float coverage)
+{
+	float alpha = coverage + pixel[3] * (1.0f - coverage);
+
+	if (alpha <= 0.0f)
+	{
+		return;
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		pixel[k] = (color[k] * coverage + pixel[k] * pixel[3] * (1.0f - coverage)) / alpha;
+	}
+	pixel[3] = alpha;
+}
+
+#define CHERRY_STEPS 20
+#define CHERRY_TEETH 31.0f             // a side
+#define CHERRY_VEINS 8.5f
+
+// A cherry's leaf: from its stalk's foot, heading (0 up), turning by turn
+// over its length; folded: how much of its half on fold_side is folded up
+// along the midrib, narrower, its pale underside showing (0: flat)
+typedef struct
+{
+	float x;
+	float y;
+	float heading;
+	float turn;
+	float length;
+	float width;
+	float shade;
+	float young;                   // 0: dark green, 1: yellow green
+	float bronze;                  // the first ones out, by the flowers: red brown at their rims
+	float folded;
+	float fold_side;
+	float stalk;                   // its stalk's share of the length
+	float seed;
+} cherry_leaf_t;
+
+// How wide half of it is, 0..1: an egg, its tip drawn out to a point
+static float cherry_leaf_width(float t)
+{
+	if (t <= 0.0f || t >= 1.0f)
+	{
+		return 0.0f;
+	}
+	return t < 0.42f ? powf(sinf(0.5f * PI_F * t / 0.42f), 1.0f) : powf(cosf(0.5f * PI_F * (t - 0.42f) / 0.58f), 1.22f) * mixf(1.0f, 0.62f, smooth_step(0.60f, 0.93f, t));
+}
+
+static void draw_cherry_leaf(canvas_t *canvas, const cherry_leaf_t *leaf)
+{
+	static const float blade[3] = { 0.215f, 0.400f, 0.105f };
+	static const float light_green[3] = { 0.320f, 0.500f, 0.115f };
+	static const float young_green[3] = { 0.440f, 0.560f, 0.115f };
+	static const float under_green[3] = { 0.520f, 0.625f, 0.250f };
+	static const float rib_green[3] = { 0.590f, 0.640f, 0.200f };
+	static const float vein_green[3] = { 0.450f, 0.560f, 0.200f };
+	static const float bronze[3] = { 0.440f, 0.250f, 0.070f };
+	const float half_most = 0.5f * leaf->width;
+	const float s = canvas->scale;
+	const float reach = half_most * 1.25f + 0.02f;
+	float points[CHERRY_STEPS + 1][2];
+	float low_x = leaf->x;
+	float low_y = leaf->y;
+	float high_x = leaf->x;
+	float high_y = leaf->y;
+
+	points[0][0] = leaf->x;
+	points[0][1] = leaf->y;
+	for (int i = 1; i <= CHERRY_STEPS; i++)
+	{
+		float t = ((float)i - 0.5f) / (float)CHERRY_STEPS;
+		float way = leaf->heading + leaf->turn * (0.45f * t + 0.55f * t * t);
+
+		points[i][0] = points[i - 1][0] + sinf(way) * leaf->length / (float)CHERRY_STEPS;
+		points[i][1] = points[i - 1][1] - cosf(way) * leaf->length / (float)CHERRY_STEPS;
+		low_x = fminf(low_x, points[i][0]);
+		low_y = fminf(low_y, points[i][1]);
+		high_x = fmaxf(high_x, points[i][0]);
+		high_y = fmaxf(high_y, points[i][1]);
+	}
+	for (int y = (int)fmaxf((low_y - reach) * s, 0.0f); y <= (int)fminf((high_y + reach) * s, (float)(canvas->height - 1)); y++)
+	{
+		for (int x = (int)fmaxf((low_x - reach) * s, 0.0f); x <= (int)fminf((high_x + reach) * s, (float)(canvas->width - 1)); x++)
+		{
+			float px = ((float)x + 0.5f) / s;
+			float py = ((float)y + 0.5f) / s;
+			float along = 0.0f;
+			float away = from_polyline((const float (*)[2])points, CHERRY_STEPS + 1, px, py, &along);
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			int piece = (int)fminf(along * (float)CHERRY_STEPS, (float)CHERRY_STEPS - 1.0f);
+			float side;
+			float t;
+			float half;
+			float stalk_half;
+			float tooth;
+			float fold;
+			float coverage;
+			float color[3];
+
+			if (away > reach)
+			{
+				continue;
+			}
+			side = (points[piece + 1][0] - points[piece][0]) * (py - points[piece][1]) - (points[piece + 1][1] - points[piece][1]) * (px - points[piece][0]) < 0.0f ? -1.0f : 1.0f;
+			t = (along - leaf->stalk) / (1.0f - leaf->stalk);
+			fold = side == leaf->fold_side ? leaf->folded : 0.0f;
+			// (teeth: rising slowly towards the tip, a step back in; every
+			// one a little its own)
+			tooth = t * CHERRY_TEETH + away / fmaxf(leaf->length, 1e-4f) * 5.0f * (1.0f - fold) + 0.5f * side;
+			{
+				float one = hash_unit((int)floorf(tooth) + (int)(leaf->seed * 900.0f), side > 0.0f ? 5 : 9);
+
+				tooth -= floorf(tooth);
+				tooth = powf(tooth, 1.3f) * (0.65f + 0.7f * one);
+			}
+			half = half_most * cherry_leaf_width(t) * mixf(1.0f, 0.44f, fold) * (1.0f + 0.05f * (value_noise(t * 5.0f + leaf->seed * 50.0f, side * 3.0f) - 0.5f));
+			half += half_most * 0.052f * (tooth - 0.45f) * smooth_step(0.05f, 0.16f, t) * smooth_step(1.0f, 0.93f, t) * (1.0f - 0.45f * fold);
+			stalk_half = leaf->length * mixf(0.0110f, 0.0012f, powf(clampf(along, 0.0f, 1.0f), 0.55f)) + 0.0006f;
+			half = along < 0.997f ? fmaxf(half, stalk_half) : half;
+			coverage = clampf((half - away) * s + 0.5f, 0.0f, 1.0f);
+			if (along > 0.01f && along < 0.999f)
+			{
+				darken_under(pixel, fmaxf(away - half, 0.0f), 0.02f, 0.5f);
+			}
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			{
+				float out = clampf(away / fmaxf(half, 1e-5f), 0.0f, 1.0f);
+				float whole = cherry_leaf_width(t);
+				float rib = 1.0f - smooth_step(stalk_half * 0.6f, stalk_half * 1.15f, away);
+				float rib_shadow = (1.0f - smooth_step(stalk_half, stalk_half + leaf->length * 0.022f, away)) * (1.0f - rib);
+				// (side veins: out of the midrib, bending forward along the rim)
+				float vein_at = (t - whole * (0.12f * out + 0.15f * out * out)) * CHERRY_VEINS + (side > 0.0f ? 0.45f : 0.0f)
+					+ 0.55f * (value_noise(t * 4.0f + leaf->seed * 31.0f, side * 3.0f + out * 1.3f) - 0.5f);
+				float within = vein_at - floorf(vein_at);
+				float to_vein = fminf(within, 1.0f - within) / CHERRY_VEINS;
+				float vein = (1.0f - smooth_step(0.0016f, 0.0062f, to_vein)) * (1.0f - 0.55f * out) * smooth_step(1.0f, 0.86f, out) * smooth_step(0.015f, 0.05f, t) * smooth_step(0.97f, 0.85f, t);
+				float groove = (1.0f - smooth_step(0.006f, 0.028f, to_vein)) * (1.0f - 0.5f * out);
+				// (from vein to vein puffed up: lit on the one side)
+				float puff = sinf(within * 2.0f * PI_F) * smooth_step(0.05f, 0.4f, out);
+				float nearest;
+				float second;
+				float net;
+				float mottle = fractal_noise(px * 24.0f + leaf->seed * 90.0f, py * 24.0f, 3);
+				float grain = fractal_noise(px * 160.0f, py * 160.0f + leaf->seed * 70.0f, 2);
+				float rim = smooth_step(half - leaf->length * 0.012f, half - leaf->length * 0.003f, away) * smooth_step(0.0f, 0.1f, t);
+				float light = (side > 0.0f ? 1.04f : 0.95f) * mixf(0.92f, 1.06f, smooth_step(0.0f, 0.7f, out)) * (1.0f + 0.075f * puff);
+				bool on_stalk = along < leaf->stalk;
+
+				cell_distances(along * leaf->length / fmaxf(leaf->length, 1e-4f), side * away / fmaxf(leaf->length, 1e-4f) + 0.020f * mottle, 0.023f, (int)(leaf->seed * 1000.0f), &nearest, &second);
+				net = 1.0f - smooth_step(0.0008f, 0.0036f, second - nearest);
+				for (int k = 0; k < 3; k++)
+				{
+					float green = mixf(mixf(blade[k], light_green[k], clampf(0.55f * smooth_step(0.45f, 1.0f, out) + 1.1f * (mottle - 0.42f), 0.0f, 1.0f)), young_green[k], leaf->young);
+					float value;
+
+					green = mixf(green, under_green[k], smooth_step(0.0f, 0.3f, fold));
+					value = green * light * (0.91f + 0.18f * grain) * (1.0f - 0.10f * groove);
+					value = mixf(value, mixf(vein_green[k], young_green[k] * 1.12f, leaf->young), 0.30f * net * (1.0f - 0.5f * fold));
+					value = mixf(value, mixf(vein_green[k], young_green[k] * 1.25f, leaf->young), 0.68f * vein);
+					value *= 1.0f - 0.20f * rib_shadow;
+					value = mixf(value, young_green[k], 0.40f * rim);
+					value = mixf(value, bronze[k] * (0.8f + 0.5f * grain), leaf->bronze * clampf(0.12f + 0.95f * smooth_step(0.45f, 1.0f, out) + 0.5f * smooth_step(0.6f, 1.0f, t), 0.0f, 0.9f));
+					value = mixf(value, rib_green[k] * (1.04f - 0.22f * away / stalk_half * (side > 0.0f ? 1.0f : 0.2f)), on_stalk ? 1.0f : 0.92f * rib);
+					color[k] = value * leaf->shade;
+				}
+				lay_over(pixel, color, coverage);
+			}
+		}
+	}
+}
+
+// A petal or a sepal of a cherry's flower: flat, its foot at (x, y), along
+// (its length on the picture, however much it leans away) and across (as
+// much for the same length across it)
+typedef struct
+{
+	float x;
+	float y;
+	float along[2];
+	float across[2];
+	float bow;                     // bent sideways
+	float shade;
+	float deep;                    // 0: the palest pink, 1: a bud's
+	float seed;
+	bool sepal;                    // red brown, green, pointed
+} cherry_petal_t;
+
+static void draw_cherry_petal(canvas_t *canvas, const cherry_petal_t *petal)
+{
+	static const float pale[3] = { 0.985f, 0.865f, 0.900f };
+	static const float pink[3] = { 0.940f, 0.660f, 0.745f };
+	static const float rose[3] = { 0.860f, 0.390f, 0.510f };
+	static const float red_brown[3] = { 0.500f, 0.170f, 0.120f };
+	static const float olive[3] = { 0.470f, 0.390f, 0.110f };
+	const float s = canvas->scale;
+	const float widest = petal->sepal ? 0.21f : 0.375f;
+	float det = petal->along[0] * petal->across[1] - petal->along[1] * petal->across[0];
+	float long_along = hypotf(petal->along[0], petal->along[1]);
+	float long_across = hypotf(petal->across[0], petal->across[1]);
+	float reach_x = fabsf(petal->along[0]) + fabsf(petal->across[0]) * 0.55f;
+	float reach_y = fabsf(petal->along[1]) + fabsf(petal->across[1]) * 0.55f;
+	float least = fabsf(det) / fmaxf(fmaxf(long_along, long_across), 1e-6f);
+
+	if (fabsf(det) < 1e-7f)
+	{
+		return;
+	}
+	for (int y = (int)fmaxf((petal->y - reach_y) * s, 0.0f); y <= (int)fminf((petal->y + reach_y) * s, (float)(canvas->height - 1)); y++)
+	{
+		for (int x = (int)fmaxf((petal->x - reach_x) * s, 0.0f); x <= (int)fminf((petal->x + reach_x) * s, (float)(canvas->width - 1)); x++)
+		{
+			float px = ((float)x + 0.5f) / s - petal->x;
+			float py = ((float)y + 0.5f) / s - petal->y;
+			float t = (px * petal->across[1] - py * petal->across[0]) / det;
+			float w = (petal->along[0] * py - petal->along[1] * px) / det;
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			float half;
+			float end;
+			float inside;
+			float coverage;
+			float color[3];
+
+			if (t < -0.05f || t > 1.1f || fabsf(w) > 0.6f)
+			{
+				continue;
+			}
+			w -= petal->bow * t * t;
+			if (petal->sepal)
+			{
+				half = t <= 0.0f ? 0.0f : widest * (t < 0.3f ? mixf(0.7f, 1.0f, t / 0.3f) : powf(clampf((1.0f - t) / 0.7f, 0.0f, 1.0f), 0.8f));
+				end = 1.0f;
+			}
+			else
+			{
+				float past = clampf((t - 0.60f) / 0.40f, 0.0f, 1.0f);
+				float wave = fractal_noise(t * 5.0f + petal->seed * 77.0f, w > 0.0f ? 2.0f : 8.0f, 2) - 0.5f;
+
+				half = t <= 0.0f ? 0.0f : widest * (t < 0.60f ? mixf(0.16f, 1.0f, powf(sinf(0.5f * PI_F * t / 0.60f), 1.15f)) : sqrtf(fmaxf(1.0f - powf(past, 2.6f), 0.0f))) * (1.0f + 0.13f * wave);
+				// (the notch at its tip, off the middle a little)
+				end = 1.0f - (0.030f + 0.060f * hash_unit((int)(petal->seed * 1000.0f), 4)) * clampf(1.0f - fabsf(w - 0.03f * wave) / 0.10f, 0.0f, 1.0f)
+					- 0.02f * value_noise(w * 22.0f, petal->seed * 60.0f);
+			}
+			inside = fminf(half - fabsf(w), end - t);
+			coverage = clampf(inside * least * s + 0.5f, 0.0f, 1.0f);
+			if (t > 0.05f)
+			{
+				darken_under(pixel, fmaxf(-inside, 0.0f) * long_across, 0.013f, petal->sepal ? 0.35f : 0.30f);
+			}
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			{
+				float out = clampf(fabsf(w) / fmaxf(half, 1e-4f), 0.0f, 1.0f);
+				// (fine veins, fanning out from its foot)
+				float fan = w / (0.12f + 0.88f * powf(clampf(t, 0.0f, 1.0f), 0.8f));
+				float veins = fractal_noise(fan * 26.0f + petal->seed * 40.0f, t * 2.2f, 2) - 0.5f;
+				// (crumpled a little, like thin paper)
+				float crumple = fractal_noise(t * 6.0f + petal->seed * 19.0f, w * 9.0f, 3) - 0.5f;
+				float freckle = smooth_step(0.70f, 0.82f, fractal_noise(t * 24.0f + petal->seed * 13.0f, w * 24.0f, 2));
+				float foot = 1.0f - smooth_step(0.06f, 0.42f + 0.16f * veins, t);
+				float rim = 1.0f - smooth_step(0.0f, 0.035f, inside);
+				float roll = w * 0.08f + crumple * 0.09f;
+
+				for (int k = 0; k < 3; k++)
+				{
+					float value;
+
+					if (petal->sepal)
+					{
+						value = mixf(red_brown[k], olive[k], clampf(smooth_step(0.75f, 0.1f, out) * 0.9f + 1.2f * crumple, 0.0f, 1.0f)) * (1.0f + 0.7f * veins);
+						value = mixf(value, red_brown[k] * 0.8f, 0.6f * smooth_step(0.7f, 1.0f, out));
+					}
+					else
+					{
+						value = mixf(pale[k], pink[k], clampf(petal->deep + 0.30f * smooth_step(0.0f, 0.4f, crumple) + 0.12f * out, 0.0f, 1.0f));
+						value = mixf(value, rose[k], clampf(0.85f * foot * foot + 0.10f * freckle + 0.35f * fmaxf(veins - 0.12f, 0.0f) + 0.10f * rim, 0.0f, 1.0f));
+						value *= 1.0f + roll + 0.06f * veins;
+					}
+					color[k] = clampf(value * petal->shade, 0.0f, 1.0f);
+				}
+				lay_over(pixel, color, coverage);
+			}
+		}
+	}
+}
+
+// A cherry's flower: its middle, how long its petals are, which way it
+// leans (to: 0 up the picture) and how far from facing the viewer (tilt: 0
+// to him, half a turn: away from him); cup: how far its petals stand up
+// from flat; its stalk's foot
+typedef struct
+{
+	float x;
+	float y;
+	float size;
+	float to;
+	float tilt;
+	float cup;
+	float spin;
+	float deep;
+	float foot_x;
+	float foot_y;
+	float seed;
+} cherry_flower_t;
+
+// The flower's own point (its petals' plane's a, b, and up its axis) on the
+// picture, and how near
+static void cherry_flower_point(const cherry_flower_t *flower, float a, float b, float up, float *x, float *y, float *near)
+{
+	float leaning = a * cosf(flower->tilt) + up * sinf(flower->tilt);
+	float to_x = sinf(flower->to);
+	float to_y = -cosf(flower->to);
+
+	*x = (leaning * to_x - b * to_y) * flower->size;
+	*y = (leaning * to_y + b * to_x) * flower->size;
+	*near = up * cosf(flower->tilt) - a * sinf(flower->tilt);
+}
+
+// Its stalk and the cup of its calyx (behind the petals, or before them on
+// one that looks away)
+static void draw_cherry_stalk(canvas_t *canvas, const cherry_flower_t *flower)
+{
+	paint_t green = { .dark = { 0.33f, 0.24f, 0.07f }, .light = { 0.62f, 0.52f, 0.17f }, .tip = { 0.52f, 0.22f, 0.13f }, .tip_from = 0.5f, .rough = 0.15f };
+	paint_t red = { .dark = { 0.36f, 0.09f, 0.08f }, .light = { 0.68f, 0.25f, 0.22f }, .tip = { 0.62f, 0.20f, 0.19f }, .tip_from = 0.6f, .rough = 0.1f };
+	float cup_x;
+	float cup_y;
+	float near;
+
+	cherry_flower_point(flower, 0.0f, 0.0f, -0.34f, &cup_x, &cup_y, &near);
+	cup_x += flower->x;
+	cup_y += flower->y;
+	draw_curve(canvas, flower->foot_x, flower->foot_y, 0.5f * (flower->foot_x + cup_x) + 0.12f * (cup_x - flower->x), 0.5f * (flower->foot_y + cup_y) + 0.12f * (cup_y - flower->y),
+		cup_x, cup_y, 0.0068f, 0.0062f, &green);
+	draw_segment(canvas, cup_x, cup_y, flower->size * 0.085f, flower->x, flower->y, flower->size * 0.12f, 0.0f, 1.0f, &red);
+}
+
+static void draw_cherry_flower(canvas_t *canvas, random_t *random, const cherry_flower_t *flower)
+{
+	cherry_petal_t petals[5];
+	float near[5];
+	int order[5] = { 0, 1, 2, 3, 4 };
+	bool away = cosf(flower->tilt) < 0.0f;
+	float middle_near = 0.42f * cosf(flower->tilt);
+
+	for (int i = 0; i < 5; i++)
+	{
+		float turn = flower->spin + (float)i * 2.0f * PI_F / 5.0f + random_range(random, -0.10f, 0.10f);
+		float up = flower->cup + random_range(random, -0.16f, 0.16f);
+		float size = random_range(random, 0.93f, 1.07f);
+		float ignored;
+
+		petals[i] = (cherry_petal_t){ .x = flower->x, .y = flower->y, .bow = random_range(random, -0.07f, 0.07f), .deep = clampf(flower->deep + random_range(random, -0.06f, 0.14f), 0.0f, 1.0f),
+			.seed = random_float(random) };
+		cherry_flower_point(flower, cosf(up) * cosf(turn) * size, cosf(up) * sinf(turn) * size, sinf(up) * size, &petals[i].along[0], &petals[i].along[1], &near[i]);
+		cherry_flower_point(flower, -sinf(turn) * size, cosf(turn) * size, 0.0f, &petals[i].across[0], &petals[i].across[1], &ignored);
+		// (those leaning towards the viewer a little shaded inside, their
+		// backs pinker)
+		petals[i].shade = 1.0f - 0.10f * fabsf(near[i] - middle_near) * (near[i] > middle_near ? 0.5f : 1.0f) + random_range(random, -0.02f, 0.02f);
+		if (petals[i].along[0] * petals[i].across[1] - petals[i].along[1] * petals[i].across[0] < 0.0f)
+		{
+			petals[i].deep = clampf(petals[i].deep + 0.30f, 0.0f, 1.0f);
+			petals[i].shade *= 0.97f;
+		}
+	}
+	for (int i = 0; i < 5; i++)
+	{
+		for (int j = i + 1; j < 5; j++)
+		{
+			if (near[order[j]] < near[order[i]])
+			{
+				int kept = order[i];
+
+				order[i] = order[j];
+				order[j] = kept;
+			}
+		}
+	}
+	if (!away)
+	{
+		draw_cherry_stalk(canvas, flower);
+	}
+	for (int pass = 0; pass < 3; pass++)
+	{
+		if (pass == (away ? 2 : 0))
+		{
+			// The calyx: five points between the petals
+			for (int i = 0; i < 5; i++)
+			{
+				float turn = flower->spin + ((float)i + 0.5f) * 2.0f * PI_F / 5.0f;
+				cherry_petal_t sepal = { .x = flower->x, .y = flower->y, .shade = random_range(random, 0.9f, 1.1f), .seed = random_float(random), .sepal = true };
+				float ignored;
+
+				cherry_flower_point(flower, 0.40f * cosf(turn), 0.40f * sinf(turn), -0.02f, &sepal.along[0], &sepal.along[1], &ignored);
+				cherry_flower_point(flower, -0.40f * sinf(turn), 0.40f * cosf(turn), 0.0f, &sepal.across[0], &sepal.across[1], &ignored);
+				draw_cherry_petal(canvas, &sepal);
+			}
+			if (away)
+			{
+				draw_cherry_stalk(canvas, flower);
+			}
+		}
+		if (pass == 1)
+		{
+			bool stamens_done = away;
+
+			for (int i = 0; i <= 5; i++)
+			{
+				if (!stamens_done && (i == 5 || (near[order[i]] > middle_near + 0.25f)))
+				{
+					paint_t heart = { .dark = { 0.55f, 0.13f, 0.17f }, .light = { 0.78f, 0.30f, 0.32f }, .tip_from = 1.0f };
+					float hx;
+					float hy;
+					float ignored;
+
+					cherry_flower_point(flower, 0.0f, 0.0f, 0.05f, &hx, &hy, &ignored);
+					draw_segment(canvas, flower->x, flower->y, flower->size * 0.075f, flower->x + hx, flower->y + hy, flower->size * 0.06f, 0.0f, 1.0f, &heart);
+					for (int n = 0; n < 32; n++)
+					{
+						float turn = ((float)n + random_float(random)) * 2.0f * PI_F / 32.0f;
+						float spread = n % 3 == 0 ? random_range(random, 0.05f, 0.35f) : random_range(random, 0.4f, 0.95f);
+						float size = random_range(random, 0.40f, 0.58f);
+						float tone = random_range(random, 0.88f, 1.10f);
+						paint_t thread = { .dark = { 0.80f, 0.42f, 0.48f }, .light = { 0.95f, 0.70f, 0.70f }, .foot = { 0.72f, 0.18f, 0.28f }, .foot_to = 0.6f, .tip = { 0.95f, 0.80f, 0.66f },
+							.tip_from = 0.6f };
+						paint_t anther = { .dark = { 0.72f, 0.41f, 0.03f }, .light = { 0.98f, 0.76f, 0.20f }, .tip_from = 1.0f, .brightness = tone };
+						float ex;
+						float ey;
+
+						cherry_flower_point(flower, sinf(spread) * cosf(turn) * size, sinf(spread) * sinf(turn) * size, cosf(spread) * size, &ex, &ey, &ignored);
+						draw_segment(canvas, flower->x + ex * 0.08f, flower->y + ey * 0.08f, flower->size * 0.017f, flower->x + ex, flower->y + ey, flower->size * 0.009f, 0.0f, 1.0f, &thread);
+						draw_segment(canvas, flower->x + ex, flower->y + ey, flower->size * 0.030f, flower->x + ex * 1.03f, flower->y + ey * 1.03f, flower->size * 0.029f, 0.0f, 1.0f, &anther);
+					}
+					stamens_done = true;
+				}
+				if (i < 5)
+				{
+					draw_cherry_petal(canvas, &petals[order[i]]);
+				}
+			}
+		}
+	}
+}
+
+// A cherry's flower bud on its stalk: an egg of pink petals rolled over one
+// another, in its calyx: a red brown and olive cup, its points up round it
+static void draw_cherry_flower_bud(canvas_t *canvas, float foot_x, float foot_y, float angle, float length, float stalk, float open, float seed)
+{
+	static const float pale[3] = { 0.975f, 0.760f, 0.825f };
+	static const float pink[3] = { 0.930f, 0.520f, 0.640f };
+	static const float rose[3] = { 0.800f, 0.270f, 0.420f };
+	static const float red_brown[3] = { 0.500f, 0.175f, 0.110f };
+	static const float olive[3] = { 0.500f, 0.410f, 0.120f };
+	const float s = canvas->scale;
+	const float half_most = length * mixf(0.255f, 0.32f, open);
+	paint_t green = { .dark = { 0.34f, 0.20f, 0.06f }, .light = { 0.64f, 0.48f, 0.16f }, .tip = { 0.52f, 0.26f, 0.12f }, .tip_from = 0.4f, .rough = 0.2f };
+	float x0 = foot_x + sinf(angle) * stalk;
+	float y0 = foot_y - cosf(angle) * stalk;
+	float along_x = sinf(angle);
+	float along_y = -cosf(angle);
+	float reach = length * 1.2f;
+
+	draw_segment(canvas, foot_x, foot_y, 0.0072f, x0 + along_x * length * 0.05f, y0 + along_y * length * 0.05f, length * 0.085f, 0.0f, 1.0f, &green);
+	for (int y = (int)fmaxf((y0 - reach) * s, 0.0f); y <= (int)fminf((y0 + reach) * s, (float)(canvas->height - 1)); y++)
+	{
+		for (int x = (int)fmaxf((x0 - reach) * s, 0.0f); x <= (int)fminf((x0 + reach) * s, (float)(canvas->width - 1)); x++)
+		{
+			float px = ((float)x + 0.5f) / s - x0;
+			float py = ((float)y + 0.5f) / s - y0;
+			float t = (px * along_x + py * along_y) / length;
+			float v = (py * along_x - px * along_y) / half_most;
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			float egg;
+			float cup;
+			float half;
+			float coverage;
+			float color[3];
+
+			if (t < 0.0f || t > 1.05f || fabsf(v) > 1.6f)
+			{
+				continue;
+			}
+			// (the cup narrow at its foot, the egg out of it)
+			egg = t > 0.16f && t < 1.0f ? powf(sinf(PI_F * powf((t - 0.16f) / 0.84f, 0.74f)), 0.52f) : 0.0f;
+			cup = t < 0.5f ? 0.34f + 0.72f * smooth_step(0.10f, 0.40f, t) : 0.0f;
+			half = t < 0.30f ? cup : fmaxf(egg, t < 0.42f ? cup * smooth_step(0.45f, 0.38f, t) : 0.0f);
+			coverage = clampf((half - fabsf(v)) * half_most * s + 0.5f, 0.0f, 1.0f);
+			darken_under(pixel, fmaxf(fabsf(v) - half, 0.0f) * half_most, 0.014f, 0.4f);
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			{
+				float across = clampf(v / fmaxf(half, 1e-4f), -1.0f, 1.0f);
+				float round = 0.80f + 0.26f * sqrtf(fmaxf(1.0f - across * across, 0.0f));
+				float veins = fractal_noise(across * 9.0f + seed * 50.0f, t * 3.0f, 2) - 0.5f;
+				float crumple = fractal_noise(t * 9.0f + seed * 30.0f, across * 4.0f, 2) - 0.5f;
+				// (two petals' edges over the one between, meeting at the tip)
+				float edge_a = across - (0.30f + 0.5f * (seed - 0.5f) - 0.75f * (t - 0.55f) * (t < 0.55f ? 0.3f : 1.0f));
+				float edge_b = across + (0.42f + 0.4f * (seed - 0.5f) + 0.15f * sinf(t * 5.0f)) - 0.9f * fmaxf(t - 0.7f, 0.0f);
+				float crease = fmaxf(clampf(1.0f - fabsf(edge_a - 0.05f) / 0.09f, 0.0f, 1.0f), 0.8f * clampf(1.0f - fabsf(edge_b + 0.05f) / 0.09f, 0.0f, 1.0f));
+				float lip = fmaxf(clampf(1.0f - fabsf(edge_a + 0.06f) / 0.07f, 0.0f, 1.0f), clampf(1.0f - fabsf(edge_b - 0.06f) / 0.07f, 0.0f, 1.0f));
+				// (the calyx's points: three to be seen, one before)
+				float point = fabsf(across * 1.45f + 0.5f * (seed - 0.5f));
+				float tip = 0.27f + 0.20f * powf(clampf(1.0f - fabsf(point - roundf(point)) * 2.0f, 0.0f, 1.0f), 1.3f);
+				float calyx = 1.0f - smooth_step(tip - 0.010f, tip + 0.010f, t);
+				float calyx_rim = calyx * smooth_step(tip - 0.06f, tip, t);
+				float under_calyx = (1.0f - smooth_step(tip, tip + 0.08f, t)) * (1.0f - calyx);
+
+				for (int k = 0; k < 3; k++)
+				{
+					float petal = mixf(pale[k], pink[k], clampf(0.55f - 0.35f * open + 1.1f * crumple + 0.35f * (fabsf(across) - 0.4f) + 0.8f * veins + 0.4f * smooth_step(0.75f, 1.0f, t), 0.0f, 1.0f));
+					float green_part = mixf(red_brown[k], olive[k], clampf(0.40f + 2.0f * crumple - 0.6f * calyx_rim, 0.0f, 1.0f)) * (1.0f + 0.7f * veins);
+
+					petal = mixf(petal, rose[k], 0.50f * crease);
+					petal = mixf(petal, pale[k], 0.55f * lip * (1.0f - crease));
+					petal *= 1.0f - 0.30f * under_calyx;
+					color[k] = clampf(mixf(petal, green_part, calyx) * round, 0.0f, 1.0f);
+				}
+				lay_over(pixel, color, coverage);
+			}
+		}
+	}
+}
+
+#define CHERRY_WAY 40
+
+// A woody shoot's way: its points, swaying a little, a knee at each node
+typedef struct
+{
+	float x[CHERRY_WAY + 1];
+	float y[CHERRY_WAY + 1];
+	float heading[CHERRY_WAY + 1];
+	float foot_radius;
+	float tip_radius;
+} cherry_shoot_t;
+
+static cherry_shoot_t grow_cherry_shoot(random_t *random, float x, float y, float heading, float bend, float length, float foot_radius, float tip_radius)
+{
+	cherry_shoot_t shoot = { .foot_radius = foot_radius, .tip_radius = tip_radius };
+	float phase = random_range(random, 0.0f, 6.28f);
+	float knee = random_float(random) < 0.5f ? -0.10f : 0.10f;
+
+	for (int i = 0; i <= CHERRY_WAY; i++)
+	{
+		float t = (float)i / (float)CHERRY_WAY;
+
+		if (i > 0 && i % 6 == 0)
+		{
+			knee = -knee * random_range(random, 0.7f, 1.3f);
+		}
+		shoot.x[i] = x;
+		shoot.y[i] = y;
+		shoot.heading[i] = heading + bend * t + 0.09f * sinf(phase + t * 7.0f) + knee;
+		x += sinf(shoot.heading[i]) * length / (float)CHERRY_WAY;
+		y -= cosf(shoot.heading[i]) * length / (float)CHERRY_WAY;
+	}
+	return shoot;
+}
+
+// It drawn: red brown bark, darker and rough where it is old, knobs where
+// its leaves and flowers were
+static void draw_cherry_shoot(canvas_t *canvas, const cherry_shoot_t *shoot, float knobs, float old)
+{
+	paint_t bark = { .dark = { 0.150f, 0.075f, 0.045f }, .light = { 0.690f, 0.480f, 0.340f }, .tip = { 0.480f, 0.240f, 0.150f }, .tip_from = 0.45f, .rough = 0.25f + 0.45f * old, .bumps = 0.7f, .gloss = 0.25f,
+		.brightness = 1.05f - 0.27f * old };
+	float knob = 0.0f;
+
+	for (int i = 0; i < CHERRY_WAY; i++)
+	{
+		float t0 = (float)i / (float)CHERRY_WAY;
+		float t1 = (float)(i + 1) / (float)CHERRY_WAY;
+		float r0 = mixf(shoot->foot_radius, shoot->tip_radius, powf(t0, 0.8f));
+		float r1 = mixf(shoot->foot_radius, shoot->tip_radius, powf(t1, 0.8f));
+		float next = knobs * fmaxf(value_noise((float)i * 0.42f + shoot->x[0] * 700.0f, shoot->y[0] * 300.0f) - 0.45f, 0.0f);
+
+		draw_segment(canvas, shoot->x[i], shoot->y[i], r0 * (1.0f + knob), shoot->x[i + 1], shoot->y[i + 1], r1 * (1.0f + next), t0, t1, &bark);
+		knob = next;
+	}
+}
+
+// Pale lenticels on it, and the sawn end at its foot
+static void finish_cherry_shoot(canvas_t *canvas, random_t *random, const cherry_shoot_t *shoot, int marks)
+{
+	paint_t lenticel = { .dark = { 0.60f, 0.45f, 0.31f }, .light = { 0.76f, 0.60f, 0.43f }, .tip_from = 1.0f };
+	paint_t cut = { .dark = { 0.62f, 0.47f, 0.30f }, .light = { 0.86f, 0.72f, 0.50f }, .tip_from = 1.0f, .rough = 0.2f };
+	float r = shoot->foot_radius;
+
+	for (int i = 0; i < marks; i++)
+	{
+		int at = (int)random_range(random, 1.0f, (float)CHERRY_WAY - 6.0f);
+		float radius = mixf(shoot->foot_radius, shoot->tip_radius, powf((float)at / (float)CHERRY_WAY, 0.8f));
+		float off = random_range(random, -0.65f, 0.65f) * radius;
+		float half = radius * random_range(random, 0.06f, 0.16f);
+		float x = shoot->x[at] + cosf(shoot->heading[at]) * off;
+		float y = shoot->y[at] + sinf(shoot->heading[at]) * off;
+
+		draw_segment(canvas, x - half, y, radius * 0.07f, x + half, y, radius * 0.07f, 0.0f, 1.0f, &lenticel);
+	}
+	draw_segment(canvas, shoot->x[0] - r * 0.52f, shoot->y[0], r * 0.42f, shoot->x[0] + r * 0.52f, shoot->y[0], r * 0.42f, 0.0f, 1.0f, &cut);
+}
+
+// A leaf's bud, or the scales a flower's stalk comes out of: three pointed
+// red brown scales over one another
+static void draw_cherry_scales(canvas_t *canvas, random_t *random, float x, float y, float angle, float length)
+{
+	for (int i = 0; i < 3; i++)
+	{
+		float way = angle + (i == 0 ? -0.20f : i == 1 ? 0.20f : 0.0f);
+		float size = length * (i == 2 ? 0.86f : 1.0f);
+		cherry_petal_t scale = { .x = x, .y = y, .along = { sinf(way) * size, -cosf(way) * size }, .across = { cosf(way) * size * 1.15f, sinf(way) * size * 1.15f },
+			.bow = i == 0 ? 0.10f : i == 1 ? -0.10f : 0.0f, .shade = random_range(random, 1.0f, 1.3f), .seed = random_float(random), .sepal = true };
+
+		draw_cherry_petal(canvas, &scale);
+	}
+}
+
+// A cherry's leafy twig (after three pictures): a red brown shoot, a little
+// crooked, a broad toothed leaf at each node, by turns each side, out and
+// up on its yellow green stalk, a red bud in its corner; a few folded along
+// their midrib, one or two hanging; small light ones at its tip
+static void draw_cherry_leaf_twig(canvas_t *canvas, random_t *random)
+{
+	enum { MOST_LEAVES = 16 };
+	const float foot = canvas->tall - 0.03f;
+	cherry_leaf_t leaves[MOST_LEAVES];
+	cherry_shoot_t shoot = grow_cherry_shoot(random, 0.5f, foot, random_range(random, -0.10f, 0.10f), random_range(random, -0.12f, 0.12f), foot - 0.55f, 0.0205f, 0.0110f);
+	float first = random_float(random) < 0.5f ? -1.0f : 1.0f;
+	int nodes = 7;
+	int hanging = random_float(random) < 0.7f ? 1 : -1;
+	int folded = 2 + (int)(random_float(random) * 3.0f);
+	int count = 0;
+
+	for (int n = 0; n < nodes; n++)
+	{
+		float t = mixf(0.10f, 0.88f, (float)n / (float)(nodes - 1)) + random_range(random, -0.02f, 0.02f);
+		int at = (int)(t * (float)CHERRY_WAY);
+		float side = n % 2 == 0 ? first : -first;
+		float length = mixf(0.50f, 0.60f, smooth_step(0.0f, 0.35f, t)) * mixf(1.0f, 0.78f, smooth_step(0.6f, 1.0f, t)) * random_range(random, 0.88f, 1.05f);
+		cherry_leaf_t leaf = { .x = shoot.x[at], .y = shoot.y[at], .heading = shoot.heading[at] * 0.5f + side * random_range(random, 0.55f, 0.82f), .turn = side * random_range(random, -0.30f, 0.40f),
+			.length = length, .width = length * random_range(random, 0.45f, 0.52f), .shade = random_range(random, 0.94f, 1.08f),
+			.young = clampf(0.50f * smooth_step(0.65f, 1.0f, t) + 0.25f * powf(random_float(random), 2.0f), 0.0f, 1.0f), .stalk = 0.14f, .seed = random_float(random) };
+
+		if (n == hanging)
+		{
+			leaf.heading = side * random_range(random, 1.75f, 1.95f);
+			leaf.turn = side * random_range(random, 0.7f, 1.0f);
+		}
+		if (n == folded || random_float(random) < 0.10f)
+		{
+			leaf.folded = random_range(random, 0.75f, 1.0f);
+			leaf.fold_side = side;
+			leaf.turn = side * random_range(random, 0.35f, 0.7f);
+		}
+		// (kept on the picture: turned up, then smaller)
+		for (int turn = 0; turn < 12; turn++)
+		{
+			float end = leaf.x;
+			float widest = leaf.x;
+			float low = leaf.y;
+
+			for (int i = 0; i < 10; i++)
+			{
+				float way = leaf.heading + leaf.turn * (((float)i + 0.5f) / 10.0f) * 0.72f;
+
+				end += sinf(way) * leaf.length * 0.1f;
+				low -= cosf(way) * leaf.length * 0.1f;
+				widest = side > 0.0f ? fmaxf(widest, end + (i < 8 ? 0.35f * leaf.width * fabsf(cosf(way)) : 0.0f)) : fminf(widest, end - (i < 8 ? 0.35f * leaf.width * fabsf(cosf(way)) : 0.0f));
+			}
+			if (widest > 0.03f && widest < 0.97f && low < canvas->tall - 0.03f)
+			{
+				break;
+			}
+			if (n != hanging || low > canvas->tall - 0.03f)
+			{
+				leaf.heading -= side * 0.03f;
+				leaf.turn -= side * 0.05f;
+			}
+			leaf.length *= 0.975f;
+			leaf.width *= 0.975f;
+		}
+		leaves[count++] = leaf;
+	}
+	for (int n = 1; n < 3; n++)
+	{
+		float side = n == 1 ? (nodes % 2 == 0 ? first : -first) : 0.0f;
+		float length = (n == 2 ? 0.46f : 0.36f) * random_range(random, 0.9f, 1.1f);
+
+		leaves[count++] = (cherry_leaf_t){ .x = shoot.x[CHERRY_WAY], .y = shoot.y[CHERRY_WAY], .heading = side * random_range(random, 0.55f, 0.85f) + random_range(random, -0.12f, 0.12f),
+			.turn = side * random_range(random, 0.0f, 0.4f), .length = length, .width = length * random_range(random, 0.42f, 0.49f), .shade = 1.0f, .young = random_range(random, 0.55f, 0.85f),
+			.folded = n < 2 && random_float(random) < 0.5f ? 0.8f : 0.0f, .fold_side = side, .stalk = 0.14f, .seed = random_float(random) };
+	}
+	// (the lower ones over the upper ones' feet, the shoot over all of them)
+	for (int i = count - 1; i >= 0; i--)
+	{
+		draw_cherry_leaf(canvas, &leaves[i]);
+	}
+	draw_cherry_shoot(canvas, &shoot, 0.25f, 0.0f);
+	finish_cherry_shoot(canvas, random, &shoot, 46);
+	for (int i = 0; i < nodes; i++)
+	{
+		paint_t stalk = { .dark = { 0.40f, 0.36f, 0.09f }, .light = { 0.66f, 0.64f, 0.22f }, .tip = { 0.60f, 0.62f, 0.20f }, .tip_from = 0.5f, .foot = { 0.46f, 0.25f, 0.13f }, .foot_to = 0.5f };
+		float side = leaves[i].heading > 0.0f ? 1.0f : -1.0f;
+		float out = 0.012f;
+
+		// (a swollen node, the stalk's foot on it, a bud above)
+		draw_segment(canvas, leaves[i].x + side * 0.004f, leaves[i].y + 0.008f, 0.0125f, leaves[i].x + sinf(leaves[i].heading) * 0.05f, leaves[i].y - cosf(leaves[i].heading) * 0.05f,
+			0.0078f, 0.0f, 1.0f, &stalk);
+		draw_cherry_scales(canvas, random, leaves[i].x + side * out, leaves[i].y - 0.012f, side * random_range(random, 0.18f, 0.42f), random_range(random, 0.05f, 0.075f));
+	}
+	draw_cherry_scales(canvas, random, shoot.x[CHERRY_WAY], shoot.y[CHERRY_WAY] + 0.02f, random_range(random, -0.2f, 0.2f), 0.075f);
+}
+
+// A cherry's twig in flower (after three pictures): a dark red brown shoot,
+// others off it by turns each side, short; along them the flowers, five
+// pale pink notched petals, rose at their feet, the stamens with their
+// yellow ends, facing every way, some seen from behind; round pink buds in
+// red brown cups; at the shoots' tips the first small leaves, folded, bronze
+static void draw_cherry_flower_twig(canvas_t *canvas, random_t *random)
+{
+	enum { MOST_SHOOTS = 7, MOST_FLOWERS = 18, MOST_BUDS = 22 };
+	const float foot = canvas->tall - 0.03f;
+	cherry_shoot_t shoots[MOST_SHOOTS];
+	cherry_flower_t flowers[MOST_FLOWERS];
+	float bud_at[MOST_BUDS][5];
+	int shoot_count = 6;
+	int flower_count = 0;
+	int bud_count = 0;
+	int wanted = 14 + (int)(random_float(random) * 3.0f);
+	float first = random_float(random) < 0.5f ? -1.0f : 1.0f;
+
+	shoots[0] = grow_cherry_shoot(random, 0.5f, foot, random_range(random, -0.08f, 0.08f), random_range(random, -0.10f, 0.10f), foot - 0.22f, 0.0265f, 0.0105f);
+	for (int i = 1; i < shoot_count; i++)
+	{
+		float t = mixf(0.16f, 0.72f, (float)(i - 1) / (float)(shoot_count - 2)) + random_range(random, -0.03f, 0.03f);
+		int at = (int)(t * (float)CHERRY_WAY);
+		float side = i % 2 == 0 ? first : -first;
+
+		shoots[i] = grow_cherry_shoot(random, shoots[0].x[at], shoots[0].y[at], shoots[0].heading[at] + side * random_range(random, 0.68f, 0.88f), -side * random_range(random, 0.1f, 0.45f),
+			mixf(0.44f, 0.27f, t) * random_range(random, 0.92f, 1.08f), 0.0165f, 0.0095f);
+	}
+	// The flowers: each on a stalk off a shoot, none too near another
+	for (int attempt = 0; attempt < 900 && flower_count < wanted; attempt++)
+	{
+		const cherry_shoot_t *shoot = &shoots[(int)(random_float(random) * (float)shoot_count) % shoot_count];
+		bool main_one = shoot == &shoots[0];
+		int at = (int)(random_range(random, main_one ? 0.24f : 0.22f, main_one ? 0.97f : 0.90f) * (float)CHERRY_WAY);
+		float side = random_float(random) < 0.5f ? -1.0f : 1.0f;
+		float leave = shoot->heading[at] + side * random_range(random, 0.5f, 1.4f);
+		float size = random_range(random, 0.118f, 0.142f);
+		float stalk = random_range(random, 0.035f, 0.095f);
+		float kind = random_float(random);
+		cherry_flower_t flower = { .size = size, .foot_x = shoot->x[at], .foot_y = shoot->y[at], .seed = random_float(random), .spin = random_range(random, 0.0f, 6.28f) };
+		bool clear = true;
+
+		if (kind < 0.60f)
+		{
+			flower.to = random_range(random, -2.4f, 2.4f);
+			flower.tilt = random_range(random, 0.20f, 0.72f);
+			flower.cup = random_range(random, 0.20f, 0.42f);
+			flower.deep = random_range(random, 0.0f, 0.16f);
+		}
+		else if (kind < 0.85f)
+		{
+			flower.to = leave;
+			flower.tilt = random_range(random, 0.95f, 1.30f);
+			flower.cup = random_range(random, 0.40f, 0.72f);
+			flower.deep = random_range(random, 0.10f, 0.32f);
+			stalk += 0.02f;
+		}
+		else
+		{
+			flower.to = leave;
+			flower.tilt = random_range(random, 1.95f, 2.5f);
+			flower.cup = random_range(random, 0.25f, 0.6f);
+			flower.deep = random_range(random, 0.18f, 0.35f);
+			stalk += 0.03f;
+		}
+		flower.x = shoot->x[at] + sinf(leave) * stalk;
+		flower.y = shoot->y[at] - cosf(leave) * stalk;
+		if (flower.x < size + 0.02f || flower.x > 0.98f - size || flower.y < size + 0.10f || flower.y > foot - 0.42f)
+		{
+			continue;
+		}
+		for (int i = 0; i < flower_count && clear; i++)
+		{
+			clear = hypotf(flower.x - flowers[i].x, flower.y - flowers[i].y) > 1.42f * 0.122f;
+		}
+		// (nor over a side shoot's tip, where its leaves are)
+		for (int i = 0; i < shoot_count && clear; i++)
+		{
+			clear = hypotf(flower.x - shoots[i].x[CHERRY_WAY], flower.y - shoots[i].y[CHERRY_WAY]) > 0.10f;
+		}
+		if (clear)
+		{
+			flowers[flower_count++] = flower;
+		}
+	}
+	// The buds: at the shoots' tips and here and there along them
+	for (int i = 0; i < shoot_count; i++)
+	{
+		int tips = random_float(random) < 0.6f ? 2 : 1;
+
+		for (int n = 0; n < tips + 2 && bud_count < MOST_BUDS; n++)
+		{
+			int at = n < tips ? CHERRY_WAY - n * 3 : (int)(random_range(random, 0.35f, 0.85f) * (float)CHERRY_WAY);
+			float side = (n + i) % 2 == 0 ? 1.0f : -1.0f;
+
+			bud_at[bud_count][0] = shoots[i].x[at];
+			bud_at[bud_count][1] = shoots[i].y[at];
+			bud_at[bud_count][2] = shoots[i].heading[at] + side * random_range(random, 0.35f, 0.95f);
+			bud_at[bud_count][3] = random_range(random, 0.085f, 0.135f);
+			bud_at[bud_count][4] = random_range(random, 0.020f, 0.050f);
+			bud_count++;
+		}
+	}
+	for (int i = 0; i < flower_count; i++)
+	{
+		if (flowers[i].tilt > 1.6f)
+		{
+			draw_cherry_flower(canvas, random, &flowers[i]);
+		}
+	}
+	for (int i = shoot_count - 1; i >= 0; i--)
+	{
+		int tip = CHERRY_WAY;
+		int tuft = i == 0 ? 4 : 2 + (int)(random_float(random) * 2.0f);
+
+		// (its first leaves, folded still)
+		for (int n = 0; n < tuft; n++)
+		{
+			float side = n % 2 == 0 ? 1.0f : -1.0f;
+			float length = random_range(random, 0.105f, 0.175f);
+			cherry_leaf_t leaf = { .x = shoots[i].x[tip - n], .y = shoots[i].y[tip - n], .heading = shoots[i].heading[tip] + side * random_range(random, 0.10f, 0.70f),
+				.turn = side * random_range(random, -0.2f, 0.4f), .length = length, .width = length * random_range(random, 0.30f, 0.42f), .shade = random_range(random, 0.95f, 1.12f),
+				.young = random_range(random, 0.5f, 0.9f), .bronze = random_range(random, 0.5f, 0.95f), .folded = random_float(random) < 0.5f ? 0.7f : 0.0f, .fold_side = side, .stalk = 0.06f,
+				.seed = random_float(random) };
+
+			draw_cherry_leaf(canvas, &leaf);
+		}
+		draw_cherry_shoot(canvas, &shoots[i], i == 0 ? 0.45f : 0.9f, 1.0f);
+	}
+	finish_cherry_shoot(canvas, random, &shoots[0], 30);
+	for (int i = 0; i < bud_count; i++)
+	{
+		draw_cherry_flower_bud(canvas, bud_at[i][0], bud_at[i][1], bud_at[i][2], bud_at[i][3], bud_at[i][4], random_float(random), random_float(random));
+	}
+	// (red brown scales where the stalks leave the shoots, and winter's
+	// empty buds low on the main one)
+	for (int i = 0; i < bud_count + 3; i++)
+	{
+		bool low = i >= bud_count;
+		int at = low ? 4 + (i - bud_count) * 4 : 0;
+		float x = low ? shoots[0].x[at] : bud_at[i][0];
+		float y = low ? shoots[0].y[at] : bud_at[i][1];
+		float way = low ? (i % 2 == 0 ? 0.7f : -0.7f) : bud_at[i][2];
+
+		for (int n = 0; n < (low ? 1 : 2); n++)
+		{
+			draw_cherry_scales(canvas, random, x, y, way + (low ? 0.0f : (n == 0 ? 0.35f : -0.35f)), random_range(random, 0.032f, 0.052f));
+		}
+	}
+	for (int pass = 0; pass < 2; pass++)
+	{
+		for (int i = 0; i < flower_count; i++)
+		{
+			// (those seen from the side before the ones facing out)
+			if (flowers[i].tilt <= 1.6f && (flowers[i].tilt > 0.8f) == (pass == 0))
+			{
+				draw_cherry_flower(canvas, random, &flowers[i]);
 			}
 		}
 	}
@@ -14046,7 +14933,7 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|norway_spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|beech|oak|chestnut|linden|poplar|hornbeam|maple|birch|creosote|creosote_leaf|creosote_bloom|sagebrush_leaf|sagebrush_bloom|bunchgrass_leaf|bunchgrass_head|agave_leaf|agave_flowers|yucca_leaf|yucca_flowers|ocotillo_leaves|ocotillo_flowers|date_palm_frond|date_palm_frond_dead|date_palm_frond_yellow|date_cluster|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|norway_spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|beech|oak|chestnut|linden|poplar|hornbeam|maple|birch|cherry_leaves|cherry_flowers|creosote|creosote_leaf|creosote_bloom|sagebrush_leaf|sagebrush_bloom|bunchgrass_leaf|bunchgrass_head|agave_leaf|agave_flowers|yucca_leaf|yucca_flowers|ocotillo_leaves|ocotillo_flowers|date_palm_frond|date_palm_frond_dead|date_palm_frond_yellow|date_cluster|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
@@ -14118,6 +15005,14 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "sunflower_leaf") == 0)
 	{
 		draw_sunflower_leaf(&canvas, &random);
+	}
+	else if (strcmp(kind, "cherry_leaves") == 0)
+	{
+		draw_cherry_leaf_twig(&canvas, &random);
+	}
+	else if (strcmp(kind, "cherry_flowers") == 0)
+	{
+		draw_cherry_flower_twig(&canvas, &random);
 	}
 	else if (strcmp(kind, "willow") == 0)
 	{
@@ -14381,11 +15276,11 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, norway_spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, beech, oak, chestnut, linden, poplar, hornbeam, maple, birch, creosote, creosote_leaf, creosote_bloom, sagebrush_leaf, sagebrush_bloom, bunchgrass_leaf, bunchgrass_head, agave_leaf, agave_flowers, yucca_leaf, yucca_flowers, ocotillo_leaves, ocotillo_flowers, date_palm_frond, date_palm_frond_dead, date_palm_frond_yellow, date_cluster, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, norway_spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, beech, oak, chestnut, linden, poplar, hornbeam, maple, birch, cherry_leaves, cherry_flowers, creosote, creosote_leaf, creosote_bloom, sagebrush_leaf, sagebrush_bloom, bunchgrass_leaf, bunchgrass_head, agave_leaf, agave_flowers, yucca_leaf, yucca_flowers, ocotillo_leaves, ocotillo_flowers, date_palm_frond, date_palm_frond_dead, date_palm_frond_yellow, date_cluster, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
-	if (!finish(&canvas, width, canvas.height / SUPERSAMPLE, path, strcmp(kind, "spruce") == 0 || strcmp(kind, "norway_spruce") == 0 || strcmp(kind, "cranberry") == 0 || strcmp(kind, "cranberry_leaves") == 0 || strcmp(kind, "blueberry_leaves") == 0 || strcmp(kind, "juniper_spread") == 0 || strcmp(kind, "juniper_awl") == 0 || strcmp(kind, "bald_cypress") == 0 || strcmp(kind, "thuja") == 0 || strcmp(kind, "thuja_fan") == 0 || strcmp(kind, "willow") == 0 ? 2.0f : 0.0f))
+	if (!finish(&canvas, width, canvas.height / SUPERSAMPLE, path, strcmp(kind, "spruce") == 0 || strcmp(kind, "norway_spruce") == 0 || strcmp(kind, "cranberry") == 0 || strcmp(kind, "cranberry_leaves") == 0 || strcmp(kind, "blueberry_leaves") == 0 || strcmp(kind, "juniper_spread") == 0 || strcmp(kind, "juniper_awl") == 0 || strcmp(kind, "bald_cypress") == 0 || strcmp(kind, "thuja") == 0 || strcmp(kind, "thuja_fan") == 0 || strcmp(kind, "willow") == 0 || strncmp(kind, "cherry_", 7) == 0 ? 2.0f : 0.0f))
 	{
 		fprintf(stderr, "potop_twig: could not write %s\n", path);
 		free(canvas.pixels);

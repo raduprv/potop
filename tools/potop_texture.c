@@ -109,6 +109,10 @@
 //   bark_willow  a willow's bark, wrapping round a trunk (1.5 m): thick rough
 //           ridges crossing one another, gray brown and olive, orange brown
 //           fibers between them (and NAME_height.png, NAME_arm.png)
+//   bark_cherry  a cherry's bark, wrapping round a trunk (1 m): red brown,
+//           drawn out across it, long tan lenticels across, skin curling off
+//           in bands, broken olive gray patches up it (and NAME_height.png,
+//           NAME_arm.png)
 //   bark_thuja  a thuja's bark, wrapping round a trunk (1 m): long flat
 //           strips up it, gray, mauve and olive, thin red brown furrows
 //           between them running into one another; pink where a sheet came
@@ -8169,6 +8173,209 @@ static bark_point_t willow_bark_sample(float meters, uint32_t seed, float x, flo
 	return point;
 }
 
+// How far inside a cherry's bark's lens lying across the trunk (a lenticel)
+// a point is, 1 in its middle, 0 at its rim, below 0 outside; the nearest
+// of those scattered one to a cell, chance: how many of the cells have one;
+// up: how far up it (-1 .. 1), number: one of its own
+static float cherry_lens(float u, float v, float meters, float cell_wide, float cell_tall, float chance, float most_long, float most_thick, uint32_t seed, float *up, float *number)
+{
+	int columns = (int)fmaxf(roundf(meters / cell_wide), 4.0f);
+	int rows = (int)fmaxf(roundf(meters / cell_tall), 4.0f);
+	int column = (int)floorf(u * (float)columns);
+	int row = (int)floorf(v * (float)rows);
+	float best = -9.0f;
+
+	for (int n = 0; n < 9; n++)
+	{
+		int cx = column + n % 3 - 1;
+		int cy = row + n / 3 - 1;
+		int x = wrap_index(cx, columns);
+		int y = wrap_index(cy, rows);
+		float size = hash_unit(x, y, seed + 3u);
+		float half_long = most_long * (0.22f + 0.78f * size * size);
+		float half_thick = most_thick * (0.45f + 0.55f * size) * (0.7f + 0.6f * hash_unit(x, y, seed + 4u));
+		float out;
+		float off;
+		float inside;
+
+		if (hash_unit(x, y, seed) > chance)
+		{
+			continue;
+		}
+		out = (u - ((float)cx + 0.5f + 0.8f * (hash_unit(x, y, seed + 1u) - 0.5f)) / (float)columns) * meters / half_long;
+		off = (v - ((float)cy + 0.5f + 0.7f * (hash_unit(x, y, seed + 2u) - 0.5f)) / (float)rows) * meters;
+		off += 0.02f * half_long * out * (hash_unit(x, y, seed + 5u) - 0.5f) * 4.0f;
+		off /= half_thick;
+		// (a lens: to a point at both ends)
+		inside = fabsf(out) < 1.0f ? powf(1.0f - out * out, 1.25f) - fabsf(off) : -fabsf(off) - 4.0f * (fabsf(out) - 1.0f) - 0.02f;
+		if (inside > best)
+		{
+			best = inside;
+			*up = off;
+			*number = hash_unit(x, y, seed + 6u);
+		}
+	}
+	return best;
+}
+
+// How far inside a piece of a cherry's loose skin a point is (meters, below
+// 0 outside): one here and there, longer across the trunk than up it, its
+// long edges near straight, its ends torn in tongues; end: which way along
+// it (-1 .. 1), low: how far down it (-1 .. 1)
+static float cherry_loose(float u, float v, float meters, float tongues, float jag, uint32_t seed, float *end, float *low, float *number)
+{
+	int columns = (int)fmaxf(roundf(meters / 0.25f), 3.0f);
+	int rows = (int)fmaxf(roundf(meters / 0.125f), 3.0f);
+	int column = (int)floorf(u * (float)columns);
+	int row = (int)floorf(v * (float)rows);
+	float best = -1.0f;
+
+	for (int n = 0; n < 9; n++)
+	{
+		int cx = column + n % 3 - 1;
+		int cy = row + n / 3 - 1;
+		int x = wrap_index(cx, columns);
+		int y = wrap_index(cy, rows);
+		float size = hash_unit(x, y, seed + 3u);
+		float half_long = 0.030f + 0.055f * size;
+		float half_tall = 0.007f + 0.022f * size * hash_unit(x, y, seed + 4u) + 0.005f * size;
+		float out;
+		float off;
+		float inside;
+
+		if (hash_unit(x, y, seed) > 0.46f)
+		{
+			continue;
+		}
+		out = (u - ((float)cx + 0.5f + 0.8f * (hash_unit(x, y, seed + 1u) - 0.5f)) / (float)columns) * meters;
+		off = (v - ((float)cy + 0.5f + 0.8f * (hash_unit(x, y, seed + 2u) - 0.5f)) / (float)rows) * meters;
+		off += 0.16f * (hash_unit(x, y, seed + 5u) - 0.5f) * out;
+		inside = fminf((half_long * (1.0f + 0.75f * tongues) - fabsf(out)) * 0.6f, half_tall * (1.0f + 0.5f * jag) - fabsf(off));
+		if (inside > best)
+		{
+			best = inside;
+			*end = out / half_long;
+			*low = off / half_tall;
+			*number = hash_unit(x, y, seed + 6u);
+		}
+	}
+	return best;
+}
+
+// A cherry's bark (Prunus avium; after a photograph): satin, red brown and
+// gray brown in broad smears round the trunk, finely drawn out across it;
+// lenticels across it, long tan lenses with a dark crack along them in a
+// dark rim; here and there a piece of skin loose, pale, its ends torn;
+// broken along a few crooked lines up the trunk, rough and olive gray by
+// them
+static bark_point_t cherry_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	const float red[3] = { 0.485f, 0.275f, 0.215f };
+	const float brown[3] = { 0.530f, 0.365f, 0.270f };
+	const float mauve[3] = { 0.500f, 0.375f, 0.325f };
+	const float olive[3] = { 0.505f, 0.405f, 0.295f };
+	const float tan[3] = { 0.760f, 0.515f, 0.340f };
+	const float peel[3] = { 0.740f, 0.540f, 0.430f };
+	const float bared[3] = { 0.610f, 0.265f, 0.160f };
+	const float deep[3] = { 0.170f, 0.105f, 0.075f };
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	float broad = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.25f), 2.0f), 3, 0.5f, seed + 1u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.025f), 8.0f), 4, 0.6f, seed + 2u);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0035f), 16.0f), 3, 0.6f, seed + 3u);
+	float warp_v = v + (0.006f * broad + 0.0015f * mottle) / meters;
+	float smear = staggered_noise(warp_v, u, (int)fmaxf(roundf(meters / 0.055f), 4.0f), (int)fmaxf(roundf(meters / 0.15f), 2.0f), 4, seed + 4u);
+	float smear_other = staggered_noise(warp_v, u, (int)fmaxf(roundf(meters / 0.03f), 4.0f), (int)fmaxf(roundf(meters / 0.10f), 2.0f), 3, seed + 5u);
+	float threads = staggered_noise(warp_v, u, (int)fmaxf(roundf(meters / 0.0045f), 16.0f), (int)fmaxf(roundf(meters / 0.028f), 8.0f), 4, seed + 6u);
+	float fine = staggered_noise(warp_v, u, (int)fmaxf(roundf(meters / 0.0018f), 32.0f), (int)fmaxf(roundf(meters / 0.009f), 16.0f), 2, seed + 7u);
+	// The lines it is broken along: up the trunk, crooked, a while each
+	float wander = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.5f), 2.0f), (int)fmaxf(roundf(meters / 0.11f), 3.0f), 4, seed + 8u);
+	float steps = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.08f), 4.0f), (int)fmaxf(roundf(meters / 0.02f), 8.0f), 3, seed + 9u);
+	float line_at = (u + (0.120f * wander + 0.016f * steps + 0.004f * grit) / meters) * fmaxf(roundf(meters / 0.25f), 2.0f);
+	float to_line = fabsf(line_at - floorf(line_at) - 0.5f) * meters / fmaxf(roundf(meters / 0.25f), 2.0f);
+	float broken = smooth_step(-0.10f, 0.14f, staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.25f), 2.0f), (int)fmaxf(roundf(meters / 0.17f), 3.0f), 3, seed + 10u));
+	float rough_by = 1.0f - smooth_step(0.2f, 1.0f, to_line / (0.040f + 0.06f * mottle + 0.04f * smear_other + 0.012f * grit));
+	float old = clamp_unit(broken * rough_by);
+	float crumbs = tiling_fractal(u + 0.003f * grit / meters, v, (int)fmaxf(roundf(meters / 0.011f), 16.0f), 4, 0.65f, seed + 11u);
+	float layer = 3.5f * crumbs + 0.8f * mottle - floorf(3.5f * crumbs + 0.8f * mottle);
+	float layer_edge = (1.0f - smooth_step(0.0f, 0.18f, layer)) * old;
+	float crack_wide = 0.0032f * smooth_step(0.15f, 0.9f, broken) * smooth_step(-0.30f, 0.22f, mottle + 0.6f * steps);
+	float crack = (1.0f - smooth_step(crack_wide * 0.4f, crack_wide + 0.0008f, to_line + 0.002f * grit + 0.0025f * crumbs)) * smooth_step(0.0003f, 0.0012f, crack_wide);
+	// Its skin torn across here and there, a thin dark line, the skin over
+	// it lifting a little
+	float tear_at = warp_v * roundf(meters / 0.055f) + 1.1f * smear + 0.5f * broad + 0.10f * threads;
+	float tear_in = tear_at - floorf(tear_at);
+	float torn = smooth_step(-0.02f, 0.16f, smear_other + 0.35f * mottle + 0.35f * rough_by * broken);
+	float tear = (1.0f - smooth_step(0.0f, 0.022f, tear_in)) * torn;
+	float pits;
+	float tear_lip = smooth_step(0.90f, 0.99f, tear_in) * torn;
+	// (dark pits and short cracks across, all over it)
+	pits = smooth_step(0.24f, 0.42f, -(threads + 0.55f * grit + 0.35f * fine)) * smooth_step(-0.25f, 0.25f, mottle + 0.5f * smear_other);
+	// Its loose skin
+	float loose_end = 0.0f;
+	float loose_low = 0.0f;
+	float loose_number = 0.0f;
+	float tongues = staggered_noise(warp_v, u, (int)fmaxf(roundf(meters / 0.008f), 8.0f), (int)fmaxf(roundf(meters / 0.10f), 4.0f), 3, seed + 12u);
+	float jag = staggered_noise(v, u, (int)fmaxf(roundf(meters / 0.05f), 8.0f), (int)fmaxf(roundf(meters / 0.045f), 8.0f), 3, seed + 13u);
+	float loose_in = cherry_loose(u, warp_v, meters, tongues + 0.3f * jag, 0.9f * jag + 0.10f * grit, seed + 60u, &loose_end, &loose_low, &loose_number);
+	float loose = smooth_step(0.0f, 0.0008f, loose_in);
+	float loose_shade = (1.0f - smooth_step(0.0f, 0.0050f, -loose_in)) * (1.0f - loose) * (loose_low > 0.0f ? 1.0f : 0.35f);
+	float loose_rim = loose * (1.0f - smooth_step(0.0f, 0.0022f, loose_in));
+	float from_there = smooth_step(-0.022f, -0.002f, loose_in) * (1.0f - loose) * smooth_step(0.3f, 0.9f, loose_number > 0.5f ? loose_end : -loose_end);
+	// Its lenticels, long ones and many short
+	float long_up = 0.0f;
+	float long_number = 0.0f;
+	float short_up = 0.0f;
+	float short_number = 0.0f;
+	float ragged = 0.55f * threads + 0.40f * grit;
+	float long_in = cherry_lens(u, warp_v, meters, 0.125f, 0.036f, 0.66f, 0.088f, 0.0052f, seed + 20u, &long_up, &long_number) + ragged;
+	float short_in = cherry_lens(u, warp_v, meters, 0.055f, 0.022f, 0.36f, 0.026f, 0.0021f, seed + 40u, &short_up, &short_number) + ragged;
+	float kept = (1.0f - 0.55f * old) * (1.0f - 0.85f * loose);
+	float lens = fmaxf(smooth_step(0.0f, 0.20f, long_in), 0.75f * smooth_step(0.0f, 0.3f, short_in)) * kept;
+	float around = fmaxf(smooth_step(-0.55f, 0.0f, long_in), 0.55f * smooth_step(-0.7f, 0.0f, short_in)) * kept * (1.0f - lens);
+	float slit = (1.0f - smooth_step(0.05f, 0.18f, fabsf(long_up + 0.6f * threads + 0.45f * grit + 0.4f * (long_number - 0.5f)))) * smooth_step(0.15f, 0.5f, long_in) * smooth_step(-0.30f, 0.05f, mottle + 0.4f * grit) * kept;
+	float height;
+
+	for (int k = 0; k < 3; k++)
+	{
+		float skin = mix_float(brown[k], red[k], smooth_step(-0.10f, 0.30f, smear + 0.35f * broad + 0.10f * mottle));
+		float value;
+
+		skin = mix_float(skin, mauve[k], 0.65f * smooth_step(0.0f, 0.32f, smear_other - 0.3f * broad));
+		skin = mix_float(skin, olive[k] * 0.93f, 0.40f * smooth_step(0.02f, 0.35f, -smear + 0.3f * mottle));
+		skin *= (1.0f + 0.34f * threads) * (1.0f + 0.22f * fine) * (1.0f + 0.24f * mottle) * (1.0f + 0.16f * grit);
+		// (thin flakes coming off it, pale)
+		skin = mix_float(skin, peel[k] * 0.98f, 0.60f * smooth_step(0.24f, 0.34f, threads + 0.35f * grit + 0.25f * smear_other));
+		skin = mix_float(skin, bared[k] * (1.0f + 0.3f * threads) * (1.0f + 0.2f * grit), 0.50f * from_there);
+		value = mix_float(skin, olive[k] * (0.98f + 0.55f * crumbs) * (1.0f + 0.32f * grit) * (1.0f + 0.22f * mottle), 0.88f * old);
+		value *= 1.0f - 0.48f * layer_edge;
+		value *= 1.0f - 0.34f * pits;
+		value *= 1.0f - 0.68f * tear;
+		value *= 1.0f + 0.10f * tear_lip;
+		value *= 1.0f - 0.60f * loose_shade;
+		{
+			// (the loose piece: streaked with the skin's own colors)
+			float piece = mix_float(peel[k], skin * 1.12f, smooth_step(-0.10f, 0.20f, threads + 0.6f * tongues + 0.6f * mottle) * 0.85f);
+
+			piece *= (1.0f + 0.50f * threads) * (1.0f + 0.25f * fine) * (1.0f + 0.10f * loose_low) * (1.0f + 0.16f * loose_rim) * (0.90f + 0.2f * loose_number);
+			value = mix_float(value, piece, loose);
+		}
+		value *= 1.0f - 0.52f * around;
+		value = mix_float(value, tan[k] * (0.84f + 0.24f * long_number) * (1.0f + 0.55f * threads) * (1.0f + 0.4f * grit) * (1.0f + 0.3f * mottle), lens * 0.86f);
+		value = mix_float(value, deep[k] * 1.8f, 0.80f * slit);
+		value = mix_float(value, deep[k] * (1.0f + 0.5f * grit), 0.88f * crack);
+		point.color[k] = value;
+	}
+	height = 0.0008f * smear + 0.0005f * threads + 0.00015f * fine + 0.0008f * mottle + 0.0003f * grit;
+	height += old * (0.0012f * crumbs + 0.0005f * floorf(3.5f * crumbs + 0.8f * mottle) + 0.0005f * grit) + 0.0010f * rough_by * broken - 0.0030f * crack;
+	height += loose * (0.0018f + 0.0009f * loose_rim + 0.0006f * loose_low) - 0.0005f * loose_shade - 0.0010f * tear - 0.0005f * pits + 0.0004f * tear_lip;
+	height += 0.0014f * lens - 0.0003f * around - 0.0015f * slit;
+	point.height = height;
+	point.roughness = clamp_unit(0.66f + 0.20f * old + 0.08f * loose + 0.10f * lens + 0.05f * mottle);
+	return point;
+}
+
 // A plane tree's bark's plates in one of its layers: how they are laid out
 // and where they are still on the trunk
 typedef struct
@@ -10400,6 +10607,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_spruce", 1.0f, { 0.45f, 0.40f, 0.36f } },
 			{ "bark_thuja", 1.0f, { 0.64f, 0.55f, 0.47f } },
 			{ "bark_willow", 1.5f, { 0.49f, 0.42f, 0.325f } },
+			{ "bark_cherry", 1.0f, { 0.50f, 0.355f, 0.27f } },
 			{ "bark_dead", 1.0f, { 0.40f, 0.30f, 0.21f } },
 			{ "bark_oak", 1.0f, { 0.56f, 0.50f, 0.44f } },
 			{ "bark_chestnut", 1.0f, { 0.50f, 0.44f, 0.37f } },
@@ -10436,7 +10644,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
 			return 1;
 		}
 	}
@@ -10608,6 +10816,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bark_thuja") == 0)
 	{
 		ok = make_bark_sampled(&settings, &field, thuja_bark_sample, 0.004f, 0.35f);
+	}
+	else if (strcmp(kind, "bark_cherry") == 0)
+	{
+		ok = make_bark_sampled(&settings, &field, cherry_bark_sample, 0.004f, 0.3f);
 	}
 	else if (strcmp(kind, "bark_willow") == 0)
 	{

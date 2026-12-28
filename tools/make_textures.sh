@@ -106,6 +106,8 @@ make_texture --seed 1 --meters 1.5 bark_pine pine_bark
 make_texture --seed 1 --meters 1 bark_spruce spruce_bark
 # A willow's: long torn sheets over one another, gray brown, olive, orange brown between them
 make_texture --seed 1 --meters 1.5 bark_willow bark_willow
+# A cherry's: red brown, long tan lenticels across it, skin coming loose, broken up it
+make_texture --seed 1 --meters 1 bark_cherry bark_cherry
 # A thuja's: long flat strips, gray, mauve, olive, thin red brown furrows, pink where a sheet came off
 make_texture --seed 1 --meters 1 bark_thuja thuja_bark
 # A plane tree's: a patchwork, olive, white, cream and orange under mauve sheets and gray scales
