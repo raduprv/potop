@@ -13572,7 +13572,7 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 }
 
 static void halve_wood(plant_mesh_t *mesh);
-static void simplify_dead_wood(plant_mesh_t *mesh);
+static void simplify_solid(plant_mesh_t *mesh, const cell_place_t *spines, int spine_places, int spine_cards);
 
 bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_mesh_t *mesh_out)
 {
@@ -14003,7 +14003,11 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	}
 	else if (shape_is_dead_wood(kind.shape))
 	{
-		simplify_dead_wood(mesh_out);
+		simplify_solid(mesh_out, NULL, 0, 0);
+	}
+	else if (kind.shape == SHAPE_CACTUS)
+	{
+		simplify_solid(mesh_out, plant.leaves, plant.leaf_count, plant.cactus.spines_standing ? 2 : 1);
 	}
 	mesh_out->impostor_meters = recipe->impostor_meters > 0.0f ? recipe->impostor_meters : 0.0f;
 	return true;
@@ -14119,17 +14123,57 @@ static void halve_wood(plant_mesh_t *mesh)
 	free(drawn);
 }
 
-// A stump's or a log's levels of detail: each the one before simplified, as
-// far as is not seen from where the game takes it up (its size on screen
-// there: objects.c, lod_base_pixels; its size as objects_update_types takes
-// it), all its materials together (no gaps where they meet)
-static void simplify_dead_wood(plant_mesh_t *mesh)
+// How many of a cactus's spines a level of detail keeps (0..1): by how many
+// pixels long one is there (1000 and more of them on a tall one, each two
+// cards, a pixel or two)
+static float spines_kept(float pixels, int level)
+{
+	static const float level_share[3] = { 1.0f, 0.8f, 0.6f };
+
+	return pixels < 1.0f ? 0.0f : fminf(fmaxf(pixels / 10.0f, 0.3f), 1.0f) * level_share[level];
+}
+
+// Whether a foliage triangle's picture is one of a cactus's spines
+static bool is_spine(const plant_mesh_t *mesh, const uint32_t *corners, const cell_place_t *spines, int spine_places)
+{
+	float u = 0.0f;
+	float v = 0.0f;
+
+	for (int k = 0; k < 3; k++)
+	{
+		u += mesh->vertices[corners[k]].uv[0] / 3.0f;
+		v += mesh->vertices[corners[k]].uv[1] / 3.0f;
+	}
+	for (int p = 0; p < spine_places; p++)
+	{
+		if (u > spines[p].uv[0] && u < spines[p].uv[2] && v > spines[p].uv[1] && v < spines[p].uv[3])
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// The levels of detail of what is no tree but a solid: a stump, a log, a
+// cactus (spines: the places in the atlas of its spines' pictures,
+// spine_cards: how many cards each spine is). Each the one before
+// simplified, as far as is not seen from where the game takes it up (its
+// size on screen there: objects.c, lod_base_pixels; its size as
+// objects_update_types takes it), all its materials together (no gaps where
+// they meet). A cactus's spines apart: thinned out; its flowers' cups gone
+// at level 3
+static void simplify_solid(plant_mesh_t *mesh, const cell_place_t *spines, int spine_places, int spine_cards)
 {
 	static const float level_pixels[3] = { 300.0f, 120.0f, 50.0f };
 	static const float texture_slip[3] = { 0.4f, 10.0f, 20.0f };
-	const float most_pixels_off = 0.7f;
+	bool cactus = spine_places > 0;
+	// (how many pixels off its surface may be; a cactus's arms and pads are
+	// thin: far away, as far off as a stump's bark may go they went to
+	// nothing)
+	static const float pixels_off[3] = { 0.7f, 0.7f, 0.7f };
+	static const float cactus_pixels_off[3] = { 0.7f, 0.45f, 0.25f };
+	const float *most_pixels_off = cactus ? cactus_pixels_off : pixels_off;
 	size_t total = 0;
-	size_t capacity[MATERIAL_COUNT];
 	size_t written[MATERIAL_COUNT] = { 0 };
 	float radius = 0.0f;
 	float size;
@@ -14144,30 +14188,79 @@ static void simplify_dead_wood(plant_mesh_t *mesh)
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		total += mesh->index_count[m];
-		capacity[m] = mesh->index_count[m] * 3;
-		mesh->wood_levels[m] = mesh->index_count[m] > 0 ? checked_realloc(NULL, sizeof(uint32_t) * capacity[m]) : NULL;
+		mesh->wood_levels[m] = mesh->index_count[m] > 0 ? checked_realloc(NULL, sizeof(uint32_t) * mesh->index_count[m] * 3) : NULL;
 	}
 	indices = checked_realloc(NULL, sizeof(uint32_t) * (total > 0 ? total : 1));
 	materials = checked_realloc(NULL, total > 0 ? total : 1);
 	total = 0;
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
-		memcpy(&indices[total], mesh->indices[m], sizeof(uint32_t) * mesh->index_count[m]);
-		memset(&materials[total / 3], m, mesh->index_count[m] / 3);
-		total += mesh->index_count[m];
+		for (size_t t = 0; t + 2 < mesh->index_count[m]; t += 3)
+		{
+			if (cactus && m == MATERIAL_FOLIAGE && is_spine(mesh, &mesh->indices[m][t], spines, spine_places))
+			{
+				continue;
+			}
+			memcpy(&indices[total], &mesh->indices[m][t], sizeof(uint32_t) * 3);
+			materials[total / 3] = (uint8_t)m;
+			total += 3;
+		}
 	}
 	total /= 3;
 	for (int level = 0; level < 3; level++)
 	{
-		total = mesh_simplify(mesh->vertices, mesh->vertex_count, indices, materials, total, most_pixels_off * size / level_pixels[level],
+		total = mesh_simplify(mesh->vertices, mesh->vertex_count, indices, materials, total, most_pixels_off[level] * size / level_pixels[level],
 			texture_slip[level]);
 		for (size_t t = 0; t < total; t++)
 		{
 			int m = materials[t];
 
+			if (cactus && m == MATERIAL_FRUIT && level == 2)
+			{
+				continue;
+			}
 			memcpy(&mesh->wood_levels[m][written[m]], &indices[t * 3], sizeof(uint32_t) * 3);
 			written[m] += 3;
 			mesh->wood_level_count[m][level] += 3;
+		}
+		// (its spines' cards, two triangles each)
+		for (size_t c = 0, card_number = 0; cactus && (c + 1) * 6 <= mesh->index_count[MATERIAL_FOLIAGE]; c++)
+		{
+			const uint32_t *card = &mesh->indices[MATERIAL_FOLIAGE][c * 6];
+			const float *across[2];
+			float longest = 0.0f;
+			size_t spine;
+			float kept;
+
+			if (!is_spine(mesh, card, spines, spine_places))
+			{
+				continue;
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				across[0] = mesh->vertices[card[k]].position;
+				across[1] = mesh->vertices[card[(k + 1) % 3]].position;
+				longest = fmaxf(longest, sqrtf(powf(across[0][0] - across[1][0], 2.0f) + powf(across[0][1] - across[1][1], 2.0f)
+					+ powf(across[0][2] - across[1][2], 2.0f)));
+			}
+			// (the same ones at every level that keeps them; the diagonal
+			// is longer than the picture's side by half)
+			spine = card_number / (size_t)(spine_cards > 0 ? spine_cards : 1);
+			kept = spines_kept(longest / 1.4f / size * level_pixels[level], level);
+			// (crossed cards, standing out all over a cholla: they are what
+			// is seen of it, its colour; one of the two for each far away,
+			// nearly all of them)
+			if (spine_cards > 1)
+			{
+				kept = level == 0 ? 1.0f : (card_number % (size_t)spine_cards == spine % (size_t)spine_cards ? (level == 1 ? 1.0f : 0.8f) : 0.0f);
+			}
+			card_number++;
+			if (hash_unit((uint32_t)spine * 2654435761u + 17u) < kept)
+			{
+				memcpy(&mesh->wood_levels[MATERIAL_FOLIAGE][written[MATERIAL_FOLIAGE]], card, sizeof(uint32_t) * 6);
+				written[MATERIAL_FOLIAGE] += 6;
+				mesh->wood_level_count[MATERIAL_FOLIAGE][level] += 6;
+			}
 		}
 	}
 	free(indices);

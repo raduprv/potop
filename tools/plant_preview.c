@@ -762,6 +762,8 @@ void plant_preview_draw(plant_preview_t *preview, gpu_render_pass_t *pass, const
 			draw_plant_part(preview, pass, preview->atlas_texture, false, NULL, false, &preview->plant_materials[PLANT_MATERIAL_SNOW], view, wind,
 				preview->first_index[PLANT_MATERIAL_SNOW], counts[PLANT_MATERIAL_SNOW], true);
 		}
+		// (a cactus's spines, thinned out)
+		bool card_level = preview->wood_levels[PLANT_MATERIAL_FOLIAGE] && view->detail > 0 && view->detail <= 3;
 		// (a stump's or a log's ends: simplified with the rest of it)
 		bool fruit_level = preview->wood_levels[PLANT_MATERIAL_FRUIT] && view->detail > 0 && view->detail <= 3;
 		uint32_t fruit_first = fruit_level ? preview->wood_first_index[PLANT_MATERIAL_FRUIT][view->detail - 1] : preview->first_index[PLANT_MATERIAL_FRUIT];
@@ -770,7 +772,8 @@ void plant_preview_draw(plant_preview_t *preview, gpu_render_pass_t *pass, const
 		wind[12] = 1.0f;
 		gpu_pass_pipeline(pass, preview->plant_alpha_pipeline);
 		draw_plant_part(preview, pass, preview->palette_texture != NULL ? preview->palette_texture : preview->atlas_texture, true, NULL, true, &preview->plant_materials[PLANT_MATERIAL_FOLIAGE], view, wind,
-			preview->first_index[PLANT_MATERIAL_FOLIAGE], counts[PLANT_MATERIAL_FOLIAGE], false);
+			card_level ? preview->wood_first_index[PLANT_MATERIAL_FOLIAGE][view->detail - 1] : preview->first_index[PLANT_MATERIAL_FOLIAGE],
+			card_level ? preview->wood_index_count[PLANT_MATERIAL_FOLIAGE][view->detail - 1] : counts[PLANT_MATERIAL_FOLIAGE], false);
 		draw_plant_part(preview, pass, preview->atlas_texture, true, NULL, false, &preview->plant_materials[PLANT_MATERIAL_FRUIT], view, wind,
 			fruit_first, fruit_count, false);
 	}

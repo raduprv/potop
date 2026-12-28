@@ -2109,8 +2109,8 @@ static void panel(editor_t *editor)
 		lod_section(editor, context);
 		nk_tree_pop(context);
 	}
-	// (a stump's, a log's: made by themselves, which is in view)
-	else if (kind >= 0 && plant_kind_is_stump(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Levels of detail", NK_MAXIMIZED, 15))
+	// (a stump's, a log's, a cactus's: made by themselves, which is in view)
+	else if (kind >= 0 && (plant_kind_is_stump(kind) || plant_kind_is_cactus(kind)) && nk_tree_push_id(context, NK_TREE_TAB, "Levels of detail", NK_MAXIMIZED, 15))
 	{
 		nk_layout_row_dynamic(context, ROW, 1);
 		label(context, "  Simplified by themselves (triangles)");
