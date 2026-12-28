@@ -5,16 +5,16 @@
 
 kind = flower
 seed = 337603
-height = 0.9
+height = 1.1
 output = data/objects/yucca.pobj
 atlas = 
 
 bark_meters = 1.5
 stalk_color = 0.5, 0.52, 0.3
-
 leaf = plant_plans/twigs/yucca_leaf.png
 head = plant_plans/twigs/yucca_flowers.png
-leaf_size = 0.75
+
+leaf_size = 0.89
 leaves_per_branch = -1
 branches =
 branch_length = 0
@@ -77,8 +77,8 @@ stem_color = 0.93, 0.91, 0.85
 stem_pattern_color = 0.85, 0.83, 0.76
 stem_net = 0
 stem_bands = 0.15
-herb_leaves = 70
-herb_leaf_spread = 0.08
+herb_leaves = 60
+herb_leaf_spread = 0.12
 herb_leaf_rise = 42
 herb_leaf_rise_spread = 50
 herb_leaf_arch = 0.05
@@ -131,6 +131,7 @@ herb_head_branches = 2
 herb_head_branch_from = 0.72
 herb_head_branch_length = 0.07
 herb_head_branch_lean = 30
+herb_head_branches_spiral = 0
 herb_head_droop = 0
 herb_head_fruit = 0
 herb_head_shape = 2
@@ -147,6 +148,7 @@ herb_leaf_twist = 12
 herb_leaf_fold = 0.3
 herb_stalk_fruits = 0
 herb_stalk_fruits_at = 0.84
+herb_stalk_fruit_pairs = 0
 herb_stalk_fruit_lean = 1
 herb_stalk_fruit_top = 0
 herb_stalk_fruit_husks = 0

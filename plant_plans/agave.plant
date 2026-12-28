@@ -5,16 +5,16 @@
 
 kind = flower
 seed = 337603
-height = 1.1
+height = 1
 output = data/objects/agave.pobj
 atlas = 
 
 bark_meters = 1.5
 stalk_color = 0.5, 0.52, 0.3
-
 leaf = plant_plans/twigs/agave_leaf.png
 head = plant_plans/twigs/agave_flowers.png
-leaf_size = 1.0
+
+leaf_size = 1.05
 leaves_per_branch = -1
 branches =
 branch_length = 0
@@ -147,6 +147,7 @@ herb_leaf_twist = 8
 herb_leaf_fold = 0.5
 herb_stalk_fruits = 0
 herb_stalk_fruits_at = 0.84
+herb_stalk_fruit_pairs = 0
 herb_stalk_fruit_lean = 1
 herb_stalk_fruit_top = 0
 herb_stalk_fruit_husks = 0

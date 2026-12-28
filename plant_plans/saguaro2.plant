@@ -3,30 +3,30 @@
 ; to wind_side; kind for fruit_hang and fruit_zone; nothing for branches) leaves a
 ; setting to the kind.
 
-kind = fir
-seed = 401602
-height = 0
-output = data/objects/fir_1_sarakie.pobj
+kind = cactus
+seed = 884501
+height = 5.2
+output = data/objects/saguaro2.pobj
 atlas = 
 
-bark = data/textures/pine_bark_diff_1k.jpg | data/textures/pine_bark_nor_gl_1k.png | data/textures/pine_bark_arm_1k.png
-bark_meters = 1.5
-twig = tools/textures/fir_leaves_1.png | m1 = tree_leaves_dev/fir_leaves_1_m1.png | m2 = tree_leaves_dev/fir_leaves_1_m12.png | m3 = tree_leaves_dev/fir_leaves_1_m3.png | m4 = tree_leaves_dev/fir_leaves_1.png | m11 = tree_leaves_dev/fir_leaves_1_m11.png | m12 = tree_leaves_dev/fir_leaves_1_m12.png
-twig = tools/textures/fir_leaves_2.png | m1 = tree_leaves_dev/fir_leaves_2_m1.png | m2 = tree_leaves_dev/fir_leaves_2_m11.png | m3 = tree_leaves_dev/fir_leaves_2_m3.png | m4 = tree_leaves_dev/fir_leaves_2.png | m11 = tree_leaves_dev/fir_leaves_2_m11.png | m12 = tree_leaves_dev/fir_leaves_2_m12.png
-twig = tools/textures/fir_leaves_3.png | m1 = tree_leaves_dev/fir_leaves_3_m1.png | m2 = tree_leaves_dev/fir_leaves_3_m11.png | m3 = tree_leaves_dev/fir_leaves_3_m3.png | m4 = tree_leaves_dev/fir_leaves_3.png | m11 = tree_leaves_dev/fir_leaves_3_m11.png | m12 = tree_leaves_dev/fir_leaves_3_m12.png
+bark = data/textures/cactus_ribbed.png | data/textures/cactus_ribbed_normal.png | data/textures/cactus_ribbed_arm.png
+bark_meters = 0.09
+leaf = plant_plans/twigs/cactus_spines.png
+head = plant_plans/twigs/saguaro_flower.png
+fruit = plant_plans/twigs/cactus_fruit.png
 
 leaf_size = 0
-leaves_per_branch = 6
-branches = 49, 13
+leaves_per_branch = -1
+branches =
 branch_length = 0
-twig_scale = 2.1
+twig_scale = 0
 twig_share = 0.7
-loose_leaves = 27
-crown_start = 0.13
-leaves_from = 0.19
-droop = 0.0800001
-tip_lift = 0.3
-collar = 0.9
+loose_leaves = 0
+crown_start = -1
+leaves_from = -1
+droop = -1
+tip_lift = -1
+collar = -1
 root_flare = -1
 twig_length = -1
 curved_twigs = 0
@@ -78,6 +78,31 @@ stem_color = 0.93, 0.91, 0.85
 stem_pattern_color = 0.85, 0.83, 0.76
 stem_net = 0
 stem_bands = 0.15
+cactus_form = 0
+cactus_stems = 1
+cactus_stem_lean = 0
+cactus_stem_curve = 0
+cactus_radius = 0.25
+cactus_ribs = 20
+cactus_rib_depth = 0.14
+cactus_arms = 3
+cactus_arm_from = 0.4
+cactus_arm_length = 0.22
+cactus_arm_radius = 0.75
+cactus_levels = 0
+cactus_children = 0
+cactus_segment_length = 0
+cactus_segment_width = 0
+cactus_segment_thickness = 0
+cactus_spine_size = 0.035
+cactus_spine_spacing = 0.07
+cactus_spines_standing = 0
+cactus_tubercles = 0
+cactus_flowers = 14
+cactus_flowers_along = 0
+cactus_flower_size = 0.08
+cactus_fruits = 4
+cactus_fruit_size = 0.05
 stems = -1
 fork_height = -1
 extra_stem_chance = -1
@@ -88,7 +113,7 @@ lean_length = -1
 straighten = -1
 wind_side = -1
 moss = -1
-tips = 1
+tips = -1
 autumn = -1
 falls = -1
 snow_sag = -1
@@ -105,3 +130,4 @@ fruit_cluster = 1, 1
 fruit_per_branch = 1
 fruit_bunch = 0
 fruit_tip = 0
+fruit_open = 0.6
