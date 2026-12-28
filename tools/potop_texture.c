@@ -106,11 +106,10 @@
 //           their rims in thin layers; wide crumbly olive gray furrows
 //   bark_spruce  a Norway spruce's bark: thin rounded scales, many deep,
 //           gray brown, red brown where some fell, a little lichen
-//   bark_thuja  a thuja's bark, wrapping round a trunk (0.6 m): narrow
-//           fibrous strips in two layers, the weathered tan over the
-//           redder, each streaked with the other, drawn to a torn tip down
-//           the trunk; fine fibers, small scales lifting off, soft shadows
-//           down and to the right (and NAME_height.png, NAME_arm.png)
+//   bark_thuja  a thuja's bark, wrapping round a trunk (1 m): long flat
+//           strips up it, gray, mauve and olive, thin red brown furrows
+//           between them running into one another; pink where a sheet came
+//           off (and NAME_height.png, NAME_arm.png)
 //   bark_dead  a dead broadleaf's bark (a stump's, a fallen log's),
 //           wrapping round a trunk: thick ridges up it parted by deep dark
 //           furrows, small flakes on them, weathered brown, fallen off in
@@ -5923,56 +5922,6 @@ typedef struct
 	float roughness;
 } bark_point_t;
 
-// One layer of fibrous strands up the trunk: columns across it (width
-// meters each, their lines wandering), each column broken into lenses up it
-// (length meters on average, to a point at both ends, frayed at the edges).
-// inside: 1 on a strand's ridge, 0 at its edge, below 0 in the groove
-// between; along: 0..1 up the lens; id: the lens's own number (0..1)
-typedef struct
-{
-	float inside;
-	float along;
-	float across;                      // -1..1 from its middle to its edges
-	float id;
-} bark_strand_t;
-
-static bark_strand_t bark_strands(float u, float v, float meters, float width, float length, float wander, float fray, uint32_t seed)
-{
-	bark_strand_t strand;
-	float columns = fmaxf(roundf(meters / width), 4.0f);
-	float rows = fmaxf(roundf(meters / length), 1.0f);
-	float bend = staggered_noise(u, v, (int)fmaxf(roundf(meters / (width * 5.0f)), 2.0f), (int)fmaxf(roundf(meters / (length * 1.2f)), 2.0f), 3, seed + 1u);
-	float across = u * columns + wander * bend;
-	float column = floorf(across);
-	float within = across - column;
-	int column_index = wrap_index((int)column, (int)columns);
-	float level = v * rows + hash_unit(column_index, 3, seed + 3u) * rows
-		+ 0.4f * staggered_noise(u, v, (int)fmaxf(roundf(meters / (width * 3.0f)), 2.0f), (int)fmaxf(roundf(meters / length), 2.0f), 2, seed + 4u);
-	float lens = floorf(level);
-	int lens_index = wrap_index((int)lens, (int)rows);
-	float id = hash_unit(column_index, lens_index, seed + 5u);
-	float along = level - lens;
-	// (wide nearly all its length, narrowing only near its ends: strips
-	// fill their columns, the grooves between them narrow)
-	float half = 0.5f * (0.55f + 0.45f * powf(fmaxf(sinf(PI_F * along), 0.0f), 0.25f)) * (0.88f + 0.24f * id);
-	float middle = 0.5f + (hash_unit(column_index, lens_index, seed + 6u) - 0.5f) * 0.25f;
-	// (frayed: a ragged wobble a few millimeters along it, and torn teeth,
-	// fibers pulled out, finer still)
-	float frayed = fray * staggered_noise(u, v, (int)fmaxf(roundf(meters / (width * 0.25f)), 16.0f), (int)fmaxf(roundf(meters / (width * 1.5f)), 8.0f), 2, seed + 7u)
-		+ fray * 0.5f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / (width * 0.3f)), 8.0f), 2, 0.5f, seed + 8u);
-	// (teeth: long fibers pulled out at its edge, a few millimeters wide,
-	// a couple of centimeters long, smooth: no speckle; none inside it)
-	float teeth = fray * 1.2f * smooth_step(0.0f, 0.5f, stretched_noise(u, v, (int)fmaxf(roundf(meters / (width * 0.1f)), 16.0f),
-		(int)fmaxf(roundf(meters / (width * 0.6f)), 8.0f), 1, seed + 9u));
-
-	strand.across = (within - middle) / fmaxf(half, 0.02f);
-	strand.inside = 1.0f - (fabsf(within - middle) + frayed) / fmaxf(half, 0.02f);
-	strand.inside -= teeth / fmaxf(half, 0.02f) * (1.0f - smooth_step(0.05f, 0.3f, strand.inside));
-	strand.along = along;
-	strand.id = id;
-	return strand;
-}
-
 // A torn line's jags along it, -1..1: straight between points a step
 // apart, those at random, and again finer, half and a quarter as far (at:
 // in steps; line: which line's)
@@ -6252,217 +6201,6 @@ static bool make_bark_cypress(const texture_settings_t *settings, field_t *field
 	shade_hollows(field, (int)fminf(fmaxf(0.004f / pixel_meters, 2.0f), 8.0f), 0.004f, 0.5f);
 	bake_light(field, settings->baked_light);
 	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.5f);
-	return true;
-}
-
-// A thuja's bark (and an old cedar's, a juniper's): many narrow fibrous
-// strips in layers, one over the next, each torn at its lower end into
-// ragged tongues hanging down; their faces finely fibrous, a weathered gray
-// tan, some browner, redder; under them all the inner bark's red brown;
-// each strip casting a shadow on what lies under it.
-#define THUJA_LAYERS 2
-
-// A thuja strip's shape: wide at its upper end (hidden under the strips
-// above), drawn to a point at its lower end, its tip torn into ragged
-// tongues; above 0 inside it
-static float thuja_strip(bark_strand_t strand, float u, float v, float meters, uint32_t seed)
-{
-	float taper = 1.0f - smooth_step(0.35f, 1.0f, strand.along);
-	float torn = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.004f), 16.0f), (int)fmaxf(roundf(meters / 0.04f), 8.0f), 2, seed + 50u);
-
-	return (0.95f * taper + 0.05f) - fabsf(strand.across) - 0.35f * fmaxf(torn, 0.0f) * smooth_step(0.4f, 0.9f, strand.along) - 0.15f * fmaxf(-torn, 0.0f);
-}
-
-static bark_point_t thuja_bark_sample(float meters, uint32_t seed, float x, float y)
-{
-	float u = x / meters;
-	float v = y / meters;
-	bark_point_t point;
-	// (the light from the upper left: a strip's shadow falls down and to
-	// the right of it, soft: several steps out, fading. A point is in a
-	// strip's shadow when the strip is up and to the left of it: looked
-	// for at the point less these, y growing down the picture)
-	float shadow_du = 0.0025f / meters;
-	float shadow_dv = 0.004f / meters;
-	int top = -1;
-	bark_strand_t surface = { 0 };
-	float shadow = 0.0f;
-	const float gray[3] = { 0.62f, 0.54f, 0.46f };
-	const float brown[3] = { 0.66f, 0.50f, 0.38f };
-	const float red[3] = { 0.62f, 0.40f, 0.29f };
-	const float inner[3] = { 0.52f, 0.32f, 0.24f };
-	const float deep[3] = { 0.19f, 0.12f, 0.09f };
-
-	// The topmost layer with a strip here, and whether a strip of a layer
-	// over that one hangs between here and the light
-	for (int layer = THUJA_LAYERS - 1; layer >= 0; layer--)
-	{
-		uint32_t layer_seed = seed + 1000u * (uint32_t)(layer + 1);
-		bark_strand_t strand = bark_strands(u, v, meters, 0.022f + 0.008f * (float)layer, 0.26f, 1.2f, 0.1f, layer_seed);
-		float here = strand.id > 0.08f ? thuja_strip(strand, u, v, meters, layer_seed) : -1.0f;
-
-		if (top < 0 && here > 0.0f)
-		{
-			top = layer;
-			surface = strand;
-			surface.inside = here;
-		}
-		else if (top < 0)
-		{
-			// (soft: four steps towards the light, the nearer darker, each
-			// edge blurred)
-			float layer_shadow = 0.0f;
-
-			for (int step = 1; step <= 4; step++)
-			{
-				float du = shadow_du * (float)step * 0.75f;
-				float dv = shadow_dv * (float)step * 0.75f;
-				bark_strand_t over = bark_strands(u - du, v - dv, meters, 0.022f + 0.008f * (float)layer, 0.26f, 1.2f, 0.1f, layer_seed);
-
-				if (over.id > 0.08f)
-				{
-					layer_shadow += smooth_step(-0.08f, 0.15f, thuja_strip(over, u - du, v - dv, meters, layer_seed)) * (1.15f - 0.2f * (float)step);
-				}
-			}
-			shadow = fmaxf(shadow, fminf(layer_shadow * 0.28f, 1.0f) * (0.6f - 0.12f * (float)(THUJA_LAYERS - 1 - layer)));
-		}
-	}
-	{
-		float fibers = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.0025f), 16.0f), (int)fmaxf(roundf(meters / 0.05f), 8.0f), 3, seed + 11u);
-		float fine = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.0015f), 16.0f), (int)fmaxf(roundf(meters / 0.015f), 16.0f), 2, seed + 12u);
-		// (fine fibers: thin pale and dark lines up each strip, a millimeter
-		// or so apart, long, broken here and there; sharp, not soft)
-		float threads = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.0012f), 16.0f), (int)fmaxf(roundf(meters / 0.03f), 8.0f), 2, seed + 19u);
-		float thread_line = smooth_step(0.15f, 0.35f, threads);
-		float thread_dark = smooth_step(0.15f, 0.35f, -threads);
-		float mixed = smooth_step(0.05f, 0.45f, stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), (int)fmaxf(roundf(meters / 0.05f), 8.0f), 3,
-			seed + 20u));
-		float crust = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.005f), 16.0f), 4, 0.65f, seed + 13u);
-		// (scaly: little flakes lifting off the strips' faces)
-		float flakes = 1.0f - fabsf(stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), (int)fmaxf(roundf(meters / 0.015f), 16.0f), 3,
-			seed + 18u)) * 3.0f;
-		float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.1f), 4.0f), 4, 0.6f, seed + 14u);
-		float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), 2, 0.6f, seed + 15u);
-		float hue = top >= 0 ? hash_unit((int)(surface.id * 7919.0f), top, seed + 16u) : 0.0f;
-		float tone = top >= 0 ? 0.94f + 0.12f * hash_unit((int)(surface.id * 7919.0f), top, seed + 17u) : 1.0f;
-		// (a strip's edge: torn fibers, paler, its thin edge showing the red
-		// under it)
-		float edge = top >= 0 ? 1.0f - smooth_step(0.0f, 0.18f, surface.inside) : 0.0f;
-
-		for (int k = 0; k < 3; k++)
-		{
-			float color;
-
-			if (top >= 0)
-			{
-				// (the upper layer the weathered tan, the lower the redder
-				// one under it, a little each its own)
-				float face = top == THUJA_LAYERS - 1 ? mix_float(gray[k], brown[k], 0.3f + 0.4f * hue) : mix_float(brown[k], red[k], 0.4f + 0.5f * hue);
-				// (each mixed with the other in streaks along it: red showing
-				// through the tan, tan fibers on the red)
-				float other = top == THUJA_LAYERS - 1 ? red[k] : gray[k];
-
-				face = mix_float(face, other, 0.55f * mixed);
-
-				// (lit down its length: brighter towards its torn tip, which
-				// stands off a little)
-				float lift = 0.9f + 0.2f * smooth_step(0.3f, 0.9f, surface.along);
-
-				color = face * tone * lift * (1.0f + 0.22f * fibers + 0.08f * fine) * (1.0f + 0.22f * thread_line - 0.25f * thread_dark) * (1.0f + 0.1f * crust) * (1.0f + 0.1f * blotch)
-					* (1.0f - 0.08f * smooth_step(0.75f, 0.98f, flakes));
-				color = mix_float(color, color * 1.18f, edge * 0.7f);
-				// (deeper layers darker: less light gets in)
-				color *= 0.86f + 0.14f * (float)(top + 1) / (float)THUJA_LAYERS;
-			}
-			else
-			{
-				color = mix_float(inner[k], brown[k], 0.45f * mixed) * (1.0f + 0.2f * fibers) * (1.0f + 0.1f * blotch) * (1.0f + 0.2f * thread_line - 0.2f * thread_dark);
-				color = mix_float(color, deep[k], 0.15f);
-			}
-			color *= (1.0f + 0.1f * grit) * (1.0f - shadow * 0.6f);
-			point.color[k] = color;
-		}
-		// Scales: small pointed flakes lifting off the strips, standing
-		// out over them, their tips lit, each casting a long shadow down on
-		// what is under it
-		{
-			uint32_t scale_seed = seed + 9000u;
-			bark_strand_t flake = bark_strands(u, v, meters, 0.012f, 0.1f, 1.0f, 0.08f, scale_seed);
-			float on_flake = flake.id > 0.84f ? smooth_step(0.0f, 0.04f, thuja_strip(flake, u, v, meters, scale_seed)) : 0.0f;
-			float flake_shade = 0.0f;
-
-			for (int step = 1; step <= 4; step++)
-			{
-				float du = 0.0009f * (float)step / meters;
-				float dv = 0.0015f * (float)step / meters;
-				bark_strand_t flake_shadow = bark_strands(u - du, v - dv, meters, 0.012f, 0.1f, 1.0f, 0.08f, scale_seed);
-
-				if (flake_shadow.id > 0.84f)
-				{
-					flake_shade += smooth_step(-0.08f, 0.15f, thuja_strip(flake_shadow, u - du, v - dv, meters, scale_seed)) * (1.15f - 0.2f * (float)step);
-				}
-			}
-			flake_shade = fminf(flake_shade * 0.28f, 1.0f) * (1.0f - on_flake);
-			float flake_tone = hash_unit((int)(flake.id * 6007.0f), 5, scale_seed);
-			float flake_lift = smooth_step(0.2f, 0.9f, flake.along);
-
-			for (int k = 0; k < 3; k++)
-			{
-				float face = mix_float(mix_float(gray[k], brown[k], 0.3f + 0.4f * flake_tone), red[k], 0.45f * mixed);
-				float flake_color = face * (0.95f + 0.3f * flake_lift) * (1.0f + 0.22f * fibers + 0.08f * fine) * (1.0f + 0.22f * thread_line - 0.25f * thread_dark) * (1.0f + 0.1f * grit);
-
-				point.color[k] *= 1.0f - 0.45f * flake_shade;
-				point.color[k] = mix_float(point.color[k], flake_color, on_flake);
-			}
-			point.height = 0.0f;
-			point.height += on_flake * (0.004f + 0.004f * flake_lift);
-		}
-		point.height += (top >= 0 ? 0.0025f * (float)(top + 1) + 0.0012f * smooth_step(0.0f, 0.4f, surface.inside) : 0.0f) + 0.0005f * fibers + 0.0002f * fine + 0.0002f * (thread_line - thread_dark)
-			+ 0.0004f * crust - 0.0003f * smooth_step(0.6f, 0.95f, flakes);
-		point.roughness = clamp_unit(0.84f + 0.06f * (top < 0 ? 1.0f : 0.0f));
-	}
-	return point;
-}
-
-static bool make_bark_thuja(const texture_settings_t *settings, field_t *field)
-{
-	int size = field->size;
-	float pixel_meters = field->meters / (float)size;
-
-#pragma omp parallel for schedule(dynamic, 8)
-	for (int y = 0; y < size; y++)
-	{
-		for (int x = 0; x < size; x++)
-		{
-			int index = y * size + x;
-			float height_sum = 0.0f;
-			float color_sum[3] = { 0.0f, 0.0f, 0.0f };
-			float roughness_sum = 0.0f;
-
-			for (int s = 0; s < 4; s++)
-			{
-				bark_point_t point = thuja_bark_sample(field->meters, settings->seed, ((float)x + 0.25f + 0.5f * (float)(s & 1)) * pixel_meters,
-					((float)y + 0.25f + 0.5f * (float)(s >> 1)) * pixel_meters);
-
-				height_sum += point.height;
-				roughness_sum += point.roughness;
-				for (int k = 0; k < 3; k++)
-				{
-					color_sum[k] += point.color[k];
-				}
-			}
-			field->height[index] = height_sum * 0.25f;
-			field->roughness[index] = roughness_sum * 0.25f;
-			for (int k = 0; k < 3; k++)
-			{
-				field->color[index * 3 + k] = color_sum[k] * 0.25f;
-			}
-		}
-	}
-	shade_hollows(field, (int)fminf(fmaxf(0.003f / pixel_meters, 2.0f), 8.0f), 0.003f, 0.35f);
-	bake_light(field, settings->baked_light);
-	sharpen_color(field, (int)fminf(fmaxf(0.006f / pixel_meters, 3.0f), 16.0f), 0.7f);
-	sharpen_color(field, 1, 1.3f);
 	return true;
 }
 
@@ -8061,6 +7799,167 @@ static bool make_bark_sampled(const texture_settings_t *settings, field_t *field
 	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.5f);
 	sharpen_color(field, 1, 0.9f);
 	return true;
+}
+
+// The long strips between a thuja's furrows: tall cells (as tall_cells), but
+// only the edges running up the picture count: one strip's end against the
+// next one's in its own column is no furrow (end_out: how far that is, for
+// what is the strip's own to fade out by there)
+static float strip_cells(float u, float v, int across, int down, float meters, uint32_t seed, int *id_x, int *id_y, float *end_out)
+{
+	float px = u * (float)across;
+	float py = v * (float)down;
+	int ix = (int)floorf(px);
+	int iy = (int)floorf(py);
+	float centers[15][2];
+	int nearest = 0;
+	float best = 1e9f;
+	float edge = 1e9f;
+	float end = 1e9f;
+	float width = meters / (float)across;
+	float height = meters / (float)down;
+
+	for (int n = 0; n < 15; n++)
+	{
+		int dx = n % 5 - 2;
+		int dy = n / 5 - 1;
+		int gx = wrap_index(ix + dx, across);
+		int gy = wrap_index(iy + dy, down);
+		float distance;
+
+		centers[n][0] = (float)(ix + dx) + 0.5f + (hash_unit(gx, gy, seed) - 0.5f) * 0.95f;
+		centers[n][1] = (float)(iy + dy) + 0.5f + (hash_unit(gx, gy, seed + 1u) - 0.5f) * 0.95f;
+		distance = (centers[n][0] - px) * (centers[n][0] - px) + (centers[n][1] - py) * (centers[n][1] - py);
+		if (distance < best)
+		{
+			best = distance;
+			nearest = n;
+			*id_x = gx;
+			*id_y = gy;
+		}
+	}
+	for (int n = 0; n < 15; n++)
+	{
+		float dx = centers[n][0] - centers[nearest][0];
+		float dy = centers[n][1] - centers[nearest][1];
+		float normal_x = dx / width;
+		float normal_y = dy / height;
+		float steep = fabsf(normal_x) / fmaxf(sqrtf(normal_x * normal_x + normal_y * normal_y), 1e-6f);
+		float distance;
+
+		if (n == nearest)
+		{
+			continue;
+		}
+		distance = -((px - 0.5f * (centers[n][0] + centers[nearest][0])) * dx + (py - 0.5f * (centers[n][1] + centers[nearest][1])) * dy)
+			/ fmaxf(sqrtf(normal_x * normal_x + normal_y * normal_y), 1e-6f);
+		// (the more it lies across the grain, the less of a furrow it is)
+		edge = fminf(edge, distance + 0.02f * (1.0f - smooth_step(0.88f, 0.97f, steep)));
+		end = fminf(end, distance + 0.03f * smooth_step(0.95f, 0.99f, steep));
+	}
+	*end_out = fmaxf(end, 0.0f);
+	return fmaxf(edge, 0.0f);
+}
+
+// A thuja's bark (Thuja occidentalis; after photographs of old ones; a
+// cedar's, a juniper's much the same): long flat strips up the trunk, a
+// finger or two wide, wandering a little, parted by thin furrows as long as
+// a forearm that run into one another and close again, red brown inside;
+// the strips' faces weathered, gray and mauve, olive where algae are,
+// finely fibrous; thin sheets of them torn off up the grain, pink and
+// salmon under them, their ragged edges lifting, a few pale splinters
+static bark_point_t thuja_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t point;
+	float bend = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.33f), 2.0f), 3, 0.5f, seed + 1u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.018f), 8.0f), 4, 0.6f, seed + 2u);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0028f), 16.0f), 2, 0.6f, seed + 3u);
+	float sway = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.03f), 6.0f), (int)fmaxf(roundf(meters / 0.09f), 3.0f), 3, seed + 4u);
+	// (the furrows' ways: all of them wander together, each a little by itself)
+	float warp_u = u + (0.022f * bend + 0.0055f * sway) / meters;
+	float fibers = staggered_noise(warp_u, v, (int)fmaxf(roundf(meters / 0.0036f), 16.0f), (int)fmaxf(roundf(meters / 0.05f), 8.0f), 3, seed + 5u);
+	float fine = staggered_noise(warp_u, v, (int)fmaxf(roundf(meters / 0.0016f), 32.0f), (int)fmaxf(roundf(meters / 0.014f), 16.0f), 2, seed + 6u);
+	float blotch = staggered_noise(warp_u, v, (int)fmaxf(roundf(meters / 0.05f), 4.0f), (int)fmaxf(roundf(meters / 0.16f), 2.0f), 4, seed + 7u);
+	int strip_x = 0;
+	int strip_y = 0;
+	int crack_x = 0;
+	int crack_y = 0;
+	float strip_end = 0.0f;
+	float crack_end = 0.0f;
+	float edge = strip_cells(warp_u, v, (int)fmaxf(roundf(meters / 0.019f), 8.0f), (int)fmaxf(roundf(meters / 0.22f), 3.0f), meters, seed + 20u, &strip_x, &strip_y, &strip_end);
+	float crack_edge = strip_cells(warp_u + 0.0022f * fibers / meters, v, (int)fmaxf(roundf(meters / 0.0085f), 16.0f), (int)fmaxf(roundf(meters / 0.075f), 5.0f), meters, seed + 30u,
+		&crack_x, &crack_y, &crack_end);
+	// (a strip's own numbers, faded out to its ends)
+	float own = smooth_step(0.0f, 0.012f, strip_end);
+	float strip_tone = mix_float(0.5f, hash_unit(strip_x, strip_y, seed + 40u), own);
+	float strip_high = mix_float(0.5f, hash_unit(strip_x, strip_y, seed + 41u), own);
+	float strip_hue = mix_float(0.5f, hash_unit(strip_x, strip_y, seed + 42u), own);
+	// How open the furrow is here: closed for most of its length
+	float open = staggered_noise(warp_u, v, (int)fmaxf(roundf(meters / 0.03f), 6.0f), (int)fmaxf(roundf(meters / 0.24f), 2.0f), 3, seed + 8u);
+	float furrow_wide = 0.0017f * smooth_step(-0.16f, 0.42f, open);
+	float torn = 0.0014f * fibers + 0.0006f * fine + 0.0008f * mottle;
+	float furrow = (1.0f - smooth_step(furrow_wide * 0.5f, furrow_wide + 0.0007f, edge + torn)) * smooth_step(0.0002f, 0.0008f, furrow_wide);
+	float bank = 1.0f - smooth_step(furrow_wide, furrow_wide + 0.004f, edge + torn);
+	// The thin cracks in a strip's face: here and there
+	float crack_open = smooth_step(-0.05f, 0.3f, staggered_noise(warp_u, v, (int)fmaxf(roundf(meters / 0.028f), 6.0f), (int)fmaxf(roundf(meters / 0.1f), 3.0f), 3, seed + 9u));
+	float crack = (1.0f - smooth_step(0.0002f, 0.0011f, crack_edge + 0.4f * torn)) * crack_open;
+	// The sheets torn off it, two of them, one under the other: how far
+	// inside what is left of each (their edges long ragged tongues)
+	float tongues = staggered_noise(warp_u, v, (int)fmaxf(roundf(meters / 0.0085f), 16.0f), (int)fmaxf(roundf(meters / 0.095f), 5.0f), 3, seed + 10u);
+	float sheet = 0.27f + 0.75f * blotch + 0.62f * tongues + 0.42f * (strip_tone - 0.45f) + 0.10f * mottle + 0.10f * fine - 0.12f * bank;
+	float under_sheet = 0.44f + 0.8f * blotch + 0.45f * tongues + 0.3f * (strip_tone - 0.45f) - 0.08f * bank;
+	float on_sheet = smooth_step(0.0f, 0.05f, sheet);
+	float on_under = smooth_step(0.0f, 0.12f, under_sheet);
+	float rim = on_sheet * (1.0f - smooth_step(0.0f, 0.08f, sheet));
+	float under_rim = (1.0f - smooth_step(0.0f, 0.07f, -sheet)) * (1.0f - on_sheet);
+	float algae = smooth_step(0.0f, 0.42f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.14f), 3.0f), 4, 0.6f, seed + 11u) + 0.35f * (strip_hue - 0.4f) + 0.25f * mottle);
+	// Pale splinters: thin, along the torn edges
+	float splinter = smooth_step(0.27f, 0.38f, staggered_noise(warp_u, v, (int)fmaxf(roundf(meters / 0.0055f), 16.0f), (int)fmaxf(roundf(meters / 0.07f), 6.0f), 1, seed + 12u))
+		* smooth_step(0.02f, 0.3f, bank + 0.7f * rim) * smooth_step(0.05f, 0.3f, open + 0.4f * mottle) * (1.0f - furrow);
+	const float gray[3] = { 0.70f, 0.645f, 0.56f };
+	const float mauve[3] = { 0.735f, 0.63f, 0.56f };
+	const float olive[3] = { 0.65f, 0.625f, 0.50f };
+	const float tan[3] = { 0.73f, 0.63f, 0.51f };
+	const float pink[3] = { 0.74f, 0.60f, 0.52f };
+	const float salmon[3] = { 0.685f, 0.505f, 0.42f };
+	const float red_brown[3] = { 0.53f, 0.37f, 0.285f };
+	const float deep[3] = { 0.32f, 0.225f, 0.165f };
+	const float pale[3] = { 0.86f, 0.82f, 0.70f };
+	// The face's own skin: thin small scales coming off it, longer up it
+	float skin = staggered_noise(warp_u + 0.002f * mottle / meters, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), (int)fmaxf(roundf(meters / 0.016f), 8.0f), 3, seed + 13u);
+	float scale_step = 5.0f * skin + 0.35f * grit - floorf(5.0f * skin + 0.35f * grit);
+	float scale_edge = (1.0f - smooth_step(0.0f, 0.16f, scale_step)) * smooth_step(-0.15f, 0.3f, mottle + 0.4f * blotch);
+	float worn = clamp_unit(0.5f + 1.3f * (strip_hue - 0.5f) + 0.7f * mottle);
+	float height;
+
+	for (int k = 0; k < 3; k++)
+	{
+		float face = mix_float(mix_float(gray[k], mauve[k], worn), tan[k], smooth_step(0.55f, 1.0f, strip_tone + 0.4f * blotch) * 0.6f);
+		float bared = mix_float(pink[k], salmon[k], 1.0f - on_under);
+
+		face = mix_float(face, olive[k], 0.8f * algae) * (0.93f + 0.14f * strip_high);
+		face *= 1.0f + 0.12f * rim;
+		bared *= (0.95f + 0.1f * strip_high) * (1.0f - 0.3f * under_rim);
+		face = mix_float(bared, face, on_sheet);
+		face *= (1.0f + 0.22f * fibers) * (1.0f + 0.16f * fine) * (1.0f + 0.17f * mottle) * (1.0f + 0.11f * grit) * (1.0f - 0.16f * scale_edge);
+		face = mix_float(face, red_brown[k], 0.75f * crack);
+		face = mix_float(face, red_brown[k] * 1.25f, 0.28f * bank);
+		face = mix_float(face, pale[k] * (1.0f + 0.1f * fine), 0.75f * splinter);
+		{
+			// (inside a furrow: red brown up its sides, dark down in it)
+			float down = 1.0f - smooth_step(0.0f, furrow_wide * 0.7f, edge + torn);
+			float inside = mix_float(red_brown[k], deep[k], down * smooth_step(0.0008f, 0.0022f, furrow_wide)) * (1.0f + 0.35f * fibers) * (1.0f + 0.2f * grit);
+
+			point.color[k] = mix_float(face, inside, furrow);
+		}
+	}
+	height = 0.0022f * strip_high + 0.0012f * blotch + 0.0006f * on_sheet + 0.0004f * on_under + 0.0003f * rim + 0.0006f * fibers + 0.0002f * fine + 0.0007f * mottle + 0.00014f * floorf(5.0f * skin + 0.35f * grit) + 0.0002f * grit;
+	height += 0.0008f * splinter - 0.0012f * crack - 0.0010f * bank;
+	point.height = height - furrow * (0.0016f + 1.4f * furrow_wide);
+	point.roughness = clamp_unit(0.86f + 0.06f * furrow + 0.02f * mottle);
+	return point;
 }
 
 // A plane tree's bark's plates in one of its layers: how they are laid out
@@ -10292,7 +10191,7 @@ int main(int argument_count, char **arguments)
 			{ "bark_cypress", 1.0f, { 0.47f, 0.39f, 0.37f } },
 			{ "bark_pine", 1.0f, { 0.45f, 0.37f, 0.36f } },
 			{ "bark_spruce", 1.0f, { 0.45f, 0.40f, 0.36f } },
-			{ "bark_thuja", 0.6f, { 0.54f, 0.43f, 0.35f } },
+			{ "bark_thuja", 1.0f, { 0.64f, 0.55f, 0.47f } },
 			{ "bark_dead", 1.0f, { 0.40f, 0.30f, 0.21f } },
 			{ "bark_oak", 1.0f, { 0.56f, 0.50f, 0.44f } },
 			{ "bark_chestnut", 1.0f, { 0.50f, 0.44f, 0.37f } },
@@ -10500,7 +10399,7 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "bark_thuja") == 0)
 	{
-		ok = make_bark_thuja(&settings, &field);
+		ok = make_bark_sampled(&settings, &field, thuja_bark_sample, 0.004f, 0.35f);
 	}
 	else if (strcmp(kind, "bark_dead") == 0)
 	{
