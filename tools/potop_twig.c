@@ -6299,6 +6299,8 @@ static void draw_sunflower_head(canvas_t *canvas, random_t *random)
 	const float dark[3] = { 0.115f, 0.050f, 0.022f };
 	const float bead_brown[3] = { 0.305f, 0.215f, 0.135f };
 	const float bead_dark[3] = { 0.225f, 0.165f, 0.145f };
+	const float seed_rust[3] = { 0.400f, 0.215f, 0.100f };
+	const float seed_straw[3] = { 0.470f, 0.390f, 0.255f };
 	const float rust[3] = { 0.50f, 0.235f, 0.045f };
 	const float pollen[3] = { 0.93f, 0.71f, 0.045f };
 	float s = canvas->scale;
@@ -6355,14 +6357,22 @@ static void draw_sunflower_head(canvas_t *canvas, random_t *random)
 			float r = step * sqrtf((float)n);
 			float angle = (float)n * 2.39996323f + turn;
 			float inner = 1.0f - smooth_step(0.040f, 0.120f, r);
-			float tone = random_range(random, 0.86f, 1.14f);
+			float tone = random_range(random, 0.86f, 1.14f) * mixf(0.86f, 1.14f, hash_unit(n, 311));
 			float x = middle + sinf(angle) * r;
 			float y = middle - cosf(angle) * r;
+			float kind_of = hash_unit(n, 149);
+			float patch = fractal_noise(x * 17.0f + turn * 10.0f, y * 17.0f, 3);
 			float color[3];
 
 			for (int k = 0; k < 3; k++)
 			{
-				color[k] = mixf(bead_brown[k], bead_dark[k], inner) * tone * mixf(1.0f, 0.75f, 1.0f - smooth_step(0.0f, 0.03f, r));
+				float own = mixf(bead_brown[k], bead_dark[k], clampf(inner + 0.5f * (patch - 0.5f), 0.0f, 1.0f));
+
+				// (no two alike: some rusty, some straw, some nearly black)
+				own = mixf(own, seed_rust[k], 0.38f * smooth_step(0.62f, 0.95f, kind_of));
+				own = mixf(own, seed_straw[k], 0.30f * smooth_step(0.30f, 0.02f, kind_of));
+				own *= mixf(0.68f, 1.0f, smooth_step(0.04f, 0.24f, hash_unit(n, 577))) * mixf(1.0f, 0.80f, inner);
+				color[k] = own * tone * (0.68f + 0.64f * patch) * mixf(1.0f, 0.75f, 1.0f - smooth_step(0.0f, 0.03f, r));
 			}
 			sunflower_bead(canvas, x, y, angle + PI_F, mixf(0.0104f, 0.0175f, inner) * mixf(1.0f, 0.55f, 1.0f - smooth_step(0.0f, 0.03f, r)), mixf(0.0100f, 0.0084f, inner), 1.0f - inner, color);
 			if (inner < 0.5f && random_float(random) < 0.16f)
