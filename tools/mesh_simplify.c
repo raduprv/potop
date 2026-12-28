@@ -457,7 +457,7 @@ static int by_error(const void *a, const void *b)
 	return first < second ? -1 : (first > second ? 1 : 0);
 }
 
-size_t mesh_simplify(const object_file_vertex_t *vertices, size_t vertex_count, uint32_t *indices, uint8_t *materials, size_t triangle_count,
+static size_t simplify_piece(const object_file_vertex_t *vertices, size_t vertex_count, uint32_t *indices, uint8_t *materials, size_t triangle_count,
 	float most_off_meters, float most_texture_slip)
 {
 	simplify_t mesh = { .vertices = vertices, .indices = indices, .materials = materials, .triangle_count = triangle_count,
@@ -541,4 +541,226 @@ size_t mesh_simplify(const object_file_vertex_t *vertices, size_t vertex_count, 
 	free(mesh.fixed);
 	free(mesh.moved);
 	return mesh.triangle_count;
+}
+
+// How big a piece is: its box's sides, its surface, and what it holds
+// (round a point of its own: near enough for one that is not closed)
+typedef struct
+{
+	double sides[3];
+	double area;
+	double volume;
+} piece_size_t;
+
+static piece_size_t measure(const object_file_vertex_t *vertices, const uint32_t *indices, size_t triangle_count, point_t middle)
+{
+	piece_size_t size = { { 0.0, 0.0, 0.0 }, 0.0, 0.0 };
+	double least[3] = { 1e30, 1e30, 1e30 };
+	double most[3] = { -1e30, -1e30, -1e30 };
+
+	for (size_t t = 0; t < triangle_count; t++)
+	{
+		point_t corners[3];
+		point_t across;
+
+		for (int k = 0; k < 3; k++)
+		{
+			const float *position = vertices[indices[t * 3 + (size_t)k]].position;
+
+			for (int axis = 0; axis < 3; axis++)
+			{
+				least[axis] = fmin(least[axis], (double)position[axis]);
+				most[axis] = fmax(most[axis], (double)position[axis]);
+			}
+			corners[k] = subtract((point_t){ position[0], position[1], position[2] }, middle);
+		}
+		across = cross_product(subtract(corners[1], corners[0]), subtract(corners[2], corners[0]));
+		size.area += 0.5 * sqrt(dot_product(across, across));
+		size.volume += dot_product(corners[0], cross_product(corners[1], corners[2])) / 6.0;
+	}
+	for (int axis = 0; axis < 3 && triangle_count > 0; axis++)
+	{
+		size.sides[axis] = most[axis] - least[axis];
+	}
+	size.volume = fabs(size.volume);
+	return size;
+}
+
+// Whether a piece simplified is still about as big as it was. How far its
+// surface went says little of a thin one, a cactus's pad: its two faces are
+// next to one another, and it can go to nothing between them
+static bool as_big(const piece_size_t *now, const piece_size_t *was, double most_off)
+{
+	const double least_side = 0.86;
+	const double least_area = 0.68;
+	const double least_volume = 0.4;
+
+	for (int axis = 0; axis < 3; axis++)
+	{
+		if (now->sides[axis] < was->sides[axis] * least_side - most_off)
+		{
+			return false;
+		}
+	}
+	return now->area >= was->area * least_area && now->volume >= was->volume * least_volume;
+}
+
+static uint32_t piece_root(uint32_t *roots, uint32_t place)
+{
+	while (roots[place] != place)
+	{
+		roots[place] = roots[roots[place]];
+		place = roots[place];
+	}
+	return place;
+}
+
+size_t mesh_simplify(const object_file_vertex_t *vertices, size_t vertex_count, uint32_t *indices, uint8_t *materials, size_t triangle_count,
+	float most_off_meters, float most_texture_slip)
+{
+	// (what is smaller than this many times as far off as it may be goes, if
+	// it goes)
+	const double seen_times = 3.0;
+	const int most_tries = 16;
+	simplify_t whole = { .vertices = vertices };
+	uint32_t *roots = malloc(sizeof(uint32_t) * (vertex_count + 1));
+	uint32_t *local_of = malloc(sizeof(uint32_t) * (vertex_count + 1));
+	uint32_t *next = malloc(sizeof(uint32_t) * (triangle_count + 1));
+	uint32_t *heads = malloc(sizeof(uint32_t) * (vertex_count + 1));
+	uint32_t *tails = malloc(sizeof(uint32_t) * (vertex_count + 1));
+	uint32_t *all = malloc(sizeof(uint32_t) * (triangle_count * 3 + 1));
+	uint8_t *all_materials = malloc(triangle_count + 1);
+	uint32_t *piece = malloc(sizeof(uint32_t) * (triangle_count * 3 + 1));
+	uint32_t *tried = malloc(sizeof(uint32_t) * (triangle_count * 3 + 1));
+	uint8_t *tried_materials = malloc(triangle_count + 1);
+	uint32_t *piece_vertices = malloc(sizeof(uint32_t) * (triangle_count * 3 + 1));
+	object_file_vertex_t *local = malloc(sizeof(object_file_vertex_t) * (triangle_count * 3 + 1));
+	size_t written = 0;
+	bool ok;
+
+	whole.places = malloc(sizeof(uint32_t) * (vertex_count + 1));
+	whole.points = malloc(sizeof(point_t) * (vertex_count + 1));
+	ok = roots != NULL && local_of != NULL && next != NULL && heads != NULL && tails != NULL && all != NULL && all_materials != NULL && piece != NULL
+		&& tried != NULL && tried_materials != NULL && piece_vertices != NULL && local != NULL && whole.places != NULL && whole.points != NULL
+		&& find_places(&whole, vertex_count);
+	if (ok)
+	{
+		// Its pieces: what hangs together by its corners' places; the
+		// triangles of each in a list, in their order
+		memcpy(all, indices, sizeof(uint32_t) * triangle_count * 3);
+		memcpy(all_materials, materials, triangle_count);
+		for (size_t p = 0; p < whole.place_count; p++)
+		{
+			roots[p] = (uint32_t)p;
+			heads[p] = tails[p] = UINT32_MAX;
+		}
+		for (size_t t = 0; t < triangle_count; t++)
+		{
+			uint32_t root = piece_root(roots, whole.places[all[t * 3]]);
+
+			roots[piece_root(roots, whole.places[all[t * 3 + 1]])] = root;
+			roots[piece_root(roots, whole.places[all[t * 3 + 2]])] = root;
+		}
+		for (size_t t = 0; t < triangle_count; t++)
+		{
+			uint32_t root = piece_root(roots, whole.places[all[t * 3]]);
+
+			next[t] = UINT32_MAX;
+			if (heads[root] == UINT32_MAX)
+			{
+				heads[root] = (uint32_t)t;
+			}
+			else
+			{
+				next[tails[root]] = (uint32_t)t;
+			}
+			tails[root] = (uint32_t)t;
+		}
+		memset(local_of, 0xFF, sizeof(uint32_t) * vertex_count);
+	}
+	for (size_t p = 0; ok && p < whole.place_count; p++)
+	{
+		double most_off = (double)most_off_meters;
+		size_t count = 0;
+		size_t local_count = 0;
+		size_t left = 0;
+		piece_size_t was;
+		point_t middle;
+		bool small;
+
+		if (heads[p] == UINT32_MAX)
+		{
+			continue;
+		}
+		for (uint32_t t = heads[p]; t != UINT32_MAX; t = next[t])
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				uint32_t vertex = all[t * 3 + (uint32_t)k];
+
+				if (local_of[vertex] == UINT32_MAX)
+				{
+					local_of[vertex] = (uint32_t)local_count;
+					local[local_count] = vertices[vertex];
+					piece_vertices[local_count++] = vertex;
+				}
+				piece[count * 3 + (size_t)k] = local_of[vertex];
+			}
+			count++;
+		}
+		middle = (point_t){ local[0].position[0], local[0].position[1], local[0].position[2] };
+		was = measure(local, piece, count, middle);
+		small = sqrt(was.sides[0] * was.sides[0] + was.sides[1] * was.sides[1] + was.sides[2] * was.sides[2]) < seen_times * most_off;
+		for (int attempt = 0; attempt <= most_tries; attempt++)
+		{
+			size_t at = 0;
+			piece_size_t now;
+
+			memcpy(tried, piece, sizeof(uint32_t) * count * 3);
+			for (uint32_t t = heads[p]; t != UINT32_MAX; t = next[t])
+			{
+				tried_materials[at++] = all_materials[t];
+			}
+			if (attempt == most_tries)
+			{
+				// (as it was, then)
+				left = count;
+				break;
+			}
+			left = simplify_piece(local, local_count, tried, tried_materials, count, (float)most_off, most_texture_slip);
+			now = measure(local, tried, left, middle);
+			if (small || as_big(&now, &was, most_off))
+			{
+				break;
+			}
+			most_off *= 0.78;
+		}
+		for (size_t t = 0; t < left; t++)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				indices[written * 3 + (size_t)k] = piece_vertices[tried[t * 3 + (size_t)k]];
+			}
+			materials[written++] = tried_materials[t];
+		}
+		for (size_t v = 0; v < local_count; v++)
+		{
+			local_of[piece_vertices[v]] = UINT32_MAX;
+		}
+	}
+	free(roots);
+	free(local_of);
+	free(next);
+	free(heads);
+	free(tails);
+	free(all);
+	free(all_materials);
+	free(piece);
+	free(tried);
+	free(tried_materials);
+	free(piece_vertices);
+	free(local);
+	free(whole.places);
+	free(whole.points);
+	return ok ? written : triangle_count;
 }

@@ -14156,7 +14156,7 @@ static bool is_spine(const plant_mesh_t *mesh, const uint32_t *corners, const ce
 
 // The levels of detail of what is no tree but a solid: a stump, a log, a
 // cactus (spines: the places in the atlas of its spines' pictures,
-// spine_cards: how many cards each spine is). Each the one before
+// spine_cards: how many cards each spine is). Each the whole
 // simplified, as far as is not seen from where the game takes it up (its
 // size on screen there: objects.c, lod_base_pixels; its size as
 // objects_update_types takes it), all its materials together (no gaps where
@@ -14179,6 +14179,9 @@ static void simplify_solid(plant_mesh_t *mesh, const cell_place_t *spines, int s
 	float size;
 	uint32_t *indices;
 	uint8_t *materials;
+	uint32_t *own_indices;
+	uint8_t *own_materials;
+	size_t own_total;
 
 	for (size_t v = 0; v < mesh->vertex_count; v++)
 	{
@@ -14207,9 +14210,16 @@ static void simplify_solid(plant_mesh_t *mesh, const cell_place_t *spines, int s
 		}
 	}
 	total /= 3;
+	own_indices = checked_realloc(NULL, sizeof(uint32_t) * (total * 3 + 1));
+	own_materials = checked_realloc(NULL, total + 1);
+	memcpy(own_indices, indices, sizeof(uint32_t) * total * 3);
+	memcpy(own_materials, materials, total);
+	own_total = total;
 	for (int level = 0; level < 3; level++)
 	{
-		total = mesh_simplify(mesh->vertices, mesh->vertex_count, indices, materials, total, most_pixels_off[level] * size / level_pixels[level],
+		memcpy(indices, own_indices, sizeof(uint32_t) * own_total * 3);
+		memcpy(materials, own_materials, own_total);
+		total = mesh_simplify(mesh->vertices, mesh->vertex_count, indices, materials, own_total, most_pixels_off[level] * size / level_pixels[level],
 			texture_slip[level]);
 		for (size_t t = 0; t < total; t++)
 		{
@@ -14265,6 +14275,8 @@ static void simplify_solid(plant_mesh_t *mesh, const cell_place_t *spines, int s
 	}
 	free(indices);
 	free(materials);
+	free(own_indices);
+	free(own_materials);
 }
 
 void plant_mesh_free(plant_mesh_t *mesh)

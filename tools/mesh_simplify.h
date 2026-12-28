@@ -2,7 +2,9 @@
 // edges collapsed onto one of their two ends where that changes the shape
 // the least (quadric error metrics, Garland and Heckbert), so a level is
 // only a list of indices. Its textures stay where they are: a vertex goes
-// along the seams of its texture coordinates and materials, not across them
+// along the seams of its texture coordinates and materials, not across
+// them; and each of its pieces (what hangs together) stays about as big as
+// it was
 
 #ifndef MESH_SIMPLIFY_H
 #define MESH_SIMPLIFY_H

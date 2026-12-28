@@ -239,6 +239,23 @@ static int grow_one(plant_recipe_t *recipe, const char *data_directory, const ch
 		recipe->kind, recipe->seed, (double)mesh.height, mesh.vertex_count, mesh.index_count[PLANT_MATERIAL_TRUNK] / 3,
 		mesh.index_count[PLANT_MATERIAL_BARK] / 3, mesh.index_count[PLANT_MATERIAL_FOLIAGE] / 3, mesh.index_count[PLANT_MATERIAL_FRUIT] / 3,
 		mesh.fruit_count);
+	// (the levels its wood, or the whole of a stump or a cactus, was given)
+	{
+		size_t levels[3] = { 0, 0, 0 };
+
+		for (int m = 0; m < PLANT_MATERIAL_COUNT; m++)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				levels[k] += mesh.wood_level_count[m][k] / 3;
+			}
+		}
+		if (levels[0] > 0)
+		{
+			printf("Levels of detail 1 to 3 made: %zu, %zu, %zu triangles%s\n", levels[0], levels[1], levels[2],
+				mesh.tree ? " of its trunk and branches" : "");
+		}
+	}
 	if (!plant_write(recipe->output, &mesh, recipe, atlas, data_directory))
 	{
 		plant_mesh_free(&mesh);
