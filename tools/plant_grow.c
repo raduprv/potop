@@ -13222,6 +13222,41 @@ static void grow_from_seed(plant_t *plant, const plant_recipe_t *recipe)
 	}
 }
 
+// Cards in another order: each next one the farthest from all those before
+// it (the first in the order stays), so that any first part of them is
+// spread evenly over the plant. middles: the first card's middle, stride
+// bytes from one card's to the next one's
+static void spread_cards(size_t card_count, uint32_t *order, const vec3 *middles, size_t stride)
+{
+	float *nearest = checked_realloc(NULL, sizeof(float) * (card_count > 0 ? card_count : 1));
+
+	for (size_t c = 0; c < card_count; c++)
+	{
+		nearest[c] = 1e30f;
+	}
+	for (size_t at = 0; at + 1 < card_count; at++)
+	{
+		vec3 last = *(const vec3 *)((const char *)middles + stride * order[at]);
+		size_t farthest = at + 1;
+		uint32_t swap;
+
+		for (size_t c = at + 1; c < card_count; c++)
+		{
+			vec3 middle = *(const vec3 *)((const char *)middles + stride * order[c]);
+			float x = middle.x - last.x;
+			float y = middle.y - last.y;
+			float z = middle.z - last.z;
+
+			nearest[order[c]] = fminf(nearest[order[c]], x * x + y * y + z * z);
+			farthest = nearest[order[c]] > nearest[order[farthest]] ? c : farthest;
+		}
+		swap = order[at + 1];
+		order[at + 1] = order[farthest];
+		order[farthest] = swap;
+	}
+	free(nearest);
+}
+
 // A level of detail of its own (a recipe's lod1 .., level 0 ..): the tree
 // grown again from before (as it was before it grew) at that level
 // (lod_tube: its wood), then of it: the bark's branches up to the level's
@@ -13231,8 +13266,10 @@ static void grow_from_seed(plant_t *plant, const plant_recipe_t *recipe)
 // of a nearer one's), each kept one that much larger from its foot; only
 // the vertices used, in mesh_out->lod_meshes[level]. Its vertices are
 // numbered as the whole plant's (lod_tube's padding): its foliage and fruit
-// are the whole plant's own, lit as they are in its crown
-static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int level, plant_mesh_t *mesh_out)
+// are the whole plant's own, lit as they are in its crown. spread (a small
+// plant's, small_plant_lods): the cards kept spread evenly over it, not the
+// most open ones (seen through: with those alone its middle goes empty)
+static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int level, bool spread, plant_mesh_t *mesh_out)
 {
 	static plant_t grown;
 	const plant_lod_t *lod = &recipe->lods[level];
@@ -13340,6 +13377,7 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 			size_t end_quad;
 			float openness;
 			uint32_t order;
+			vec3 middle;                   // where the whole plant has it
 		} lod_card_t;
 		size_t quads = mesh->index_count[MATERIAL_FOLIAGE] / 6;
 		uint32_t *indices = mesh->indices[MATERIAL_FOLIAGE];
@@ -13357,6 +13395,7 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 		{
 			lod_card_t *card = &cards[card_count];
 			float openness_sum = 0.0f;
+			vec3 middle_sum = v3(0.0f, 0.0f, 0.0f);
 			int counted = 0;
 
 			card->first_quad = quad;
@@ -13397,10 +13436,12 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 				if (v < mesh_out->vertex_count && v < mesh->vertex_count && fabsf(mesh->vertices[v].tangent[3]) > 1e-6f)
 				{
 					openness_sum += mesh_out->vertices[v].tangent[3] / mesh->vertices[v].tangent[3] + 0.25f * mesh_out->plant_vertices[v].extra;
+					middle_sum = add(middle_sum, v3(mesh_out->vertices[v].position[0], mesh_out->vertices[v].position[1], mesh_out->vertices[v].position[2]));
 					counted++;
 				}
 			}
 			card->openness = counted > 0 ? openness_sum / (float)counted : 0.0f;
+			card->middle = scale(middle_sum, 1.0f / (float)(counted > 0 ? counted : 1));
 			card->order = (uint32_t)card_count;
 			by_openness[card_count] = (uint32_t)card_count;
 			card_count++;
@@ -13428,6 +13469,10 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 			}
 			memcpy(by_openness, merged, sizeof(uint32_t) * card_count);
 			free(merged);
+		}
+		if (spread)
+		{
+			spread_cards(card_count, by_openness, &cards[0].middle, sizeof(lod_card_t));
 		}
 		{
 			size_t keep_count = (size_t)lroundf((float)card_count * share);
@@ -13482,6 +13527,31 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 					}
 				}
 				foot = scale(foot, 1.0f / (float)(feet > 0 ? feet : 1));
+				// (a small plant's: from near its tip, into the crown, not
+				// out of it: the outline stays)
+				if (spread)
+				{
+					float most_along = -1.0f;
+					vec3 tip = v3(0.0f, 0.0f, 0.0f);
+					int tips = 0;
+
+					for (size_t i = unit_at; i < unit_end; i++)
+					{
+						most_along = fmaxf(most_along, mesh_out->plant_vertices[kept_indices[i]].along);
+					}
+					for (size_t i = unit_at; i < unit_end; i++)
+					{
+						uint32_t v = kept_indices[i];
+
+						if (mesh_out->plant_vertices[v].along >= most_along - 0.02f)
+						{
+							tip = add(tip, v3(mesh_out->vertices[v].position[0], mesh_out->vertices[v].position[1], mesh_out->vertices[v].position[2]));
+							tips++;
+						}
+					}
+					tip = scale(tip, 1.0f / (float)(tips > 0 ? tips : 1));
+					foot = add(scale(foot, 0.15f), scale(tip, 0.85f));
+				}
 				// (a vertex used by many of its quads: the same each time)
 				for (size_t i = unit_at; i < unit_end; i++)
 				{
@@ -13572,6 +13642,37 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 }
 
 static void halve_wood(plant_mesh_t *mesh);
+
+// A bush, a low creeping shrub, a young tree (up to so high), its recipe
+// giving no levels of detail: levels of their own all the same, by its size
+// on screen (no distances). Fewer cards at each, those that are left larger,
+// so that they cover about as much; its wood of fewer sides, its finest
+// branches gone from the second on
+#define SMALL_PLANT_METERS 4.0f
+
+static void small_plant_lods(plant_recipe_t *recipe, int branch_levels)
+{
+	static const float foliage[PLANT_LOD_LEVELS] = { 0.75f, 0.5f, 0.3f };
+	static const float card_scale[PLANT_LOD_LEVELS] = { 1.1f, 1.28f, 1.55f };
+	static const int sides[PLANT_LOD_LEVELS] = { 4, 3, 3 };
+	static const int trunk_sides[PLANT_LOD_LEVELS] = { 6, 4, 3 };
+	static const float segments[PLANT_LOD_LEVELS] = { 0.6f, 0.4f, 0.3f };
+
+	for (int k = 0; k < PLANT_LOD_LEVELS; k++)
+	{
+		plant_lod_t *lod = &recipe->lods[k];
+
+		plant_lod_defaults(lod);
+		lod->distance_meters = 0.0f;
+		lod->branch_levels = branch_levels - k > 1 ? branch_levels - k : 1;
+		lod->sides = sides[k];
+		lod->trunk_sides = trunk_sides[k];
+		lod->segments = segments[k];
+		lod->foliage = foliage[k];
+		lod->card_scale = card_scale[k];
+	}
+	recipe->lod_count = PLANT_LOD_LEVELS;
+}
 static void simplify_solid(plant_mesh_t *mesh, const cell_place_t *spines, int spine_places, int spine_cards);
 
 bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_mesh_t *mesh_out)
@@ -13986,13 +14087,26 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	// given than three: the last given stands for the rest too (never
 	// reached: so far off it is its picture), the shadows' coarsest
 	// included
-	if (kind.shape == SHAPE_TREE && recipe->lod_count > 0)
+	if (kind.shape == SHAPE_TREE && recipe->lod_count == 0 && plant.height <= SMALL_PLANT_METERS)
+	{
+		static plant_recipe_t with_levels;
+
+		with_levels = *recipe;
+		small_plant_lods(&with_levels, kind.levels);
+		for (int level = 0; level < PLANT_LOD_LEVELS; level++)
+		{
+			grow_lod(&before_growing, &with_levels, level, true, mesh_out);
+		}
+		mesh_out->lod_mesh_count = PLANT_LOD_LEVELS;
+		mesh_out->lods_by_size = true;
+	}
+	else if (kind.shape == SHAPE_TREE && recipe->lod_count > 0)
 	{
 		int given = recipe->lod_count < PLANT_LOD_LEVELS ? recipe->lod_count : PLANT_LOD_LEVELS;
 
 		for (int level = 0; level < given; level++)
 		{
-			grow_lod(&before_growing, recipe, level, mesh_out);
+			grow_lod(&before_growing, recipe, level, false, mesh_out);
 		}
 		mesh_out->lod_mesh_count = given;
 	}
@@ -15153,7 +15267,7 @@ static void inner_from_plant(const plant_mesh_t *mesh, const plant_recipe_t *rec
 			float meters = k < mesh->lod_mesh_count ? mesh->lod_meshes[k].distance_meters : 1e9f;
 
 			least_meters = fmaxf(least_meters, fmaxf(meters, 0.01f));
-			inner->lod_meters[k] = least_meters;
+			inner->lod_meters[k] = mesh->lods_by_size ? 0.0f : least_meters;
 		}
 		inner->vertices = parts->vertices[0];
 		inner->vertex_count = vertex_count;

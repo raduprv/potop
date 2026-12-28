@@ -655,6 +655,7 @@ typedef struct
 	// own vertices and triangles (on the heap; lod_mesh_count 0: none, the
 	// old way above); written after the whole plant (OBJECT_MATERIAL_LOD_MESHES)
 	int lod_mesh_count;
+	bool lods_by_size;                 // made by themselves (a small plant's), no distances: each from its size on screen, as the game has it
 	struct
 	{
 		object_file_vertex_t *vertices;

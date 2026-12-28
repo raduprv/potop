@@ -1152,6 +1152,11 @@ static int lod_wanted(const editor_t *editor)
 	{
 		return 0;
 	}
+	// (made by themselves, no distances: the one picked with the old way's)
+	if (editor->mesh.lods_by_size)
+	{
+		return SDL_clamp(editor->detail, 0, editor->mesh.lod_mesh_count);
+	}
 	if (!editor->lod_by_distance)
 	{
 		return SDL_clamp(editor->lod_shown, 0, editor->mesh.lod_mesh_count);
@@ -1267,6 +1272,29 @@ static void far_leaves_section(editor_t *editor, struct nk_context *context)
 			{
 				editor->detail = k;
 			}
+		}
+	}
+	// (a small plant's, made by themselves: what each draws)
+	if (editor->mesh_ok && editor->mesh.lods_by_size)
+	{
+		nk_layout_row_dynamic(context, ROW, 1);
+		label(context, "  A small plant: its levels made by themselves");
+		for (int k = 0; k <= editor->mesh.lod_mesh_count; k++)
+		{
+			char text[96];
+			size_t wood;
+			size_t cards;
+
+			lod_counts(editor, k, &wood, &cards);
+			if (k == 0)
+			{
+				SDL_snprintf(text, sizeof(text), "  whole: %zu wood triangles, %zu cards", wood, cards);
+			}
+			else
+			{
+				SDL_snprintf(text, sizeof(text), "  LOD %d: %zu wood triangles, %zu cards", k, wood, cards);
+			}
+			label(context, text);
 		}
 	}
 }
