@@ -330,6 +330,9 @@ void object_texture_cache_stream_statistics(const object_texture_cache_t *cache,
 // Whether there is a file to load it from
 bool object_model_file_exists(const char *relative_path);
 bool object_model_load(object_model_t *model, const char *relative_path, object_texture_cache_t *cache);
+// For now, a timer: to the log, how long the trees for rays (bvh) of the
+// models loaded since the last time this was asked took to build
+void object_model_tell_ray_trees(void);
 // Frees the model's buffers; the textures belong to the cache
 void object_model_destroy(object_model_t *model);
 // Its buffers on the card let go, the model kept (what it was made with

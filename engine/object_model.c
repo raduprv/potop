@@ -2010,9 +2010,40 @@ static bool solid_triangles_first(object_model_t *model)
 
 // The tree of boxes over the triangles rays go through. Without it (no
 // memory) a ray looks at every triangle
-static void build_ray_tree(object_model_t *model)
+// (for now: how long these trees take, all of them, for the log:
+// object_model_tell_ray_trees)
+static double ray_trees_seconds;
+static double ray_trees_slowest_seconds;
+static int64_t ray_trees_triangles;
+static int ray_trees_count;
+static char ray_trees_slowest[OBJECT_MODEL_NAME_LENGTH];
+
+static void build_ray_tree(object_model_t *model, const char *name)
 {
+	uint64_t start = SDL_GetPerformanceCounter();
+	double seconds;
+
 	mesh_bvh_build(&model->bvh, model->collision_positions, model->collision_indices, model->pick_index_count / 3);
+	seconds = (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency();
+	ray_trees_seconds += seconds;
+	ray_trees_triangles += model->pick_index_count / 3;
+	ray_trees_count++;
+	if (seconds > ray_trees_slowest_seconds)
+	{
+		ray_trees_slowest_seconds = seconds;
+		SDL_strlcpy(ray_trees_slowest, name, sizeof(ray_trees_slowest));
+	}
+}
+
+void object_model_tell_ray_trees(void)
+{
+	SDL_Log("Startup: the models' ray trees (BVH): %.3f s in all, %d models, %.2f M triangles; the slowest '%s', %.0f ms", ray_trees_seconds, ray_trees_count,
+		(double)ray_trees_triangles / 1e6, ray_trees_slowest, 1000.0 * ray_trees_slowest_seconds);
+	ray_trees_seconds = 0.0;
+	ray_trees_slowest_seconds = 0.0;
+	ray_trees_triangles = 0;
+	ray_trees_count = 0;
+	ray_trees_slowest[0] = '\0';
 }
 
 // The materials that are only collision shapes (OBJECT_MATERIAL_COLLISION_ONLY),
@@ -2648,7 +2679,7 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 	{
 		FAIL("Out of memory loading '%s'", relative_path);
 	}
-	build_ray_tree(model);
+	build_ray_tree(model, relative_path);
 	drop_collision_only_materials(model);
 	// (a test: POTOP_SORT_FOLIAGE)
 	if (plant_vertices != NULL)
@@ -2977,7 +3008,7 @@ static bool load_e3d(object_model_t *model, const char *relative_path, object_te
 	{
 		FAIL("Out of memory loading '%s'", relative_path);
 	}
-	build_ray_tree(model);
+	build_ray_tree(model, relative_path);
 
 	// Tangents: .e3d has none the game reads (they would only matter for a
 	// normal map, which it does not have either; made all the same, so

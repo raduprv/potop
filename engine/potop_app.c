@@ -997,6 +997,8 @@ static void get_ready(potop_t *potop)
 	}
 	SDL_Log("Startup: Getting ready: %.2f s, %d frames behind the loading screen%s", (double)(SDL_GetPerformanceCounter() - start) / frequency, frames,
 		steady < READY_STEADY_FRAMES ? " (not all done: went on without)" : "");
+	SDL_Log("Startup: the objects' models: %d loaded so far, %.2f s in all (textures and ray trees in it)", world->objects.models_loaded, world->objects.models_seconds);
+	object_model_tell_ray_trees();
 	// (the mouse moved meanwhile: not a turn of the head all at once)
 	SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);
 	// (the time it took is none of the game's)
