@@ -711,7 +711,9 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 			vec4 levels = models[MODEL_WORDS * model + 2u];
 			float distance = max(length(placement.xyz - eye.xyz), 0.01);
 			uint seen = 0u;
-			float wood = wood_factor(cell_word, placement.xyz, models[MODEL_WORDS * model].z * placement.w);
+			// (off for now, TODO.md's "Trees in a wood")
+			// float wood = wood_factor(cell_word, placement.xyz, models[MODEL_WORDS * model].z * placement.w);
+			float wood = 1.0;
 
 			if (levels.x > 2.5)
 			{

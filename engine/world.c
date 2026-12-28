@@ -437,7 +437,8 @@ bool world_generate(world_t *world, uint32_t seed)
 			populate_map(&world->objects, &world->terrain, &world->water, &world->settings->objects);
 			layouts_populate_map(&world->layouts, &world->objects, &world->terrain, &world->water, &world->settings->objects);
 		}
-		objects_find_woods(&world->objects);
+		// (off for now, TODO.md's "Trees in a wood")
+		// objects_find_woods(&world->objects);
 		material_map_restamp(&world->terrain, &world->objects);
 		physics_reset(&world->physics, &world->objects, &world->terrain);
 	}
@@ -796,7 +797,8 @@ bool world_load(world_t *world, session_t *session, const char *path, map_file_i
 	}
 	// (what the game can do something with, it says again for this map)
 	objects_clear_interactive(&world->objects);
-	objects_find_woods(&world->objects);
+	// (off for now, TODO.md's "Trees in a wood")
+	// objects_find_woods(&world->objects);
 	physics_reset(&world->physics, &world->objects, &world->terrain);
 	navigation_forget(&world->navigation, &world->terrain, &world->objects);
 	fog_forget(&world->fog);

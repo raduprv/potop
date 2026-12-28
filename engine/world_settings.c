@@ -169,7 +169,8 @@ void world_regrow_categories(world_t *world, uint32_t category_mask)
 	// (each time elsewhere: the same seed grew the same trees again)
 	world->regrow_count++;
 	populate_map_categories(&world->objects, &world->terrain, &world->water, &world->settings->objects, category_mask, world->regrow_count);
-	objects_find_woods(&world->objects);
+	// (off for now, TODO.md's "Trees in a wood")
+	// objects_find_woods(&world->objects);
 	material_map_restamp(&world->terrain, &world->objects);
 	// (the light round the eye was worked out under what stood there before)
 	world->ray_scene.made = false;

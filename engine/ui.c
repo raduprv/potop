@@ -1688,8 +1688,9 @@ static const ui_setting_t ui_settings[] = {
 		"Nothing, however small, leaves its full detail nearer than this; its coarser levels follow 2.5 and 6 times as far (0: by its size on screen alone)" },
 	{ TAB_OBJECTS, "objects", "lod_foliage_kept", "Far foliage kept", 0.1f, 1, 0.05f, EFFECT_LIVE, "%.2f", NULL,
 		"The share of a far tree's twigs and leaves drawn (1: all); thinned out evenly" },
-	{ TAB_OBJECTS, "objects", "wood_lod_nearer", "In a wood, simpler nearer", 1, 4, 0.05f, EFFECT_LIVE, "%.2fx", NULL,
-		"A tree with others beside it goes to its levels of detail 2 and 3 so many times nearer (1: as one alone); not at the wood's edge, nor seen from well above" },
+	// (off for now, TODO.md's "Trees in a wood")
+	// { TAB_OBJECTS, "objects", "wood_lod_nearer", "In a wood, simpler nearer", 1, 4, 0.05f, EFFECT_LIVE, "%.2fx", NULL,
+	// "A tree with others beside it goes to its levels of detail 2 and 3 so many times nearer (1: as one alone); not at the wood's edge, nor seen from well above" },
 	{ TAB_OBJECTS, "objects", "prop_lod_pixels", "Rocks' detail off by", 0.1f, 4, 0.05f, EFFECT_LIVE, "%.2f px", NULL,
 		"Rocks and walls made by potop_prop switch to a simpler level once it would be off by less than this on screen (lower: finer, the simpler ones only farther away)" },
 	{ TAB_OBJECTS, "objects", "cull_shrink", "Culling box smaller by", 0.0f, 0.3f, 0.01f, EFFECT_LIVE, "%.2f", NULL,

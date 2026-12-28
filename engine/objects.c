@@ -7071,7 +7071,9 @@ static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum
 	// at least level 1 (the finest branches' shadows are lost in the
 	// leaves'), the far one at level 2
 	uniforms.lod[0] = objects->lod_enabled ? objects->lod_factor * detail : 0.0f;
-	uniforms.lod[1] = SDL_clamp(objects->wood_lod_nearer, 1.0f, 4.0f);
+	// (off for now, TODO.md's "Trees in a wood")
+	// uniforms.lod[1] = SDL_clamp(objects->wood_lod_nearer, 1.0f, 4.0f);
+	uniforms.lod[1] = 1.0f;
 	uniforms.lod[2] = !objects->lod_enabled ? 0.0f : (pass == PASS_FAR_SHADOW ? 2.0f : (pass_kind(pass) == PASS_NEAR_SHADOW ? 1.0f : 0.0f));
 	uniforms.lod[3] = SDL_clamp(objects->lod_foliage_kept, 0.05f, 1.0f);
 	for (int k = 0; k < 3; k++)
@@ -9410,7 +9412,9 @@ static float wood_factor(const objects_t *objects, const object_instance_t *inst
 	float x = eye.x - instance->x;
 	float z = eye.z - instance->z;
 	float away = SDL_max(SDL_sqrtf(x * x + z * z), 0.01f);
-	float most = SDL_clamp(objects->wood_lod_nearer, 1.0f, 4.0f);
+	// (off for now, TODO.md's "Trees in a wood")
+	// float most = SDL_clamp(objects->wood_lod_nearer, 1.0f, 4.0f);
+	float most = 1.0f;
 	uint8_t asked = (uint8_t)((x > 0.38f * away ? 1u : 0u) | (x < -0.38f * away ? 2u : 0u) | (z > 0.38f * away ? 4u : 0u) | (z < -0.38f * away ? 8u : 0u));
 	float steep;
 

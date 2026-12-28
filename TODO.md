@@ -501,6 +501,15 @@ things come first.
 - The bear: its fur's shells draw the whole skin (67 thousand triangles)
   again each; the shells on a coarse mesh, and levels of detail for animals.
 
+## Trees in a wood, simpler nearer: off for now (28 Dec)
+
+- A tree with others beside it went to its levels 2 and 3 1.7 times nearer
+  (objects.wood_lod_nearer), also where objects.ini's lod_meters gave the
+  distances: 150 m asked, 88 m seen. Commented out, all of it still there
+  (objects_cull.comp's wood_factor, objects.c's, objects_find_woods' calls,
+  the slider in settings_window.c and ui.c), till it is done properly: what
+  lod_meters says kept to, or told apart (a factor a type).
+
 ## Which way an object is seen from at all, by rays (talked over 28 Dec; Radu's idea)
 
 A console command (visibility bake) on a card with rays, saved with the map

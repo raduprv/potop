@@ -178,7 +178,8 @@ void world_populate(world_t *world, bool plant)
 		layouts_populate_map(&world->layouts, &world->objects, &world->terrain, &world->water, &world->settings->objects);
 		material_map_restamp(&world->terrain, &world->objects);
 	}
-	objects_find_woods(&world->objects);
+	// (off for now, TODO.md's "Trees in a wood")
+	// objects_find_woods(&world->objects);
 	world_progress(world, "Every object into the physics", 0.98f);
 	physics_reset(&world->physics, &world->objects, &world->terrain);
 	world_progress(world, "Finding the paths", 0.98f);
