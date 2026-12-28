@@ -82,12 +82,12 @@
 //           in long flakes along the grain, their edges frayed and pale,
 //           brown where the wood under is newly bare (--splinters)
 //   bark_cypress  a bald cypress's bark, wrapping round a trunk (across
-//           the picture round it, down it up the trunk): fibrous strips
-//           shingled up it, frayed at their edges, a crust on their faces,
-//           the worn browner patches finely crazed, the inner bark's red in
-//           the grooves and where a strand has peeled, loose strips lying
-//           over the rest with their shadows, lichen crusts (--moss) (and
-//           NAME_height.png, NAME_arm.png)
+//           the picture round it, down it up the trunk): long thin strips
+//           torn at their edges and ends, shingled over one another, ocher
+//           and red brown splinters in the grooves between, gray faces
+//           flaking in sheets, some pale, the inner bark's salmon red where
+//           a piece came off, a little moss (--moss) (and NAME_height.png,
+//           NAME_arm.png)
 //   terracotta  fired clay, a roof tile's own (each tile cuts its piece
 //           out of it): the kiln's red, patches burnt darker or fired pale,
 //           the sand's grain, pinholes, a faint white bloom of lime and soot
@@ -5910,13 +5910,6 @@ static bool make_old_timber(const texture_settings_t *settings, field_t *field)
 // ---------------------------------------------------------------------------
 // Bark. The picture wraps round a trunk: across it round the trunk (u), down
 // it along the trunk (v), tiling both ways.
-//
-// A bald cypress's (Taxodium distichum), and its kin's: fibrous, in long
-// narrow strips up the trunk, each a lens drawn out to a point at both ends,
-// lying over its neighbours' edges as shingles do; between and under them
-// the inner bark, fresh red brown where a strip has come away; the strips'
-// faces weathered to a mauve gray brown, crusted with pale gray green
-// lichen in patches; here and there a strip's edge lifted, curling off.
 
 typedef struct
 {
@@ -5975,139 +5968,243 @@ static bark_strand_t bark_strands(float u, float v, float meters, float width, f
 	return strand;
 }
 
+// A torn line's jags along it, -1..1: straight between points a step
+// apart, those at random, and again finer, half and a quarter as far (at:
+// in steps; line: which line's)
+static float torn_line(float at, int line, uint32_t seed)
+{
+	float sum = 0.0f;
+	float amplitude = 0.55f;
+
+	for (int octave = 0; octave < 4; octave++)
+	{
+		float cell = floorf(at);
+		float within = at - cell;
+
+		sum += amplitude * (mix_float(hash_unit((int)cell, line, seed + (uint32_t)octave), hash_unit((int)cell + 1, line, seed + (uint32_t)octave), within) * 2.0f - 1.0f);
+		at = at * 2.3f + 11.7f;
+		amplitude *= 0.55f;
+	}
+	return sum;
+}
+
+// A bald cypress's bark's strips, at a point: how far inside its outline
+// (meters, below 0 outside), across it and up it, and its own numbers
+typedef struct
+{
+	float inside;
+	float across;                  // -1 its left edge .. 1 its right one
+	float along;                   // -1 its upper end .. 1 its lower one
+	float layer;                   // which lies over which (the higher)
+	float height;
+	float free;                    // 0 where it grows out of what is under it (its upper end) .. 1 standing off it
+	float id;                      // 0..1, its own
+} bark_strip_t;
+
+// The strip of a cell of the grid (ix, iy: its number, not yet wrapped;
+// across and down cells of them), at (u, v): long and narrow, its edges
+// torn, each its own way; its ends torn into points, its fibers broken off
+// each at its own length; its lower end, and one of its sides, off the
+// trunk. thick: how high the topmost stand (meters)
+static bark_strip_t cypress_strip(float u, float v, int ix, int iy, int across, int down, float meters, float thick, uint32_t seed)
+{
+	int gx = wrap_index(ix, across);
+	int gy = wrap_index(iy, down);
+	int line = gy * across + gx;
+	float cell_wide = meters / (float)across;
+	float cell_high = meters / (float)down;
+	// (every column at its own height)
+	float cx = ((float)ix + 0.5f + (hash_unit(gx, gy, seed) - 0.5f) * 0.9f) * cell_wide;
+	float cy = ((float)iy + hash_unit(gx, 77, seed + 20u) + (hash_unit(gx, gy, seed + 1u) - 0.5f) * 0.6f) * cell_high;
+	float wide = hash_unit(gx, gy, seed + 2u);
+	float half_wide = cell_wide * (0.4f + 0.85f * wide * wide);
+	float half_high = cell_high * (0.45f + 0.75f * hash_unit(gx, gy, seed + 3u));
+	float lean = (hash_unit(gx, gy, seed + 4u) - 0.5f) * 0.26f;
+	float px = u * meters - cx;
+	float py = v * meters - cy;
+	bark_strip_t strip = { .inside = -1.0f, .layer = hash_unit(gx, gy, seed + 7u) };
+	float along = py / half_high;
+	float x = px + py * lean;
+	float left;
+	float right;
+	float to_end;
+
+	if (fabsf(py) > half_high * 1.35f || fabsf(x) > half_wide * 1.8f)
+	{
+		return strip;
+	}
+	// (each side narrows to the ends on its own: a slanted, uneven point)
+	{
+		float narrow = powf(clamp_unit(fabsf(along)), 2.5f + (along > 0.0f ? 9.0f : 4.0f) * hash_unit(gx, gy, seed + (along > 0.0f ? 5u : 6u)));
+		float slant = hash_unit(gx, gy, seed + (along > 0.0f ? 11u : 12u));
+		float step = 0.55f * cell_wide + 0.004f;
+
+		left = half_wide * (1.0f - 1.5f * slant * narrow + 0.36f * torn_line(py / step * 0.4f, line * 2, seed + 30u));
+		right = half_wide * (1.0f - 1.5f * (1.0f - slant) * narrow + 0.36f * torn_line(py / step * 0.4f, line * 2 + 1, seed + 30u));
+		to_end = half_high * (1.0f + 0.3f * torn_line(x / (0.22f * cell_wide), line, seed + 40u)) - fabsf(py);
+	}
+	strip.inside = fminf(fminf(x + left, right - x), to_end);
+	strip.across = clamp_unit((x + left) / fmaxf(left + right, 0.001f)) * 2.0f - 1.0f;
+	strip.along = along;
+	strip.id = hash_unit(gx, gy, seed + 8u);
+	strip.free = smooth_step(-1.0f, -0.35f, along);
+	{
+		float lift = smooth_step(0.2f, 1.0f, along) * hash_unit(gx, gy, seed + 9u);
+		float side = clamp_unit(0.5f + 0.5f * strip.across * (hash_unit(gx, gy, seed + 10u) < 0.5f ? -1.0f : 1.0f));
+
+		strip.height = thick * (0.7f * strip.layer * (0.35f + 0.65f * strip.free) + 0.35f * lift * lift + 0.2f * side * side);
+	}
+	return strip;
+}
+
+// The topmost strip of a grid of them at (u, v); shadow: how much what
+// stands over it near by keeps the light off it (0..1)
+static bark_strip_t cypress_top_strip(float u, float v, int across, int down, float meters, float thick, uint32_t seed, float *shadow)
+{
+	int ix = (int)floorf(u * (float)across);
+	int iy = (int)floorf(v * (float)down);
+	bark_strip_t near_ones[35];
+	bark_strip_t top = { .inside = -1.0f, .layer = -1.0f };
+
+	for (int n = 0; n < 35; n++)
+	{
+		near_ones[n] = cypress_strip(u, v, ix + n % 7 - 3, iy + n / 7 - 2, across, down, meters, thick, seed);
+		if (near_ones[n].inside > 0.0f && near_ones[n].layer > top.layer)
+		{
+			top = near_ones[n];
+		}
+	}
+	*shadow = 0.0f;
+	for (int n = 0; n < 35; n++)
+	{
+		float over = (near_ones[n].height - top.height) * near_ones[n].free;
+
+		if (near_ones[n].layer > top.layer && over > 0.0f && near_ones[n].inside <= 0.0f)
+		{
+			float share = clamp_unit(1.0f + near_ones[n].inside / (0.0004f + 0.75f * over));
+
+			*shadow = fmaxf(*shadow, share * share * clamp_unit(over / (0.75f * thick)));
+		}
+	}
+	return top;
+}
+
+// A bald cypress's bark, and its kin's (Taxodium distichum; after
+// photographs of one): thin strips up the trunk, a finger or two wide, a
+// hand or a forearm long, lying over one another many deep as shingles do;
+// their edges and ends torn, coming off; between them, narrow, the torn
+// edges of the sheets under them, ocher and red brown, dark; their faces
+// weathered gray, mauve here, olive there, flaking in thin sheets, finely
+// fibrous and pitted, a few pale and smooth; the inner bark salmon red
+// where a piece came off not long ago; a little moss in the grooves
+// (lichen_amount: how much)
 static bark_point_t cypress_bark_sample(float meters, uint32_t seed, float lichen_amount, float x, float y)
 {
 	float u = x / meters;
 	float v = y / meters;
 	bark_point_t point;
-	// The strips (a few centimeters wide, a forearm long) and the strands
-	// they split into (a centimeter: only where one has peeled)
-	bark_strand_t strip = bark_strands(u, v, meters, 0.05f, 0.5f, 1.8f, 0.16f, seed + 100u);
-	bark_strand_t strand = bark_strands(u, v, meters, 0.012f, 0.16f, 1.2f, 0.12f, seed + 200u);
-	// Loose strips: narrow ones come away, lying over the others (only
-	// some lenses of their own layer there), each casting a shadow beside
-	// and below it (the light from the upper left)
-	bark_strand_t loose = bark_strands(u, v, meters, 0.03f, 0.35f, 2.4f, 0.22f, seed + 500u);
-	bark_strand_t loose_shadow = bark_strands(u - 0.004f / meters, v - 0.006f / meters, meters, 0.03f, 0.35f, 2.4f, 0.22f, seed + 500u);
-	float loose_here = smooth_step(0.82f, 0.86f, loose.id);
-	// (its own crust and grain, as rough as the rest)
-	float loose_grain = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), 4, 0.65f, seed + 503u);
-	float on_loose = loose_here * smooth_step(0.18f, 0.3f, loose.inside) * smooth_step(0.04f, 0.14f, fminf(loose.along, 1.0f - loose.along));
-	float shadow = smooth_step(0.82f, 0.86f, loose_shadow.id) * smooth_step(0.1f, 0.3f, loose_shadow.inside)
-		* smooth_step(0.04f, 0.14f, fminf(loose_shadow.along, 1.0f - loose_shadow.along)) * (1.0f - on_loose);
-	// (the strips' skin: no combed fibers, a crust of small scales and
-	// flakes, mottled, only a little drawn out up the trunk)
-	// (fine ridges every which way, a hair drawn up the trunk: a crust's
-	// little scales and cracks, no pattern of cells)
-	float scale_edge = 1.0f - fabsf(tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.008f), 16.0f), 3, 0.55f, seed + 300u)) * 3.0f;
-	float flakes = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.01f), 16.0f), 3, 0.6f, seed + 301u);
-	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.025f), 16.0f), 4, 0.6f, seed + 302u);
-	float on_strip = smooth_step(-0.02f, 0.03f, strip.inside);
-	// (its edge: a band a few millimeters in where it thins, broken, its
-	// fibers torn and pale; the side lying over its neighbour a lip curled
-	// up a little, a wall of its thickness showing, darker)
-	float edge_band = smooth_step(0.0f, 0.03f, strip.inside) * (1.0f - smooth_step(0.05f, 0.22f, strip.inside));
-	float edge_noise = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), (int)fmaxf(roundf(meters / 0.025f), 8.0f), 2, seed + 30u);
-	float torn = edge_band * smooth_step(-0.1f, 0.3f, edge_noise);
-	float over_edge = (strip.id < 0.5f ? -strip.across : strip.across) > 0.0f ? 1.0f : 0.0f;
-	// (each strip's face cupped and rumpled, not flat: low across its
-	// middle on some, bulging on others, wavy along)
-	float rumple = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), (int)fmaxf(roundf(meters / 0.09f), 4.0f), 3, seed + 31u);
-	float cup = (hash_unit((int)(strip.id * 9973.0f), 1, seed + 32u) - 0.5f) * (1.0f - strip.across * strip.across);
-	// (the groove between strips: narrow, its bottom dark; a lens's end
-	// a fine break across, not a gap)
-	float groove = (1.0f - smooth_step(-0.1f, 0.02f, strip.inside)) * (0.6f + 0.4f * smooth_step(0.05f, 0.2f, fminf(strip.along, 1.0f - strip.along)));
-	float fiber_groove = smooth_step(0.55f, 0.95f, scale_edge);
-	// Weathering: the strips' outer layers gray, worn off here and there
-	// to the browner, pinker layer under, and to the inner bark's red
-	// along some strands (where a strand has peeled)
-	float worn = 0.6f * smooth_step(0.05f, 0.45f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), 4, 0.6f, seed + 10u)
-		+ 0.4f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.25f), 2.0f), 3, 0.6f, seed + 19u));
-	// (the worn, browner patches: a fine crazing of small plates, a few
-	// millimeters, each its own tone, hairline cracks between them)
-	int plate_x;
-	int plate_y;
-	float plate_edge = tiling_cell_edge(u, v, (int)fmaxf(roundf(meters / 0.009f), 16.0f), 0.95f, seed + 400u, &plate_x, &plate_y);
-	float plate_tone = hash_unit(plate_x, plate_y, seed + 401u);
-	float crazed = smooth_step(0.15f, 0.45f, worn) * on_strip;
-	float plate_crack = (1.0f - smooth_step(0.0f, 0.06f, plate_edge)) * crazed;
-	float peeled = smooth_step(0.9f, 0.97f, strand.id) * smooth_step(0.1f, 0.3f, strand.along) * (1.0f - smooth_step(0.7f, 0.9f, strand.along));
-	float tone = 0.85f + 0.3f * strip.id;
-	float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.12f), 4.0f), 5, 0.62f, seed + 11u);
-	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), 2, 0.6f, seed + 12u);
-	float dust = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 16.0f), 3, 0.6f, seed + 13u);
-	// Lichen: crusts in big patches with ragged edges, granular inside,
-	// pale gray green, some spots more blue gray, a few yellow; thin over
-	// the grooves (it follows the surface)
-	float patches = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.35f), 2.0f), 6, 0.65f, seed + 14u);
-	float granules = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.004f), 16.0f), 3, 0.65f, seed + 15u);
-	float specks = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.012f), 16.0f), 3, 0.6f, seed + 16u);
-	// (solid inside a patch, ragged only at its edge)
-	float lichen = smooth_step(0.0f, 0.04f, patches * 2.2f + specks * 0.25f + granules * 0.12f - (1.0f - lichen_amount) * 0.9f) * (1.0f - groove * 0.8f)
-		* (1.0f - peeled);
-	float lichen_hue = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), 3, 0.6f, seed + 17u);
-	float yellow = smooth_step(0.55f, 0.7f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.025f), 16.0f), 3, 0.6f, seed + 18u)) * 0.7f;
-	const float gray[3] = { 0.52f, 0.47f, 0.46f };
-	const float pink[3] = { 0.57f, 0.45f, 0.43f };
-	const float inner[3] = { 0.52f, 0.31f, 0.26f };
-	const float deep[3] = { 0.17f, 0.11f, 0.09f };
-	const float lichen_green[3] = { 0.68f, 0.70f, 0.58f };
-	const float lichen_blue[3] = { 0.70f, 0.70f, 0.64f };
-	const float lichen_yellow[3] = { 0.74f, 0.70f, 0.40f };
-	float light = (1.0f + 0.14f * blotch) * (1.0f + 0.12f * dust) * (1.0f + 0.14f * grit) * (1.0f + 0.16f * flakes) * (1.0f + 0.14f * mottle) * tone
-		* (1.0f - 0.14f * fiber_groove);
+	float bend = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.5f), 2.0f), 2, 0.35f, seed + 1u);
+	float mottle = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.02f), 16.0f), 4, 0.62f, seed + 6u);
+	float blotch = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.09f), 3.0f), (int)fmaxf(roundf(meters / 0.25f), 2.0f), 4, seed + 7u);
+	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0025f), 16.0f), 2, 0.6f, seed + 8u);
+	float pits = smooth_step(0.2f, 0.5f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0034f), 16.0f), 2, 0.6f, seed + 9u));
+	float warp_u = u + 0.035f * bend / meters;
+	// (what runs along the fibers wanders a little with the faces' relief)
+	float fiber_u = warp_u + (0.0045f * mottle + 0.006f * blotch) / meters;
+	float fibers = staggered_noise(fiber_u, v, (int)fmaxf(roundf(meters / 0.0042f), 16.0f), (int)fmaxf(roundf(meters / 0.035f), 8.0f), 3, seed + 4u);
+	float strip_shadow;
+	float splinter_shadow = 0.0f;
+	bark_strip_t top = cypress_top_strip(warp_u, v, (int)fmaxf(roundf(meters / 0.024f), 8.0f), (int)fmaxf(roundf(meters / 0.21f), 2.0f), meters, 0.010f, seed + 100u, &strip_shadow);
+	// Its edge: the strip's thickness, torn: wide on one side, next to
+	// nothing on the other, not all along
+	float own = top.id * 97.0f - floorf(top.id * 97.0f);
+	float other = top.id * 991.0f - floorf(top.id * 991.0f);
+	float side = top.across * (own < 0.5f ? -1.0f : 1.0f);
+	float edge_wide = 0.0004f + 0.015f * smooth_step(-0.1f, 0.6f, side) * clamp_unit(0.32f + 1.3f * blotch + 0.9f * (other - 0.5f) + 0.5f * mottle);
+	float on_face = top.layer < 0.0f ? 0.0f : smooth_step(edge_wide * 0.55f, edge_wide * 0.55f + 0.0009f, top.inside + 0.0012f * fibers);
+	float height;
+	float color[3];
+	const float gray[3] = { 0.565f, 0.53f, 0.49f };
+	const float mauve[3] = { 0.545f, 0.49f, 0.475f };
+	const float olive[3] = { 0.52f, 0.505f, 0.41f };
+	const float tan[3] = { 0.54f, 0.465f, 0.39f };
+	const float pale[3] = { 0.72f, 0.665f, 0.625f };
+	const float salmon[3] = { 0.62f, 0.385f, 0.31f };
+	const float ocher[3] = { 0.60f, 0.44f, 0.295f };
+	const float red_brown[3] = { 0.46f, 0.235f, 0.145f };
+	const float deep[3] = { 0.13f, 0.085f, 0.065f };
+	const float moss[3] = { 0.44f, 0.45f, 0.21f };
 
-	for (int k = 0; k < 3; k++)
+	// Under and between the strips, and along their thick edges: splinters,
+	// a few millimeters wide, the sheets' torn edges
 	{
-		float color = mix_float(gray[k], pink[k], worn) * light * (1.0f + 0.2f * (plate_tone - 0.5f) * crazed) * (1.0f - 0.45f * plate_crack);
-		float lichen_color = mix_float(mix_float(lichen_green[k], lichen_blue[k], smooth_step(-0.2f, 0.4f, lichen_hue)), lichen_yellow[k], yellow)
-			* (0.82f + 0.3f * granules + 0.1f * specks);
+		bark_strip_t splinter = cypress_top_strip(fiber_u, v, (int)fmaxf(roundf(meters / 0.0048f), 24.0f), (int)fmaxf(roundf(meters / 0.075f), 6.0f), meters, 0.0040f, seed + 200u,
+			&splinter_shadow);
+		float fresh = hash_unit((int)(splinter.id * 9973.0f), 7, seed + 60u);
+		float weathered = hash_unit((int)(splinter.id * 9973.0f), 8, seed + 61u) + 0.5f * blotch;
 
-		color = mix_float(color, inner[k] * (0.9f + 0.2f * strand.id) * (1.0f - 0.2f * fiber_groove), peeled);
-		// (the edge: torn fibers paler, the inner bark's red showing
-		// through where it is thin, the curled lip's wall dark)
-		color = mix_float(color, mix_float(color * 1.18f, inner[k], 0.35f), torn * 0.8f);
-		color = mix_float(color, deep[k] * 1.6f, edge_band * over_edge * 0.35f * (1.0f - torn));
-		color *= 1.0f + 0.1f * rumple;
-		// (the grooves: the red inner bark on their walls, dark at their
-		// bottom)
-		color = mix_float(color, inner[k] * 0.7f, smooth_step(0.0f, 0.5f, groove) * 0.7f);
-		color = mix_float(color, deep[k], smooth_step(0.5f, 1.0f, groove) * 0.85f);
-		color = mix_float(color, lichen_color, lichen);
-		// (a loose strip's shadow on what is under it, and the strip
-		// itself: weathered gray on its face, paler where it is torn at its
-		// edges, its own tone)
-		color *= 1.0f - 0.65f * shadow;
+		height = splinter.layer < 0.0f ? -0.002f : splinter.height;
+		for (int k = 0; k < 3; k++)
 		{
-			float loose_edge = 1.0f - smooth_step(0.3f, 0.5f, loose.inside);
-			float loose_tone = hash_unit((int)(loose.id * 7919.0f), 2, seed + 501u);
-			float loose_color = mix_float(gray[k], pink[k], 0.5f * loose_tone) * (0.85f + 0.25f * hash_unit((int)(loose.id * 7919.0f), 3, seed + 502u))
-				* light * (1.0f + 0.25f * loose_edge * edge_noise) * (0.85f + 0.3f * loose_grain);
+			float wood = mix_float(red_brown[k], ocher[k], fresh * fresh);
 
-			// (some with lichen on them too)
-			loose_color = mix_float(loose_color, mix_float(lichen_green[k], lichen_blue[k], 0.5f) * (0.82f + 0.3f * granules),
-				lichen * smooth_step(0.4f, 0.6f, loose_tone));
-
-			color = mix_float(color, loose_color, on_loose);
+			wood = mix_float(wood, tan[k], smooth_step(0.5f, 0.85f, weathered) * 0.75f);
+			wood *= (0.6f + 0.65f * fresh) * (1.0f + 0.35f * fibers) * (1.0f + 0.15f * grit);
+			color[k] = splinter.layer < 0.0f ? deep[k] : wood * (1.0f - 0.88f * splinter_shadow);
+			// (deep down between the strips little light)
+			color[k] *= top.layer < 0.0f ? 0.8f : 1.0f;
 		}
-		point.color[k] = color;
+		height += top.layer < 0.0f ? -0.003f : top.height - 0.0035f;
 	}
-	// Height: the strips' ridges, shingled (thicker on the side lying over
-	// the next); the strands and fibers on them; the grooves deep but
-	// narrow; the lichen a thin crust
+	if (on_face > 0.0f)
 	{
-		float over_side = strip.id < 0.5f ? -1.0f : 1.0f;
-		float shingle = clamp_unit(0.5f + 0.5f * over_side * strip.across);
+		// Its face: flaking, thin sheets come off in long torn pieces, each
+		// its own tone and height, their lower ends' edges standing out
+		float flake_shadow;
+		bark_strip_t flake = cypress_top_strip(fiber_u, v, (int)fmaxf(roundf(meters / 0.013f), 16.0f), (int)fmaxf(roundf(meters / 0.05f), 8.0f), meters, 0.0022f,
+			seed + 300u, &flake_shadow);
+		float flaked = flake.layer < 0.0f ? 0.0f : flake.layer;
+		float flake_tone = hash_unit((int)(flake.id * 7919.0f), 3, seed + 62u);
+		// (its rim, where the flake is thin: paler)
+		float rim = flake.layer < 0.0f ? 0.0f : (1.0f - smooth_step(0.0f, 0.0011f, flake.inside)) * flake.free;
+		// Which gray, how weathered; the freshly bared ones red, fading
+		float mauver = clamp_unit(0.4f + 0.9f * (other - 0.5f) + 0.8f * mottle + 0.4f * (flake_tone - 0.5f));
+		float oliver = smooth_step(-0.05f, 0.5f, blotch + 0.4f * (own - 0.5f) + 0.35f * mottle);
+		float browner = smooth_step(0.1f, 0.6f, 0.45f * (flake_tone - 0.3f) - 0.9f * blotch + 0.5f * mottle);
+		float paler = smooth_step(0.86f, 0.93f, own) * smooth_step(-0.25f, 0.2f, blotch + 0.6f * mottle + 0.1f);
+		float bared = smooth_step(0.0f, 0.08f, (other > 0.92f ? 0.32f : 0.06f) - flaked + 0.25f * blotch + 0.12f * mottle) * smooth_step(0.0f, 0.25f, blotch + 0.35f * (other - 0.3f));
+		float tone = (0.84f + 0.28f * hash_unit((int)(top.id * 7919.0f), 3, seed + 61u)) * (0.88f + 0.22f * flake_tone);
+		float smoother = fmaxf(paler, bared);
+		// (long thin cracks between the fibers)
+		float split = (1.0f - smooth_step(0.0f, 0.07f, fabsf(staggered_noise(fiber_u, v, (int)fmaxf(roundf(meters / 0.013f), 16.0f), (int)fmaxf(roundf(meters / 0.09f), 4.0f), 2, seed + 64u))))
+			* smooth_step(-0.1f, 0.2f, mottle + 0.3f * (own - 0.5f)) * (1.0f - 0.8f * smoother);
 
-		point.height = on_strip * (0.0025f + 0.0025f * shingle + 0.001f * sqrtf(fmaxf(strip.inside, 0.0f)) + 0.0009f * rumple + 0.0012f * cup
-			+ 0.0008f * edge_band * over_edge * (0.5f + 0.5f * edge_noise) - 0.0012f * edge_band * (1.0f - over_edge) + 0.0004f * torn * edge_noise)
-			- 0.003f * groove
-			+ 0.0003f * (1.0f - fiber_groove) - 0.0003f * plate_crack + 0.0001f * plate_tone * crazed + 0.0003f * flakes + 0.0003f * mottle + 0.0002f * grit
-			- 0.0006f * peeled
-			+ lichen * (0.0004f + 0.0004f * granules);
+		for (int k = 0; k < 3; k++)
+		{
+			float face = mix_float(mix_float(gray[k], mauve[k], mauver), olive[k], oliver * 0.7f);
+
+			face = mix_float(face, tan[k], browner * 0.5f) * tone;
+			face *= (1.0f + 0.3f * fibers) * (1.0f + 0.38f * mottle) * (1.0f + 0.2f * grit) * (1.0f - 0.32f * pits) * (1.0f + 0.16f * rim);
+			face = mix_float(face, mix_float(pale[k], salmon[k], bared) * (0.94f + 0.12f * flake_tone) * (1.0f + 0.16f * fibers + 0.2f * mottle) * (1.0f - 0.2f * pits), smoother * 0.9f);
+			face *= (1.0f - 0.5f * split) * (1.0f - 0.6f * flake_shadow * (1.0f - 0.5f * paler));
+			color[k] = mix_float(color[k], face, on_face);
+		}
+		height = mix_float(height, top.height + (flake.layer < 0.0f ? 0.0f : flake.height) + 0.0007f * fibers + 0.0009f * mottle - 0.0004f * pits - 0.0007f * split, on_face);
 	}
-	point.height = mix_float(point.height, 0.008f + 0.0015f * sqrtf(fmaxf(loose.inside, 0.0f)) + 0.0003f * flakes, on_loose);
-	point.roughness = clamp_unit(0.84f + 0.08f * groove + 0.06f * lichen - 0.1f * peeled);
+	{
+		// (moss: small tufts, in the grooves and by the edges, in patches)
+		float tufts = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.006f), 16.0f), 3, 0.65f, seed + 70u);
+		float where = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.2f), 2.0f), 4, 0.6f, seed + 71u);
+		float grown = smooth_step(0.15f, 0.45f, where + 0.8f * tufts - 0.35f + 0.35f * fmaxf(strip_shadow, 1.0f - on_face)) * clamp_unit(lichen_amount * 2.0f);
+
+		for (int k = 0; k < 3; k++)
+		{
+			point.color[k] = mix_float(color[k], red_brown[k] * 0.5f, 0.3f * strip_shadow) * (1.0f - 0.78f * strip_shadow);
+			point.color[k] = mix_float(point.color[k], moss[k] * (0.8f + 0.6f * tufts), grown * 0.6f);
+		}
+		point.height = height + 0.0012f * grown * (0.5f + tufts);
+	}
+	point.roughness = clamp_unit(0.86f + 0.06f * strip_shadow + 0.02f * mottle);
 	return point;
 }
 

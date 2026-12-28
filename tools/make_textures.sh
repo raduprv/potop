@@ -88,6 +88,8 @@ make_texture --seed 1 --meters 0.5 rotten_wood rotten_wood
 make_texture --seed 1 --meters 1 bark_oak bark_oak
 # A horse chestnut's: narrow ridges broken into blocks, thick flaking scales
 make_texture --seed 2 --meters 1 bark_chestnut bark_chestnut
+# A bald cypress's: long torn strips, ocher and red brown between them
+make_texture --seed 1 --meters 2.2 bark_cypress bald_cypress_bark
 # A linden's: narrow ridges broken short, gray beige, algae
 make_texture --seed 3 --meters 1 bark_linden bark_linden
 # A (black) poplar's: long straight broad ridges, deep furrows, gray
