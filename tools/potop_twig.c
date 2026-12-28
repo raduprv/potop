@@ -15,6 +15,8 @@
 //   thuja_fan  a thuja's twig of flat fans: blunt lobes of pressed scales,
 //            yellow green at their tips, on a stem brown at its foot; a few pieces
 //            dry and brown, more of them on one twig than on another
+//   sunflower_head, sunflower_under, sunflower_leaf  a sunflower's head from
+//            above and from below, and its leaf
 //   willow  a willow's twig: a thin olive shoot, long narrow leaves bent up
 //            along it like sickles, by turns each side
 //   juniper  a juniper's: a branchy twig, needles in threes, short, sharp,
@@ -6070,6 +6072,688 @@ static void draw_willow_twig(canvas_t *canvas, random_t *random)
 			random_range(random, 1.0f, 1.06f), 0.1f, random_float(random) };
 
 		draw_willow_leaf(canvas, &leaf);
+	}
+}
+
+// --- Sunflower -------------------------------------------------------------------------
+
+// A flat blade along a bending way: a ray (petal) or a bract of a
+// sunflower's head. From (x, y) at heading (radians, 0 up), length long,
+// half wide at its widest; turn: how far its way bends, the most of it
+// (from curl_from on) in its thin tip
+typedef struct
+{
+	float x;
+	float y;
+	float heading;
+	float length;
+	float half;
+	float turn;
+	float curl_from;               // 0..1 along it: the bend from here on (0: all along)
+	float shade;
+	float seed;
+	bool bract;
+	bool under;                    // a ray's underside: duller
+} sunflower_blade_t;
+
+#define SUNFLOWER_STEPS 32
+
+static float sunflower_ray_width(float t)
+{
+	return t <= 0.0f || t >= 1.0f ? 0.0f : t < 0.48f ? 0.52f + 0.48f * powf(sinf(0.5f * PI_F * t / 0.48f), 1.1f) : powf(1.0f - powf((t - 0.48f) / 0.52f, 2.1f), 0.95f);
+}
+
+// (a bract: broad low, then drawn out into a long thin tail)
+static float sunflower_bract_width(float t)
+{
+	float broad = t < 0.26f ? 0.55f + 0.45f * sinf(0.5f * PI_F * t / 0.26f) : powf(fmaxf(1.0f - (t - 0.26f) / 0.56f, 0.0f), 1.05f);
+
+	return t <= 0.0f || t >= 1.0f ? 0.0f : fmaxf(broad, 0.050f * powf(1.0f - t, 0.7f) + 0.010f);
+}
+
+static void draw_sunflower_blade(canvas_t *canvas, const sunflower_blade_t *blade)
+{
+	static const float gold[3] = { 0.985f, 0.805f, 0.030f };
+	static const float gold_foot[3] = { 0.945f, 0.610f, 0.008f };
+	static const float gold_vein[3] = { 0.900f, 0.650f, 0.010f };
+	static const float under_gold[3] = { 0.950f, 0.735f, 0.020f };
+	static const float under_foot[3] = { 0.880f, 0.560f, 0.020f };
+	static const float green[3] = { 0.325f, 0.372f, 0.125f };
+	static const float green_foot[3] = { 0.500f, 0.560f, 0.280f };
+	static const float green_vein[3] = { 0.510f, 0.540f, 0.290f };
+	static const float tail[3] = { 0.360f, 0.250f, 0.180f };
+	float s = canvas->scale;
+	float way[SUNFLOWER_STEPS + 1][2];
+	float low_x = blade->x;
+	float low_y = blade->y;
+	float high_x = blade->x;
+	float high_y = blade->y;
+	float reach = blade->half + 0.016f;
+
+	way[0][0] = blade->x;
+	way[0][1] = blade->y;
+	for (int i = 1; i <= SUNFLOWER_STEPS; i++)
+	{
+		float t = ((float)i - 0.5f) / (float)SUNFLOWER_STEPS;
+		float heading = blade->heading + blade->turn * powf(fmaxf(t - blade->curl_from, 0.0f) / (1.0f - blade->curl_from), 1.6f);
+
+		way[i][0] = way[i - 1][0] + sinf(heading) * blade->length / (float)SUNFLOWER_STEPS;
+		way[i][1] = way[i - 1][1] - cosf(heading) * blade->length / (float)SUNFLOWER_STEPS;
+		low_x = fminf(low_x, way[i][0]);
+		low_y = fminf(low_y, way[i][1]);
+		high_x = fmaxf(high_x, way[i][0]);
+		high_y = fmaxf(high_y, way[i][1]);
+	}
+	for (int y = (int)fmaxf((low_y - reach) * s, 0.0f); y <= (int)fminf((high_y + reach) * s, (float)(canvas->height - 1)); y++)
+	{
+		for (int x = (int)fmaxf((low_x - reach) * s, 0.0f); x <= (int)fminf((high_x + reach) * s, (float)(canvas->width - 1)); x++)
+		{
+			float px = ((float)x + 0.5f) / s;
+			float py = ((float)y + 0.5f) / s;
+			float nearest = 1e9f;
+			float t = 0.0f;
+			float side = 1.0f;
+			float away;
+			float half;
+			float coverage;
+			float *pixel;
+
+			for (int i = 0; i < SUNFLOWER_STEPS; i++)
+			{
+				float dx = way[i + 1][0] - way[i][0];
+				float dy = way[i + 1][1] - way[i][1];
+				float at = clampf(((px - way[i][0]) * dx + (py - way[i][1]) * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
+				float ox = px - way[i][0] - dx * at;
+				float oy = py - way[i][1] - dy * at;
+
+				if (ox * ox + oy * oy < nearest)
+				{
+					nearest = ox * ox + oy * oy;
+					t = ((float)i + at) / (float)SUNFLOWER_STEPS;
+					side = dx * oy - dy * ox < 0.0f ? -1.0f : 1.0f;
+				}
+			}
+			away = sqrtf(nearest);
+			if (away > reach)
+			{
+				continue;
+			}
+			pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			half = blade->half * (blade->bract ? sunflower_bract_width(t) : sunflower_ray_width(t))
+				* (1.0f + 0.05f * sinf(t * 9.0f + blade->seed * 40.0f + side));
+			coverage = clampf((half - away) * s + 0.5f, 0.0f, 1.0f);
+			if (t > 0.03f && t < 0.995f)
+			{
+				darken_under(pixel, fmaxf(away - half, 0.0f), blade->bract ? mixf(0.018f, 0.004f, smooth_step(0.45f, 0.8f, t)) : 0.014f, blade->bract ? 0.60f : 0.42f);
+			}
+			// (a bract's rim: a fringe of short white hairs)
+			if (blade->bract && coverage < 1.0f && t > 0.06f && t < 0.72f && away < half + 0.0085f)
+			{
+				float strand = value_noise((t * 1.25f - (away - half) * 7.0f) * blade->length * 1100.0f + blade->seed * 700.0f, side * 5.0f);
+				float hair = smooth_step(0.60f, 0.78f, strand) * (1.0f - smooth_step(0.2f, 1.0f, (away - half) / 0.0085f)) * 0.62f * (1.0f - coverage);
+
+				for (int k = 0; k < 3; k++)
+				{
+					pixel[k] = mixf(pixel[k], 0.80f - 0.05f * (float)k, hair);
+				}
+				pixel[3] = pixel[3] + (1.0f - pixel[3]) * hair;
+			}
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			{
+				float out = away / fmaxf(half, 1e-5f) * side;
+				float grain = fractal_noise(out * 11.0f + blade->seed * 90.0f, t * 2.2f + blade->seed * 13.0f, 3);
+				float fine = value_noise(out * 34.0f + blade->seed * 70.0f, t * 5.0f);
+				float patch = fractal_noise(px * 9.0f + blade->seed * 31.0f, py * 9.0f, 3);
+				float round = sqrtf(fmaxf(1.0f - out * out, 0.0f));
+
+				for (int k = 0; k < 3; k++)
+				{
+					float value;
+
+					if (blade->bract)
+					{
+						// (its veins: a midrib, a pair or two running up along it)
+						float rib = 1.0f - smooth_step(0.0010f, 0.0030f, away);
+						float along_vein = fabsf(fabsf(out) - (0.52f - 0.25f * t));
+						float veins = (1.0f - smooth_step(0.0f, 0.05f, along_vein)) * smooth_step(0.75f, 0.4f, t) * smooth_step(0.02f, 0.12f, t);
+						float down = value_noise(px * 420.0f, py * 420.0f);
+
+						value = mixf(green_foot[k], green[k], smooth_step(0.0f, 0.30f, t));
+						value *= (0.82f + 0.36f * patch) * (0.88f + 0.16f * round);
+						value = mixf(value, green_vein[k], fmaxf(0.75f * rib, 0.38f * veins));
+						value = mixf(value, green_vein[k] * 1.15f, 0.45f * smooth_step(0.86f, 0.99f, fabsf(out)) * smooth_step(0.8f, 0.6f, t));
+						value = mixf(value, 0.62f, 0.10f * smooth_step(0.6f, 0.9f, down));
+						value = mixf(value, tail[k] * (0.8f + 0.4f * fine), smooth_step(0.66f, 0.88f, t));
+					}
+					else
+					{
+						const float *body = blade->under ? under_gold : gold;
+						const float *foot = blade->under ? under_foot : gold_foot;
+						// (two folds up it, veins thin all along)
+						float fold = 1.0f - smooth_step(0.0f, 0.10f, fabsf(fabsf(out) - 0.36f));
+						float veins = smooth_step(0.55f, 0.85f, fine) * (0.35f + 0.65f * grain);
+
+						value = mixf(foot[k], body[k], smooth_step(0.02f, 0.62f, t));
+						value *= (0.955f + 0.09f * grain) * mixf(0.93f, 1.02f, round);
+						value = mixf(value, gold_vein[k], 0.30f * veins + 0.20f * fold * (1.0f - 0.6f * t));
+						value = mixf(value, foot[k] * 0.93f, 0.5f * smooth_step(0.955f, 1.0f, fabsf(out)) + 0.45f * smooth_step(0.95f, 1.0f, t));
+					}
+					// (in the shade it goes orange, not green)
+					value *= blade->bract ? blade->shade : powf(blade->shade, k == 0 ? 0.55f : 1.6f);
+					pixel[k] = value * coverage + pixel[k] * (1.0f - coverage);
+				}
+				pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+			}
+		}
+	}
+}
+
+// A small egg or a rhomb of the head's middle at (x, y), its point at
+// angle; round 1: a bead, 0: a pointed scale. Lit at its far end
+static void sunflower_bead(canvas_t *canvas, float x0, float y0, float angle, float length, float width, float round, const float color[3])
+{
+	float s = canvas->scale;
+	float reach = fmaxf(length, width) * s + 2.0f;
+
+	for (int y = (int)fmaxf(y0 * s - reach, 0.0f); y <= (int)fminf(y0 * s + reach, (float)(canvas->height - 1)); y++)
+	{
+		for (int x = (int)fmaxf(x0 * s - reach, 0.0f); x <= (int)fminf(x0 * s + reach, (float)(canvas->width - 1)); x++)
+		{
+			float px = ((float)x + 0.5f) / s - x0;
+			float py = ((float)y + 0.5f) / s - y0;
+			float along = (px * sinf(angle) - py * cosf(angle)) / (0.5f * length);
+			float out = (px * cosf(angle) + py * sinf(angle)) / (0.5f * width);
+			float power = mixf(1.25f, 2.3f, round);
+			float edge = powf(powf(fabsf(along), power) + powf(fabsf(out), power), 1.0f / power);
+			float coverage = clampf((1.0f - edge) * 0.5f * width * s + 0.5f, 0.0f, 1.0f);
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				float light = 0.62f + 0.62f * sqrtf(fmaxf(1.0f - edge * edge, 0.0f)) * (0.75f + 0.25f * along) + 0.30f * clampf(1.0f - hypotf(along - 0.25f, out) / 0.35f, 0.0f, 1.0f);
+
+				pixel[k] = color[k] * light * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+}
+
+// A sunflower's head (Helianthus annuus; after a photograph), from above:
+// two rings of golden rays; its middle in spirals: the inner florets shut,
+// dark beads, pointed scales towards the very middle; round them a broad
+// ring of open ones, dark brown tubes leaning outwards, a yellow tuft on
+// each, thickest by the rays
+static void draw_sunflower_head(canvas_t *canvas, random_t *random)
+{
+	const float middle = 0.5f;
+	const float disc = 0.262f;
+	const float shut = 0.160f;
+	const float dark[3] = { 0.115f, 0.050f, 0.022f };
+	const float bead_brown[3] = { 0.305f, 0.215f, 0.135f };
+	const float bead_dark[3] = { 0.225f, 0.165f, 0.145f };
+	const float rust[3] = { 0.50f, 0.235f, 0.045f };
+	const float pollen[3] = { 0.93f, 0.71f, 0.045f };
+	float s = canvas->scale;
+	float turn = random_range(random, 0.0f, 6.28f);
+
+	for (int ring = 0; ring < 2; ring++)
+	{
+		int count = ring == 0 ? 21 : 20;
+
+		for (int i = 0; i < count; i++)
+		{
+			float angle = turn + ((float)i + (ring == 0 ? 0.5f : 0.0f) + random_range(random, -0.22f, 0.22f)) * 2.0f * PI_F / (float)count;
+			float length = random_range(random, 0.242f, 0.274f) * (ring == 0 ? 1.03f : 0.98f);
+			sunflower_blade_t ray = { .x = middle + sinf(angle) * 0.222f, .y = middle - cosf(angle) * 0.222f, .heading = angle + random_range(random, -0.08f, 0.08f),
+				.length = length, .half = random_range(random, 0.050f, 0.060f), .turn = random_range(random, -0.35f, 0.35f), .shade = ring == 0 ? random_range(random, 0.88f, 0.94f)
+				: random_range(random, 0.98f, 1.015f), .seed = random_float(random) };
+
+			draw_sunflower_blade(canvas, &ray);
+		}
+	}
+	// The disc's ground: dark, rusty out to its edge, its shade on the rays' feet
+	for (int y = 0; y < canvas->height; y++)
+	{
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float px = ((float)x + 0.5f) / s - middle;
+			float py = ((float)y + 0.5f) / s - middle;
+			float r = hypotf(px, py);
+			float ragged = 0.007f * value_noise(atan2f(py, px) * 24.0f + 90.0f, 3.0f);
+			float coverage = clampf((disc - 0.010f + ragged - r) * s + 0.5f, 0.0f, 1.0f);
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+
+			if (r > disc + 0.05f)
+			{
+				continue;
+			}
+			darken_under(pixel, fmaxf(r - disc + 0.008f, 0.0f), 0.034f, 0.42f);
+			for (int k = 0; k < 3; k++)
+			{
+				float value = mixf(dark[k], rust[k] * 0.55f, smooth_step(shut - 0.01f, shut + 0.03f, r)) * (0.7f + 0.6f * fractal_noise(px * 130.0f + 40.0f, py * 130.0f + 40.0f, 2));
+
+				pixel[k] = value * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+	// The shut florets, from the outer ones in
+	{
+		const float step = 0.00585f;
+		int count = (int)((shut / step) * (shut / step));
+
+		for (int n = count; n >= 1; n--)
+		{
+			float r = step * sqrtf((float)n);
+			float angle = (float)n * 2.39996323f + turn;
+			float inner = 1.0f - smooth_step(0.040f, 0.120f, r);
+			float tone = random_range(random, 0.86f, 1.14f);
+			float x = middle + sinf(angle) * r;
+			float y = middle - cosf(angle) * r;
+			float color[3];
+
+			for (int k = 0; k < 3; k++)
+			{
+				color[k] = mixf(bead_brown[k], bead_dark[k], inner) * tone * mixf(1.0f, 0.75f, 1.0f - smooth_step(0.0f, 0.03f, r));
+			}
+			sunflower_bead(canvas, x, y, angle + PI_F, mixf(0.0104f, 0.0175f, inner) * mixf(1.0f, 0.55f, 1.0f - smooth_step(0.0f, 0.03f, r)), mixf(0.0100f, 0.0084f, inner), 1.0f - inner, color);
+			if (inner < 0.5f && random_float(random) < 0.16f)
+			{
+				float speck[3] = { 0.62f, 0.48f, 0.08f };
+
+				sunflower_bead(canvas, x + 0.0050f, y + 0.0030f, 0.0f, 0.0028f, 0.0028f, 1.0f, speck);
+			}
+		}
+	}
+	// The open ones: a rusty collar where they start, tubes leaning out, tufts
+	for (int n = 0; n < 420; n++)
+	{
+		float angle = random_range(random, 0.0f, 2.0f * PI_F);
+		float r = shut + random_range(random, -0.002f, 0.020f);
+		float tone = random_range(random, 0.5f, 1.2f);
+		float color[3] = { rust[0] * tone, rust[1] * tone, rust[2] * tone };
+
+		sunflower_bead(canvas, middle + sinf(angle) * r, middle - cosf(angle) * r, angle + random_range(random, -1.2f, 1.2f), random_range(random, 0.006f, 0.011f),
+			random_range(random, 0.0026f, 0.0042f), 0.4f, color);
+		if (n % 6 == 0)
+		{
+			sunflower_bead(canvas, middle + sinf(angle) * r, middle - cosf(angle) * r, angle, 0.0052f, 0.0046f, 0.8f, pollen);
+		}
+	}
+	{
+		const float step = 0.0122f;
+		int from = (int)(((shut + 0.014f) / step) * ((shut + 0.014f) / step));
+		int to = (int)(((disc + 0.001f) / step) * ((disc + 0.001f) / step));
+
+		for (int pass = 0; pass < 2; pass++)
+		{
+			for (int n = from; n <= to; n++)
+			{
+				float r = step * sqrtf((float)n);
+				float angle = (float)n * 2.39996323f + turn;
+				float x = middle + sinf(angle) * r;
+				float y = middle - cosf(angle) * r;
+				float lean = angle + random_range(random, -0.10f, 0.10f);
+				float outer = smooth_step(shut + 0.045f, disc - 0.010f, r);
+
+				if (pass == 0)
+				{
+					float tone = random_range(random, 0.75f, 1.25f);
+					float tube[3] = { 0.200f * tone, 0.100f * tone, 0.055f * tone };
+					float cup[3] = { rust[0] * 0.85f * tone, rust[1] * 0.75f * tone, rust[2] * tone };
+
+					sunflower_bead(canvas, x - sinf(angle) * 0.017f + cosf(angle) * 0.006f, y + cosf(angle) * 0.017f + sinf(angle) * 0.006f, lean + 0.25f, 0.016f, 0.0042f, 0.3f, cup);
+					sunflower_bead(canvas, x - sinf(angle) * 0.017f - cosf(angle) * 0.006f, y + cosf(angle) * 0.017f - sinf(angle) * 0.006f, lean - 0.25f, 0.016f, 0.0042f, 0.3f, cup);
+					sunflower_bead(canvas, x - sinf(angle) * 0.0085f, y + cosf(angle) * 0.0085f, lean, 0.0200f, 0.0078f, 0.9f, tube);
+				}
+				else
+				{
+					// (a tuft: a knot of grains; by the rays a longer one, forked)
+					int grains = 6 + (int)(6.0f * outer);
+
+					for (int g = 0; g < grains; g++)
+					{
+						float at = random_range(random, 0.0f, 1.0f);
+						float gx = x + sinf(lean) * (at * mixf(0.0060f, 0.0185f, outer) - 0.002f) + cosf(lean) * random_range(random, -0.0038f, 0.0038f);
+						float gy = y - cosf(lean) * (at * mixf(0.0060f, 0.0185f, outer) - 0.002f) + sinf(lean) * random_range(random, -0.0038f, 0.0038f);
+						float tone = random_range(random, 0.72f, 1.08f);
+						float color[3] = { pollen[0] * tone, pollen[1] * tone, pollen[2] };
+
+						sunflower_bead(canvas, gx, gy, lean, 0.0056f, 0.0052f, 1.0f, color);
+					}
+				}
+			}
+		}
+	}
+}
+
+// ...and from below: the rays' undersides, over them its green bracts in
+// three tiers, broad, veined, fringed with white hairs, each drawn out into
+// a thin brown tail curling its own way; the stalk's top, pale and downy
+static void draw_sunflower_under(canvas_t *canvas, random_t *random)
+{
+	static const struct { int count; float from; float length; float half; float shade; } tiers[3] = {
+		{ 21, 0.150f, 0.215f, 0.052f, 0.84f }, { 11, 0.085f, 0.285f, 0.080f, 0.96f }, { 8, 0.030f, 0.245f, 0.070f, 1.10f },
+	};
+	const float middle = 0.5f;
+	float s = canvas->scale;
+	float turn = random_range(random, 0.0f, 6.28f);
+
+	for (int ring = 0; ring < 2; ring++)
+	{
+		const int count = 17;
+
+		for (int i = 0; i < count; i++)
+		{
+			float angle = turn + ((float)i + 0.5f * (float)ring + random_range(random, -0.16f, 0.16f)) * 2.0f * PI_F / (float)count;
+			sunflower_blade_t ray = { .x = middle + sinf(angle) * 0.225f, .y = middle - cosf(angle) * 0.225f, .heading = angle + random_range(random, -0.08f, 0.08f),
+				.length = random_range(random, 0.240f, 0.268f), .half = random_range(random, 0.050f, 0.059f), .turn = random_range(random, -0.3f, 0.3f), .shade = random_range(random, 0.94f, 1.02f),
+				.seed = random_float(random), .under = true };
+
+			draw_sunflower_blade(canvas, &ray);
+		}
+	}
+	// (green under the bracts: no gap in between)
+	for (int y = 0; y < canvas->height; y++)
+	{
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float r = hypotf(((float)x + 0.5f) / s - middle, ((float)y + 0.5f) / s - middle);
+			float coverage = clampf((0.235f - r) * s + 0.5f, 0.0f, 1.0f);
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+
+			for (int k = 0; k < 3 && coverage > 0.0f; k++)
+			{
+				const float ground[3] = { 0.150f, 0.190f, 0.055f };
+
+				pixel[k] = ground[k] * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+	for (int tier = 0; tier < 3; tier++)
+	{
+		for (int i = 0; i < tiers[tier].count; i++)
+		{
+			float angle = turn * (float)(tier + 2) + ((float)i + random_range(random, -0.17f, 0.17f)) * 2.0f * PI_F / (float)tiers[tier].count;
+			sunflower_blade_t bract = { .x = middle + sinf(angle) * tiers[tier].from, .y = middle - cosf(angle) * tiers[tier].from, .heading = angle + random_range(random, -0.07f, 0.07f),
+				.length = tiers[tier].length * random_range(random, 0.9f, 1.1f), .half = tiers[tier].half * random_range(random, 0.92f, 1.12f),
+				.turn = random_range(random, 0.4f, 1.9f) * (random_float(random) < 0.5f ? -1.0f : 1.0f), .curl_from = 0.50f, .shade = tiers[tier].shade * random_range(random, 0.93f, 1.07f),
+				.seed = random_float(random), .bract = true };
+
+			draw_sunflower_blade(canvas, &bract);
+		}
+	}
+	// The stalk's top: pale green, downy
+	for (int y = 0; y < canvas->height; y++)
+	{
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float px = ((float)x + 0.5f) / s - middle;
+			float py = ((float)y + 0.5f) / s - middle;
+			float r = hypotf(px, py);
+			float fringe = 0.012f * value_noise(atan2f(py, px) * 46.0f + 300.0f, 1.0f);
+			float coverage = clampf((0.040f + fringe - r) * s * 0.4f + 0.5f, 0.0f, 1.0f);
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+
+			if (r > 0.09f)
+			{
+				continue;
+			}
+			darken_under(pixel, fmaxf(r - 0.044f, 0.0f), 0.035f, 0.5f);
+			for (int k = 0; k < 3; k++)
+			{
+				const float pale[3] = { 0.62f, 0.67f, 0.42f };
+				float value = pale[k] * (0.82f + 0.3f * fractal_noise(px * 160.0f + 60.0f, py * 160.0f + 60.0f, 3)) * (1.05f - 0.25f * smooth_step(0.0f, 0.045f, r));
+
+				pixel[k] = value * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+}
+
+// How far a point is from a line through points (each the one after the
+// last's end), and how far along it (0..1) the nearest is
+static float from_polyline(const float (*points)[2], int count, float x, float y, float *along)
+{
+	float nearest = 1e9f;
+
+	for (int i = 0; i + 1 < count; i++)
+	{
+		float dx = points[i + 1][0] - points[i][0];
+		float dy = points[i + 1][1] - points[i][1];
+		float t = clampf(((x - points[i][0]) * dx + (y - points[i][1]) * dy) / fmaxf(dx * dx + dy * dy, 1e-9f), 0.0f, 1.0f);
+		float away = hypotf(x - points[i][0] - dx * t, y - points[i][1] - dy * t);
+
+		if (away < nearest)
+		{
+			nearest = away;
+			*along = ((float)i + t) / (float)(count - 1);
+		}
+	}
+	return nearest;
+}
+
+#define SUNFLOWER_RIM 25               // one side of its leaf's rim, from its tip to its stalk
+#define SUNFLOWER_VEINS 24
+#define SUNFLOWER_VEIN_POINTS 17
+
+// A sunflower's leaf (after a photograph): a broad heart, drawn out to its
+// tip, its rim saw toothed, on a thick stalk; pale veins, a midrib, two
+// strong ones up from its foot, others off them, bending up along the
+// rim, a fine net between; dark green, puffed up between its veins
+static void draw_sunflower_leaf(canvas_t *canvas, random_t *random)
+{
+	// (across from its midrib, down from its tip)
+	static const float rim[SUNFLOWER_RIM][2] = {
+		{ 0.000f, 0.012f }, { 0.014f, 0.052f }, { 0.048f, 0.098f }, { 0.095f, 0.150f }, { 0.146f, 0.200f }, { 0.196f, 0.250f }, { 0.240f, 0.300f }, { 0.280f, 0.355f },
+		{ 0.314f, 0.415f }, { 0.343f, 0.480f }, { 0.364f, 0.545f }, { 0.376f, 0.605f }, { 0.378f, 0.655f }, { 0.369f, 0.705f }, { 0.350f, 0.752f }, { 0.322f, 0.795f },
+		{ 0.285f, 0.830f }, { 0.242f, 0.857f }, { 0.200f, 0.868f }, { 0.160f, 0.856f }, { 0.122f, 0.828f }, { 0.090f, 0.803f }, { 0.060f, 0.795f }, { 0.036f, 0.806f },
+		{ 0.018f, 0.832f },
+	};
+	// Its veins: where from, by way of, to (across, down), how thick
+	static const float veins[12][7] = {
+		{ 0.000f, 0.815f, 0.150f, 0.690f, 0.245f, 0.260f, 1.0f }, { 0.000f, 0.625f, 0.165f, 0.490f, 0.175f, 0.185f, 0.8f }, { 0.000f, 0.445f, 0.100f, 0.360f, 0.085f, 0.140f, 0.6f },
+		{ 0.000f, 0.290f, 0.055f, 0.230f, 0.040f, 0.105f, 0.45f }, { 0.062f, 0.765f, 0.200f, 0.750f, 0.340f, 0.690f, 0.55f }, { 0.105f, 0.715f, 0.250f, 0.700f, 0.355f, 0.590f, 0.5f },
+		{ 0.160f, 0.625f, 0.290f, 0.590f, 0.335f, 0.480f, 0.5f }, { 0.198f, 0.510f, 0.275f, 0.470f, 0.290f, 0.390f, 0.4f }, { 0.040f, 0.785f, 0.110f, 0.780f, 0.200f, 0.845f, 0.4f },
+		{ 0.000f, 0.700f, 0.055f, 0.660f, 0.115f, 0.640f, 0.3f }, { 0.095f, 0.545f, 0.150f, 0.520f, 0.200f, 0.500f, 0.25f }, { 0.000f, 0.530f, 0.050f, 0.480f, 0.110f, 0.470f, 0.25f },
+	};
+	// ...and which of them it leaves, how far along that (-1: the midrib)
+	static const float off[12][2] = {
+		{ -1.0f, 0.0f }, { -1.0f, 0.0f }, { -1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 0.22f }, { 0.0f, 0.36f }, { 0.0f, 0.52f }, { 0.0f, 0.70f }, { 0.0f, 0.09f }, { -1.0f, 0.0f },
+		{ 1.0f, 0.34f }, { -1.0f, 0.0f },
+	};
+	const float green[3] = { 0.250f, 0.365f, 0.145f };
+	const float light_green[3] = { 0.310f, 0.430f, 0.175f };
+	const float vein_green[3] = { 0.600f, 0.665f, 0.330f };
+	float s = canvas->scale;
+	float side_scale[2] = { random_range(random, 0.98f, 1.04f), random_range(random, 0.98f, 1.04f) };
+	float seed = random_range(random, 10.0f, 300.0f);
+	float lines[SUNFLOWER_VEINS][SUNFLOWER_VEIN_POINTS][2];
+	float corners[2 * SUNFLOWER_RIM * 4][2];
+	int corner_count = 0;
+	const float midrib[2][2] = { { 0.5f, 0.985f }, { 0.5f, 0.018f } };
+
+	for (int v = 0; v < SUNFLOWER_VEINS; v++)
+	{
+		const float *vein = veins[v / 2];
+		float from[6] = { vein[0], vein[1], vein[2], vein[3], vein[4], vein[5] };
+		float side = v % 2 == 0 ? -1.0f : 1.0f;
+		float slip = vein[0] == 0.0f && v / 2 > 0 ? 0.014f * side : 0.0f;
+
+		// (one off another vein: from where it is on that)
+		if (off[v / 2][0] >= 0.0f)
+		{
+			const float *mother = veins[(int)off[v / 2][0]];
+			float heading;
+
+			quadratic_at(mother[0], mother[1], mother[2], mother[3], mother[4], mother[5], off[v / 2][1] + 0.02f * side, &from[0], &from[1], &heading);
+		}
+		for (int i = 0; i < SUNFLOWER_VEIN_POINTS; i++)
+		{
+			float x;
+			float y;
+			float heading;
+
+			quadratic_at(from[0], from[1] + slip, from[2], from[3] + slip, from[4], from[5], (float)i / (float)(SUNFLOWER_VEIN_POINTS - 1), &x, &y, &heading);
+			lines[v][i][0] = 0.5f + side * x * side_scale[v % 2];
+			lines[v][i][1] = y;
+		}
+	}
+	// The rim with its teeth: each a long back, a short front, towards the tip
+	for (int half = 0; half < 2; half++)
+	{
+		float side = half == 0 ? 1.0f : -1.0f;
+
+		for (int n = 0; n < SUNFLOWER_RIM - 1; n++)
+		{
+			int i = half == 0 ? n : SUNFLOWER_RIM - 1 - n;
+			int next = half == 0 ? i + 1 : i - 1;
+			float ax = rim[i][0];
+			float ay = rim[i][1];
+			int upper = half == 0 ? i : next;
+			bool toothed = upper >= 2 && upper <= 18;
+
+			corners[corner_count][0] = 0.5f + side * ax * side_scale[half];
+			corners[corner_count++][1] = ay;
+			if (toothed)
+			{
+				// (the tooth's point: near the segment's upper end, out from it)
+				float ux = rim[upper][0];
+				float uy = rim[upper][1];
+				float lx = rim[upper + 1][0];
+				float ly = rim[upper + 1][1];
+				float long_one = hypotf(lx - ux, ly - uy);
+				float out_x = (ly - uy) / long_one;
+				float out_y = -(lx - ux) / long_one;
+				float tooth = random_range(random, 0.009f, 0.014f);
+				float at = random_range(random, 0.10f, 0.24f);
+				float mid = random_range(random, 0.50f, 0.60f);
+				float first[2] = { mixf(ux, lx, at) + out_x * tooth, mixf(uy, ly, at) + out_y * tooth };
+				float dip[2] = { mixf(ux, lx, mid) + out_x * 0.002f, mixf(uy, ly, mid) + out_y * 0.002f };
+				float second[2] = { mixf(ux, lx, mid + 0.06f) + out_x * tooth * 0.55f, mixf(uy, ly, mid + 0.06f) + out_y * tooth * 0.55f };
+				const float *order[3] = { half == 0 ? first : second, dip, half == 0 ? second : first };
+
+				for (int p = 0; p < 3; p++)
+				{
+					corners[corner_count][0] = 0.5f + side * order[p][0] * side_scale[half];
+					corners[corner_count++][1] = order[p][1];
+				}
+			}
+		}
+	}
+	for (int y = 0; y < canvas->height; y++)
+	{
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float px = ((float)x + 0.5f) / s;
+			float py = ((float)y + 0.5f) / s;
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			float nearest = 1e9f;
+			bool inside = false;
+			float along;
+			float from_mid;
+			float stalk;
+			float blade;
+			float vein = 0.0f;
+			float hollow = 1e9f;
+			float coverage;
+
+			if (py > 0.90f && fabsf(px - 0.5f) > 0.03f)
+			{
+				continue;
+			}
+			for (int i = 0, j = corner_count - 1; i < corner_count; j = i++)
+			{
+				float dx = corners[j][0] - corners[i][0];
+				float dy = corners[j][1] - corners[i][1];
+				float t = clampf(((px - corners[i][0]) * dx + (py - corners[i][1]) * dy) / fmaxf(dx * dx + dy * dy, 1e-9f), 0.0f, 1.0f);
+
+				nearest = fminf(nearest, hypotf(px - corners[i][0] - dx * t, py - corners[i][1] - dy * t));
+				if ((corners[i][1] > py) != (corners[j][1] > py) && px < dx * (py - corners[i][1]) / dy + corners[i][0])
+				{
+					inside = !inside;
+				}
+			}
+			blade = clampf((inside ? nearest : -nearest) * s + 0.5f, 0.0f, 1.0f);
+			from_mid = from_polyline(midrib, 2, px, py, &along);
+			// (its stalk, going over into its midrib)
+			{
+				float thick = mixf(0.0165f, 0.0052f, smooth_step(0.0f, 0.30f, along)) * mixf(1.0f, 0.22f, smooth_step(0.30f, 1.0f, along));
+
+				stalk = clampf((thick - from_mid) * s + 0.5f, 0.0f, 1.0f) * (along > 0.002f ? 1.0f : 0.0f);
+				hollow = fmaxf(from_mid - thick, 0.0f);
+			}
+			coverage = fmaxf(blade, along < 0.25f ? stalk : 0.0f);
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			for (int v = 0; v < SUNFLOWER_VEINS; v++)
+			{
+				float at = 0.0f;
+				float away = from_polyline(lines[v], SUNFLOWER_VEIN_POINTS, px, py, &at);
+				float thick = 0.0040f * veins[v / 2][6] * (1.0f - 0.85f * at);
+
+				vein = fmaxf(vein, clampf((thick - away) * s + 0.6f, 0.0f, 1.0f) * (1.0f - 0.80f * at * at));
+				hollow = fminf(hollow, fmaxf(away - thick, 0.0f) / (0.4f + 0.6f * veins[v / 2][6]));
+			}
+			{
+				// (the net: cells between the veins, two sizes)
+				float net = 0.0f;
+
+				for (int size = 0; size < 2; size++)
+				{
+					float cells = size == 0 ? 27.0f : 72.0f;
+					float gx = px * cells + 1.2f * value_noise(px * 14.0f + seed, py * 14.0f);
+					float gy = py * cells + 1.2f * value_noise(px * 14.0f, py * 14.0f + seed);
+					float first = 9.0f;
+					float second = 9.0f;
+
+					for (int c = 0; c < 9; c++)
+					{
+						int cx = (int)floorf(gx) + c % 3 - 1;
+						int cy = (int)floorf(gy) + c / 3 - 1;
+						float d = hypotf((float)cx + hash_unit(cx + 7, cy + size * 91) - gx, (float)cy + hash_unit(cx + 57, cy + 13 + size * 91) - gy);
+
+						if (d < first)
+						{
+							second = first;
+							first = d;
+						}
+						else
+						{
+							second = fminf(second, d);
+						}
+					}
+					net = fmaxf(net, (1.0f - smooth_step(0.02f, size == 0 ? 0.085f : 0.14f, second - first)) * (size == 0 ? 0.17f : 0.11f));
+				}
+				for (int k = 0; k < 3; k++)
+				{
+					float patch = fractal_noise(px * 6.5f + seed, py * 6.5f + seed, 4);
+					float grain = fractal_noise(px * 170.0f + seed, py * 170.0f, 2);
+					float puff = mixf(0.84f, 1.05f, smooth_step(0.0f, 0.026f, hollow));
+					float value = mixf(green[k], light_green[k], smooth_step(0.38f, 0.72f, patch)) * puff * (0.86f + 0.28f * grain);
+					float stem = vein_green[k] * (0.86f + 0.24f * grain) * (0.82f + 0.24f * clampf(1.0f - from_mid / 0.016f, 0.0f, 1.0f));
+
+					value = mixf(value, vein_green[k], net);
+					value = mixf(value, light_green[k] * 1.05f, 0.5f * (inside ? 1.0f - smooth_step(0.0f, 0.006f, nearest) : 1.0f));
+					value = mixf(value, vein_green[k], 0.88f * vein);
+					value = mixf(value, stem, stalk);
+					pixel[k] = value * coverage;
+				}
+				pixel[3] = coverage;
+			}
+		}
 	}
 }
 
@@ -13337,7 +14021,7 @@ int main(int argument_count, char **arguments)
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "cactus_fruit") == 0 ? 1.4f : strstr(kind, "cactus") != NULL || strcmp(kind, "barrel_spines") == 0 ? 1.0f : strcmp(kind, "burdock_leaf") == 0 ? 1.3f : strcmp(kind, "thistle_leaf") == 0 ? 2.6f : strncmp(kind, "burdock", 7) == 0 || strncmp(kind, "thistle", 7) == 0 ? 1.0f : strcmp(kind, "celandine_leaf") == 0 ? 1.6f : strcmp(kind, "clover_leaf") == 0 ? 1.8f : strncmp(kind, "campanula", 9) == 0 || strncmp(kind, "celandine", 9) == 0 || strncmp(kind, "clover", 6) == 0 ? 1.0f : strcmp(kind, "nettle_flowers") == 0 ? 1.6f : strcmp(kind, "nettle_leaf") == 0 ? 1.7f : strcmp(kind, "plantain_leaf") == 0 ? 2.0f : strcmp(kind, "plantain_spike") == 0 ? 6.0f : strcmp(kind, "poppy_leaf") == 0 ? 2.4f : strcmp(kind, "cornflower_leaf") == 0 ? 5.0f : strncmp(kind, "poppy", 5) == 0 || strncmp(kind, "cornflower", 10) == 0 ? 1.0f : strcmp(kind, "sedge_leaf") == 0 ? 10.0f : strcmp(kind, "sedge_spikes") == 0 ? 3.0f : strcmp(kind, "yellow_flag_leaf") == 0 ? 10.0f : strncmp(kind, "yellow_flag", 11) == 0 ? 1.0f : strcmp(kind, "horsetail_branch") == 0 ? 8.0f : strcmp(kind, "reed_leaf") == 0 ? 10.0f : strcmp(kind, "reed_plume") == 0 ? 2.2f : strncmp(kind, "lotus", 5) == 0 || strncmp(kind, "water_lily", 10) == 0 ? 1.0f : strcmp(kind, "cattail_leaf") == 0 ? 10.0f : strcmp(kind, "cattail_spike") == 0 ? 2.0f : strcmp(kind, "cattail_male") == 0 ? 5.0f : strcmp(kind, "mullein_leaf") == 0 ? 2.2f : strncmp(kind, "mullein", 7) == 0 ? 1.0f : strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
+	canvas.tall = strncmp(kind, "sunflower", 9) == 0 ? 1.0f : strcmp(kind, "cactus_fruit") == 0 ? 1.4f : strstr(kind, "cactus") != NULL || strcmp(kind, "barrel_spines") == 0 ? 1.0f : strcmp(kind, "burdock_leaf") == 0 ? 1.3f : strcmp(kind, "thistle_leaf") == 0 ? 2.6f : strncmp(kind, "burdock", 7) == 0 || strncmp(kind, "thistle", 7) == 0 ? 1.0f : strcmp(kind, "celandine_leaf") == 0 ? 1.6f : strcmp(kind, "clover_leaf") == 0 ? 1.8f : strncmp(kind, "campanula", 9) == 0 || strncmp(kind, "celandine", 9) == 0 || strncmp(kind, "clover", 6) == 0 ? 1.0f : strcmp(kind, "nettle_flowers") == 0 ? 1.6f : strcmp(kind, "nettle_leaf") == 0 ? 1.7f : strcmp(kind, "plantain_leaf") == 0 ? 2.0f : strcmp(kind, "plantain_spike") == 0 ? 6.0f : strcmp(kind, "poppy_leaf") == 0 ? 2.4f : strcmp(kind, "cornflower_leaf") == 0 ? 5.0f : strncmp(kind, "poppy", 5) == 0 || strncmp(kind, "cornflower", 10) == 0 ? 1.0f : strcmp(kind, "sedge_leaf") == 0 ? 10.0f : strcmp(kind, "sedge_spikes") == 0 ? 3.0f : strcmp(kind, "yellow_flag_leaf") == 0 ? 10.0f : strncmp(kind, "yellow_flag", 11) == 0 ? 1.0f : strcmp(kind, "horsetail_branch") == 0 ? 8.0f : strcmp(kind, "reed_leaf") == 0 ? 10.0f : strcmp(kind, "reed_plume") == 0 ? 2.2f : strncmp(kind, "lotus", 5) == 0 || strncmp(kind, "water_lily", 10) == 0 ? 1.0f : strcmp(kind, "cattail_leaf") == 0 ? 10.0f : strcmp(kind, "cattail_spike") == 0 ? 2.0f : strcmp(kind, "cattail_male") == 0 ? 5.0f : strcmp(kind, "mullein_leaf") == 0 ? 2.2f : strncmp(kind, "mullein", 7) == 0 ? 1.0f : strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
 		: strcmp(kind, "date_palm_frond") == 0 || strcmp(kind, "date_palm_frond_dead") == 0 || strcmp(kind, "date_palm_frond_yellow") == 0 ? 3.2f : strcmp(kind, "date_cluster") == 0 ? 1.4f : strcmp(kind, "ocotillo_leaves") == 0 ? 3.0f : strcmp(kind, "ocotillo_flowers") == 0 ? 1.3f : strcmp(kind, "yucca_leaf") == 0 ? 9.0f : strcmp(kind, "yucca_flowers") == 0 ? 0.8f : strcmp(kind, "agave_leaf") == 0 ? 4.2f : strcmp(kind, "agave_flowers") == 0 ? 0.8f : strcmp(kind, "bunchgrass_leaf") == 0 ? 30.0f : strcmp(kind, "bunchgrass_head") == 0 ? 2.2f : strcmp(kind, "sagebrush_leaf") == 0 || strcmp(kind, "sagebrush_bloom") == 0 ? 1.3f : strcmp(kind, "creosote_leaf") == 0 || strcmp(kind, "creosote_bloom") == 0 ? 1.0f : strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 || strncmp(kind, "echinacea", 9) == 0 || strncmp(kind, "daisy", 5) == 0 || strncmp(kind, "chicory", 7) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
@@ -13392,6 +14076,18 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "bald_cypress") == 0)
 	{
 		draw_bald_cypress(&canvas, &random);
+	}
+	else if (strcmp(kind, "sunflower_head") == 0)
+	{
+		draw_sunflower_head(&canvas, &random);
+	}
+	else if (strcmp(kind, "sunflower_under") == 0)
+	{
+		draw_sunflower_under(&canvas, &random);
+	}
+	else if (strcmp(kind, "sunflower_leaf") == 0)
+	{
+		draw_sunflower_leaf(&canvas, &random);
 	}
 	else if (strcmp(kind, "willow") == 0)
 	{
