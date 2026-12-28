@@ -1347,6 +1347,208 @@ static void draw_spruce(canvas_t *canvas, random_t *random)
 	(void)bud;
 }
 
+// A shoot's stem, its bark
+static void draw_shoot_bark(canvas_t *canvas, const shoot_t *shoot, const paint_t *bark)
+{
+	const int pieces = 24;
+	float last_x = shoot->fx;
+	float last_y = shoot->fy;
+	float heading;
+
+	for (int p = 1; p <= pieces; p++)
+	{
+		float t = (float)p / (float)pieces;
+		float t0 = (float)(p - 1) / (float)pieces;
+		float x;
+		float y;
+
+		shoot_point(shoot, t, &x, &y, &heading);
+		draw_segment(canvas, last_x, last_y, shoot->radius * mixf(1.0f, shoot->taper, t0), x, y, shoot->radius * mixf(1.0f, shoot->taper, t), t0, t, bark);
+		last_x = x;
+		last_y = y;
+	}
+}
+
+// One needle of a Norway spruce's twig, where it stands and points
+typedef struct
+{
+	float x;
+	float y;
+	float out_x;                   // from its foot to its tip
+	float out_y;
+	float bow;                     // sideways, of its length
+	float half_width;
+	float depth;                   // towards the eye (-1 .. 1): drawn from the farthest
+	float brightness;
+	float young;                   // this year's: 0 .. 1, yellower, lighter
+	uint32_t grain;
+} spruce_needle_t;
+
+static int compare_spruce_needles(const void *first, const void *second)
+{
+	const spruce_needle_t *a = first;
+	const spruce_needle_t *b = second;
+
+	return (a->depth > b->depth) - (a->depth < b->depth);
+}
+
+// A shoot's needles: all round it in a spiral, each leaning forward, less
+// and less towards its tip, where they close into a brush over it; seen
+// from in front those at its sides are the longest, those towards the eye
+// short, over it. lift: how near the eye the whole shoot is
+static int spruce_shoot_needles(random_t *random, const shoot_t *shoot, float needle_length, float per_unit, float lift, spruce_needle_t *needles, int room)
+{
+	int wanted = (int)(shoot->length * per_unit);
+	int count = 0;
+	float turn = random_range(random, 0.0f, 2.0f * PI_F);
+
+	for (int i = 0; i < wanted && count < room; i++)
+	{
+		float t = shoot->needles_from + (1.0f - shoot->needles_from) * ((float)i + 0.5f) / (float)wanted;
+		float around = turn + (float)i * 2.39996f + random_range(random, -0.25f, 0.25f);
+		float sideways = sinf(around);
+		float toward = cosf(around);
+		float to_tip = smooth_step(0.72f, 1.0f, t);
+		// (standing out from the shoot, near its foot the most)
+		float lean = mixf(mixf(1.0f, 0.82f, smooth_step(0.0f, 0.3f, t)), 0.3f, to_tip) + random_range(random, -0.07f, 0.07f);
+		float length = needle_length * shoot->scale * random_range(random, 0.9f, 1.08f) * mixf(1.0f, 0.82f, to_tip) * mixf(0.8f, 1.0f, smooth_step(0.0f, 0.12f, t));
+		float along = cosf(lean) * length;
+		float across = sinf(lean) * length * (sideways >= 0.0f ? 1.0f : -1.0f) * powf(fabsf(sideways), 0.6f);
+		float heading;
+		spruce_needle_t *needle = &needles[count];
+
+		// (the ones straight at the eye, or straight away: few are kept,
+		// the shoot shows between them)
+		if (fabsf(sideways) < 0.42f && t < 0.9f && random_float(random) < 0.55f)
+		{
+			continue;
+		}
+		shoot_point(shoot, t, &needle->x, &needle->y, &heading);
+		needle->x += cosf(heading) * shoot->radius * 0.6f * sideways;
+		needle->y += sinf(heading) * shoot->radius * 0.6f * sideways;
+		needle->out_x = sinf(heading) * along + cosf(heading) * across;
+		needle->out_y = -cosf(heading) * along + sinf(heading) * across;
+		needle->bow = (sideways >= 0.0f ? -1.0f : 1.0f) * random_range(random, 0.02f, 0.09f);
+		needle->half_width = shoot->scale * random_range(random, 0.0070f, 0.0083f);
+		needle->depth = toward + 0.25f * t;
+		needle->brightness = random_range(random, 0.9f, 1.1f) * mixf(0.66f, 1.0f, smooth_step(-0.9f, 0.15f, toward)) * lift;
+		needle->young = clampf(smooth_step(0.8f, 1.0f, t) * 0.9f + random_range(random, -0.1f, 0.12f), 0.0f, 1.0f);
+		needle->grain = random_next(random);
+		count++;
+	}
+	return count;
+}
+
+static void draw_spruce_needles(canvas_t *canvas, spruce_needle_t *needles, int count, bool front)
+{
+	// (dark sides and foot, a light ridge, its tip yellow green: what tells
+	// one from the next, and the twig's outline from afar)
+	const needle_shape_t old_one = {
+		.foot_narrow = 0.4f, .tip_round = 0.5f, .tip_length = 0.2f, .flat = 0.0f,
+		.foot = { 0.17f, 0.26f, 0.09f }, .middle = { 0.28f, 0.42f, 0.15f }, .tip = { 0.76f, 0.82f, 0.40f },
+		.foot_to = 0.25f, .tip_from = 0.8f,
+		.stripes = 0.16f, .stripe_color = { 0.50f, 0.64f, 0.42f },
+		.streaks = 0.7f, .shade = 0.12f,
+		.two_tone = 0.45f, .light_side = { 0.45f, 0.61f, 0.25f }, .two_tone_fixed = true, .hue_spread = -0.45f, .round_shade = 0.62f, .foot_shade = 0.4f,
+		.flecks = 0.35f, .fleck_color = { 0.60f, 0.72f, 0.46f },
+	};
+	const float young_middle[3] = { 0.42f, 0.55f, 0.17f };
+	const float young_light[3] = { 0.56f, 0.69f, 0.26f };
+
+	for (int i = 0; i < count; i++)
+	{
+		const spruce_needle_t *needle = &needles[i];
+		needle_shape_t shape = old_one;
+		float length = sqrtf(needle->out_x * needle->out_x + needle->out_y * needle->out_y);
+
+		if ((needle->depth >= 0.0f) != front)
+		{
+			continue;
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			shape.middle[k] = mixf(shape.middle[k], young_middle[k], needle->young);
+			shape.foot[k] = mixf(shape.foot[k], young_middle[k] * 0.8f, needle->young);
+			shape.light_side[k] = mixf(shape.light_side[k], young_light[k], needle->young);
+		}
+		// (what is close under it shaded a little)
+		{
+			paint_t shade = { .shadow = 0.4f, .tip_from = 1.0f };
+			float off = needle->half_width * 0.7f;
+
+			draw_segment(canvas, needle->x + off, needle->y + off, needle->half_width * 1.1f, needle->x + needle->out_x * 0.85f + off,
+				needle->y + needle->out_y * 0.85f + off, needle->half_width * 0.7f, 0.0f, 1.0f, &shade);
+		}
+		draw_needle_shape(canvas, &shape, needle->x, needle->y,
+			needle->x + needle->out_x * 0.5f - needle->out_y * needle->bow, needle->y + needle->out_y * 0.5f + needle->out_x * needle->bow,
+			needle->x + needle->out_x, needle->y + needle->out_y, needle->half_width * (length < 0.06f ? 1.1f : 1.0f), needle->brightness,
+			(float)(needle->grain % 1000u) / 500.0f - 1.0f, 1.0f, needle->grain);
+	}
+}
+
+// A Norway spruce's twig (Picea abies; after three pictures): its stem
+// clothed to its top, which stands well over the rest; three to five short
+// shoots out of it, alternate, close by it, the lower the longer; stiff
+// sharp needles all round every one of them, leaning forward, dark, with
+// light tips; the newest at the tops yellow green; brown stems showing
+// between them; a bare rough stub at its foot. Lighter than they are, few
+// and thick needles: its outline told from afar
+static void draw_norway_spruce(canvas_t *canvas, random_t *random)
+{
+	enum { MOST_NEEDLES = 700, MOST_SHOOTS = 7 };
+	spruce_needle_t *needles = malloc(sizeof(*needles) * MOST_NEEDLES);
+	paint_t bark = { .dark = { 0.27f, 0.15f, 0.06f }, .light = { 0.72f, 0.47f, 0.24f }, .tip = { 0.60f, 0.42f, 0.20f }, .tip_from = 0.7f,
+		.rough = 0.8f };
+	paint_t stub_bark = { .dark = { 0.24f, 0.16f, 0.10f }, .light = { 0.68f, 0.53f, 0.38f }, .tip = { 0.60f, 0.42f, 0.25f }, .tip_from = 0.7f,
+		.rough = 1.0f, .bumps = 0.5f };
+	paint_t cut = { .dark = { 0.62f, 0.50f, 0.34f }, .light = { 0.80f, 0.68f, 0.50f }, .tip_from = 1.0f, .rough = 0.3f };
+	shoot_t shoots[MOST_SHOOTS];
+	shoot_t stub;
+	int count = 1;
+	int sides = 4 + (random_float(random) < 0.35f ? 1 : 0);
+	float first_side = random_float(random) < 0.5f ? 1.0f : -1.0f;
+	float length = canvas->tall * 0.72f;
+	float x;
+	float y;
+	float heading;
+
+	if (needles == NULL)
+	{
+		return;
+	}
+	stub = (shoot_t){ .fx = 0.5f, .fy = canvas->tall - 0.03f, .angle = random_range(random, -0.12f, 0.12f), .length = length * 0.085f, .radius = 0.023f,
+		.taper = 0.88f, .scale = 1.0f, .bare = true, .crook = 0.05f, .phase = random_range(random, 0.0f, 6.0f), .bark = &stub_bark };
+	shoot_point(&stub, 1.0f, &x, &y, &heading);
+	shoots[0] = (shoot_t){ .fx = x, .fy = y, .angle = heading, .bend = random_range(random, -0.14f, 0.14f) - heading, .length = length * 0.915f, .radius = 0.019f,
+		.taper = 0.4f, .scale = 1.0f, .crook = 0.07f, .phase = random_range(random, 0.0f, 6.0f) };
+	for (int i = 0; i < sides; i++)
+	{
+		float along = 0.05f + 0.56f * ((float)i + random_range(random, -0.12f, 0.12f)) / (float)(sides - 1);
+		float side = i % 2 == 0 ? first_side : -first_side;
+
+		along = fmaxf(along, 0.03f);
+		shoot_point(&shoots[0], along, &x, &y, &heading);
+		shoots[count++] = (shoot_t){ .fx = x, .fy = y, .angle = heading + side * random_range(random, 0.68f, 0.82f),
+			.bend = -side * random_range(random, 0.0f, 0.14f),
+			.length = length * random_range(random, 0.235f, 0.275f) * (i == 0 ? 0.85f : 1.0f - 0.25f * along), .radius = 0.0125f, .taper = 0.45f, .scale = 0.88f,
+			.crook = 0.1f, .phase = random_range(random, 0.0f, 6.0f) };
+	}
+	draw_shoot_bark(canvas, &stub, &stub_bark);
+	draw_segment(canvas, stub.fx - stub.radius * 0.3f, stub.fy + stub.radius * 0.35f, stub.radius * 0.35f, stub.fx + stub.radius * 0.3f, stub.fy + stub.radius * 0.35f, stub.radius * 0.35f, 0.0f, 1.0f, &cut);
+	// The stem first, then the shoots over it, the lowest last; each: the
+	// needles behind it, its bark, those before it
+	for (int i = 0; i < count; i++)
+	{
+		int made = spruce_shoot_needles(random, &shoots[i], 0.195f, i == 0 ? 180.0f : 205.0f, i == 0 ? 0.95f : 1.05f, needles, MOST_NEEDLES);
+
+		qsort(needles, (size_t)made, sizeof(*needles), compare_spruce_needles);
+		draw_spruce_needles(canvas, needles, made, false);
+		draw_shoot_bark(canvas, &shoots[i], &bark);
+		draw_spruce_needles(canvas, needles, made, true);
+	}
+	free(needles);
+}
+
 // A mountain pine's twig: a scaly stem up the middle, shoots out of it both
 // ways, every shoot (the stem's top too) clothed nearly all along in stiff
 // needles in pairs, pointing forward round it like a bottle brush, a brown
@@ -12421,7 +12623,7 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|beech|oak|chestnut|linden|poplar|hornbeam|maple|birch|creosote|creosote_leaf|creosote_bloom|sagebrush_leaf|sagebrush_bloom|bunchgrass_leaf|bunchgrass_head|agave_leaf|agave_flowers|yucca_leaf|yucca_flowers|ocotillo_leaves|ocotillo_flowers|date_palm_frond|date_palm_frond_dead|date_palm_frond_yellow|date_cluster|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|norway_spruce|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|beech|oak|chestnut|linden|poplar|hornbeam|maple|birch|creosote|creosote_leaf|creosote_bloom|sagebrush_leaf|sagebrush_bloom|bunchgrass_leaf|bunchgrass_head|agave_leaf|agave_flowers|yucca_leaf|yucca_flowers|ocotillo_leaves|ocotillo_flowers|date_palm_frond|date_palm_frond_dead|date_palm_frond_yellow|date_cluster|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
@@ -12461,6 +12663,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "pine_needles") == 0)
 	{
 		draw_pine_needles(&canvas, &random);
+	}
+	else if (strcmp(kind, "norway_spruce") == 0)
+	{
+		draw_norway_spruce(&canvas, &random);
 	}
 	else if (strcmp(kind, "spruce") == 0)
 	{
@@ -12732,11 +12938,11 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, beech, oak, chestnut, linden, poplar, hornbeam, maple, birch, creosote, creosote_leaf, creosote_bloom, sagebrush_leaf, sagebrush_bloom, bunchgrass_leaf, bunchgrass_head, agave_leaf, agave_flowers, yucca_leaf, yucca_flowers, ocotillo_leaves, ocotillo_flowers, date_palm_frond, date_palm_frond_dead, date_palm_frond_yellow, date_cluster, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, norway_spruce, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, beech, oak, chestnut, linden, poplar, hornbeam, maple, birch, creosote, creosote_leaf, creosote_bloom, sagebrush_leaf, sagebrush_bloom, bunchgrass_leaf, bunchgrass_head, agave_leaf, agave_flowers, yucca_leaf, yucca_flowers, ocotillo_leaves, ocotillo_flowers, date_palm_frond, date_palm_frond_dead, date_palm_frond_yellow, date_cluster, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
-	if (!finish(&canvas, width, canvas.height / SUPERSAMPLE, path, strcmp(kind, "spruce") == 0 || strcmp(kind, "cranberry") == 0 || strcmp(kind, "cranberry_leaves") == 0 || strcmp(kind, "blueberry_leaves") == 0 || strcmp(kind, "juniper_spread") == 0 || strcmp(kind, "juniper_awl") == 0 || strcmp(kind, "bald_cypress") == 0 || strcmp(kind, "thuja") == 0 ? 2.0f : 0.0f))
+	if (!finish(&canvas, width, canvas.height / SUPERSAMPLE, path, strcmp(kind, "spruce") == 0 || strcmp(kind, "norway_spruce") == 0 || strcmp(kind, "cranberry") == 0 || strcmp(kind, "cranberry_leaves") == 0 || strcmp(kind, "blueberry_leaves") == 0 || strcmp(kind, "juniper_spread") == 0 || strcmp(kind, "juniper_awl") == 0 || strcmp(kind, "bald_cypress") == 0 || strcmp(kind, "thuja") == 0 ? 2.0f : 0.0f))
 	{
 		fprintf(stderr, "potop_twig: could not write %s\n", path);
 		free(canvas.pixels);
