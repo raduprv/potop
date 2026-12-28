@@ -2109,6 +2109,36 @@ static void panel(editor_t *editor)
 		lod_section(editor, context);
 		nk_tree_pop(context);
 	}
+	// (a stump's, a log's: made by themselves, which is in view)
+	else if (kind >= 0 && plant_kind_is_stump(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Levels of detail", NK_MAXIMIZED, 15))
+	{
+		nk_layout_row_dynamic(context, ROW, 1);
+		label(context, "  Simplified by themselves (triangles)");
+		nk_layout_row_dynamic(context, ROW, 2);
+		for (int k = 0; k <= 3; k++)
+		{
+			size_t indices = 0;
+			char name[64];
+
+			for (int m = 0; m < PLANT_MATERIAL_COUNT && editor->mesh_ok; m++)
+			{
+				indices += k == 0 ? editor->mesh.index_count[m] : editor->mesh.wood_level_count[m][k - 1];
+			}
+			if (k == 0)
+			{
+				SDL_snprintf(name, sizeof(name), "Whole: %zu", indices / 3);
+			}
+			else
+			{
+				SDL_snprintf(name, sizeof(name), "LOD %d: %zu", k, indices / 3);
+			}
+			if (nk_option_label(context, name, editor->detail == k) && k != editor->detail)
+			{
+				editor->detail = k;
+			}
+		}
+		nk_tree_pop(context);
+	}
 	if (nk_tree_push_id(context, NK_TREE_TAB, "View", NK_MINIMIZED, 6))
 	{
 		nk_layout_row_dynamic(context, ROW, 1);

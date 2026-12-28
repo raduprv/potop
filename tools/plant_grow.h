@@ -665,13 +665,14 @@ typedef struct
 		float distance_meters;
 	} lod_meshes[PLANT_LOD_LEVELS];
 	float impostor_meters;             // drawn as its picture from this far on (0: by the game's settings)
-	// A tree's trunk ([0], PLANT_MATERIAL_TRUNK) and branches ([1], _BARK)
-	// at levels of detail 1, 2, 3 without levels of their own: what
-	// lod_index_count keeps of them there, half the sides round (the same
-	// vertices, every other one left out); the levels' triangles one after
-	// the other (on the heap; NULL: none, a first part of the whole's as ever)
-	uint32_t *wood_levels[2];
-	size_t wood_level_count[2][3];     // indices
+	// The wood at levels of detail 1, 2, 3 without levels of their own, of
+	// the same vertices; by material. A tree's trunk and branches: what
+	// lod_index_count keeps of them there, half the sides round. Dead
+	// wood's (stumps, logs) all of it, simplified (mesh_simplify.h). The
+	// levels' triangles one after the other (on the heap; NULL: none, a
+	// first part of the whole's as ever)
+	uint32_t *wood_levels[PLANT_MATERIAL_COUNT];
+	size_t wood_level_count[PLANT_MATERIAL_COUNT][3];     // indices
 } plant_mesh_t;
 
 typedef struct plant_atlas plant_atlas_t;

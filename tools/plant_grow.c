@@ -58,6 +58,7 @@
 
 #include "bc7enc/bc7enc.h"
 #include "plant_atlas_file.h"
+#include "mesh_simplify.h"
 #include "plant_grow.h"
 #include "stb_image.h"
 #include "stb_image_write.h"
@@ -13571,6 +13572,7 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 }
 
 static void halve_wood(plant_mesh_t *mesh);
+static void simplify_dead_wood(plant_mesh_t *mesh);
 
 bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_mesh_t *mesh_out)
 {
@@ -13999,6 +14001,10 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	{
 		halve_wood(mesh_out);
 	}
+	else if (shape_is_dead_wood(kind.shape))
+	{
+		simplify_dead_wood(mesh_out);
+	}
 	mesh_out->impostor_meters = recipe->impostor_meters > 0.0f ? recipe->impostor_meters : 0.0f;
 	return true;
 }
@@ -14113,6 +14119,61 @@ static void halve_wood(plant_mesh_t *mesh)
 	free(drawn);
 }
 
+// A stump's or a log's levels of detail: each the one before simplified, as
+// far as is not seen from where the game takes it up (its size on screen
+// there: objects.c, lod_base_pixels; its size as objects_update_types takes
+// it), all its materials together (no gaps where they meet)
+static void simplify_dead_wood(plant_mesh_t *mesh)
+{
+	static const float level_pixels[3] = { 300.0f, 120.0f, 50.0f };
+	static const float texture_slip[3] = { 0.4f, 10.0f, 20.0f };
+	const float most_pixels_off = 0.7f;
+	size_t total = 0;
+	size_t capacity[MATERIAL_COUNT];
+	size_t written[MATERIAL_COUNT] = { 0 };
+	float radius = 0.0f;
+	float size;
+	uint32_t *indices;
+	uint8_t *materials;
+
+	for (size_t v = 0; v < mesh->vertex_count; v++)
+	{
+		radius = fmaxf(radius, hypotf(mesh->vertices[v].position[0], mesh->vertices[v].position[2]));
+	}
+	size = fmaxf(mesh->maximum[1] - mesh->minimum[1], 1.6f * radius);
+	for (int m = 0; m < MATERIAL_COUNT; m++)
+	{
+		total += mesh->index_count[m];
+		capacity[m] = mesh->index_count[m] * 3;
+		mesh->wood_levels[m] = mesh->index_count[m] > 0 ? checked_realloc(NULL, sizeof(uint32_t) * capacity[m]) : NULL;
+	}
+	indices = checked_realloc(NULL, sizeof(uint32_t) * (total > 0 ? total : 1));
+	materials = checked_realloc(NULL, total > 0 ? total : 1);
+	total = 0;
+	for (int m = 0; m < MATERIAL_COUNT; m++)
+	{
+		memcpy(&indices[total], mesh->indices[m], sizeof(uint32_t) * mesh->index_count[m]);
+		memset(&materials[total / 3], m, mesh->index_count[m] / 3);
+		total += mesh->index_count[m];
+	}
+	total /= 3;
+	for (int level = 0; level < 3; level++)
+	{
+		total = mesh_simplify(mesh->vertices, mesh->vertex_count, indices, materials, total, most_pixels_off * size / level_pixels[level],
+			texture_slip[level]);
+		for (size_t t = 0; t < total; t++)
+		{
+			int m = materials[t];
+
+			memcpy(&mesh->wood_levels[m][written[m]], &indices[t * 3], sizeof(uint32_t) * 3);
+			written[m] += 3;
+			mesh->wood_level_count[m][level] += 3;
+		}
+	}
+	free(indices);
+	free(materials);
+}
+
 void plant_mesh_free(plant_mesh_t *mesh)
 {
 	for (int level = 0; level < PLANT_LOD_LEVELS; level++)
@@ -14124,8 +14185,6 @@ void plant_mesh_free(plant_mesh_t *mesh)
 			free(mesh->lod_meshes[level].indices[m]);
 		}
 	}
-	free(mesh->wood_levels[0]);
-	free(mesh->wood_levels[1]);
 	free(mesh->bones);
 	free(mesh->vertices);
 	free(mesh->plant_vertices);
@@ -14133,6 +14192,7 @@ void plant_mesh_free(plant_mesh_t *mesh)
 	for (int m = 0; m < MATERIAL_COUNT; m++)
 	{
 		free(mesh->indices[m]);
+		free(mesh->wood_levels[m]);
 	}
 	memset(mesh, 0, sizeof(*mesh));
 }
@@ -14996,7 +15056,7 @@ static void inner_from_plant(const plant_mesh_t *mesh, const plant_recipe_t *rec
 		inner->lod_meshes = true;
 	}
 	// (no levels of its own: its wood's, of half the sides)
-	for (int m = 0; m < 2 && !inner->lod_meshes; m++)
+	for (int m = 0; m < MATERIAL_COUNT && !inner->lod_meshes; m++)
 	{
 		size_t count = mesh->wood_level_count[m][0] + mesh->wood_level_count[m][1] + mesh->wood_level_count[m][2];
 

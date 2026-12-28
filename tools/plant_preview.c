@@ -341,7 +341,7 @@ void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh)
 	{
 		index_total += mesh->index_count[m];
 	}
-	for (int k = 0; k < 6; k++)
+	for (int k = 0; k < PLANT_MATERIAL_COUNT * 3; k++)
 	{
 		index_total += mesh->wood_level_count[k / 3][k % 3];
 	}
@@ -377,7 +377,7 @@ void plant_preview_set_mesh(plant_preview_t *preview, const plant_mesh_t *mesh)
 		}
 		index_total += mesh->index_count[m];
 	}
-	for (int m = 0; m < 2; m++)
+	for (int m = 0; m < PLANT_MATERIAL_COUNT; m++)
 	{
 		size_t from = 0;
 
@@ -762,11 +762,16 @@ void plant_preview_draw(plant_preview_t *preview, gpu_render_pass_t *pass, const
 			draw_plant_part(preview, pass, preview->atlas_texture, false, NULL, false, &preview->plant_materials[PLANT_MATERIAL_SNOW], view, wind,
 				preview->first_index[PLANT_MATERIAL_SNOW], counts[PLANT_MATERIAL_SNOW], true);
 		}
+		// (a stump's or a log's ends: simplified with the rest of it)
+		bool fruit_level = preview->wood_levels[PLANT_MATERIAL_FRUIT] && view->detail > 0 && view->detail <= 3;
+		uint32_t fruit_first = fruit_level ? preview->wood_first_index[PLANT_MATERIAL_FRUIT][view->detail - 1] : preview->first_index[PLANT_MATERIAL_FRUIT];
+		uint32_t fruit_count = fruit_level ? preview->wood_index_count[PLANT_MATERIAL_FRUIT][view->detail - 1] : counts[PLANT_MATERIAL_FRUIT];
+
 		wind[12] = 1.0f;
 		gpu_pass_pipeline(pass, preview->plant_alpha_pipeline);
 		draw_plant_part(preview, pass, preview->palette_texture != NULL ? preview->palette_texture : preview->atlas_texture, true, NULL, true, &preview->plant_materials[PLANT_MATERIAL_FOLIAGE], view, wind,
 			preview->first_index[PLANT_MATERIAL_FOLIAGE], counts[PLANT_MATERIAL_FOLIAGE], false);
 		draw_plant_part(preview, pass, preview->atlas_texture, true, NULL, false, &preview->plant_materials[PLANT_MATERIAL_FRUIT], view, wind,
-			preview->first_index[PLANT_MATERIAL_FRUIT], counts[PLANT_MATERIAL_FRUIT], false);
+			fruit_first, fruit_count, false);
 	}
 }

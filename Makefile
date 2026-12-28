@@ -281,9 +281,9 @@ tools/potop_convert: tools/potop_convert.c tools/convert_gltf.c tools/convert_gl
 		build/miniz_implementation.o build/stb_implementation.o build/cgltf_implementation.o $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm
 
 # The plant grower: straight into .pobj, with the shared atlases
-tools/potop_plant: tools/potop_plant.c tools/plant_grow.c tools/plant_grow.h engine/object_format.h engine/plant_atlas_file.h \
+tools/potop_plant: tools/potop_plant.c tools/plant_grow.c tools/plant_grow.h tools/mesh_simplify.c tools/mesh_simplify.h engine/object_format.h engine/plant_atlas_file.h \
 		build/stb_implementation.o build/bc7enc.o
-	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_plant.c tools/plant_grow.c \
+	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_plant.c tools/plant_grow.c tools/mesh_simplify.c \
 		build/stb_implementation.o build/bc7enc.o -lm -lpthread
 
 # The prop maker (rocks, walls, fences): straight into .pobj
@@ -354,9 +354,10 @@ PLANT_EDITOR_GAME_OBJECTS = build/scene_ground.o build/gpu.o build/gpu_vulkan.o 
 	build/miniz_implementation.o build/stb_implementation.o build/texture_cache.o build/bc7enc.o
 
 tools/plant_editor: tools/plant_editor.c tools/editor_idle.h tools/plant_preview.c tools/plant_preview.h tools/plant_grow.c tools/plant_grow.h \
+		tools/mesh_simplify.c tools/mesh_simplify.h \
 		engine/plant_atlas_file.h $(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/plant_editor.c tools/plant_preview.c \
-		tools/plant_grow.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) $(VULKAN_LIBS) -lm -lpthread -lgomp
+		tools/plant_grow.c tools/mesh_simplify.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) $(VULKAN_LIBS) -lm -lpthread -lgomp
 
 # The prop editor: potop_prop in a window, drawn with the game's prop
 # shaders
