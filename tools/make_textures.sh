@@ -167,5 +167,7 @@ make_texture --house rusty_iron rusty_iron
 make_texture --house sailcloth mill_sail_canvas
 # Hay: ricks, haylofts
 make_texture --house hay hay
+# The dung heap
+make_texture --house dung dung
 
 echo "Done: $data/textures"

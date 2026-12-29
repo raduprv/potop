@@ -181,6 +181,9 @@
 //   hay     a heap of hay and straw: stalks lying every way over one another,
 //           their joints, thin curled grass between, an ear here and there
 //           (1.4 m; --house hay hay)
+//   dung    a dung heap: clods pressed one on another, chopped straw and
+//           fibers matted in between, the wet ones darker and glossier
+//           (1.3 m; --house dung dung)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -9306,6 +9309,7 @@ typedef struct
 	float joint;                       // where its joint is along it (-1 .. 1; beyond: none)
 	bool flat;                         // split open: a groove down it, not a round stalk
 	bool ear;                          // its grains at its end
+	bool lying;                        // on what is there already, its height over it (else by its level)
 	uint32_t seed;
 } straw_t;
 
@@ -9401,7 +9405,7 @@ static void draw_straw(field_t *field, const straw_t *straw)
 			{
 				color[k] = mix_float(color[k], straw->color[k] * lit, cover);
 			}
-			field->height[index] = mix_float(field->height[index], 0.0065f * straw->level + 0.00055f * (straw->flat ? 0.4f : sqrtf(1.0f - 0.9f * t * t)) + 0.0002f * knot, cover);
+			field->height[index] = mix_float(field->height[index], (straw->lying ? field->height[index] + 0.0004f : 0.0065f * straw->level) + 0.00055f * (straw->flat ? 0.4f : sqrtf(1.0f - 0.9f * t * t)) + 0.0002f * knot, cover);
 			field->roughness[index] = mix_float(field->roughness[index], straw->flat ? 0.66f : 0.72f, cover);
 		}
 	}
@@ -9451,6 +9455,7 @@ static bool make_hay(const texture_settings_t *settings, field_t *field)
 		straw.joint = 2.0f;
 		straw.flat = false;
 		straw.ear = false;
+		straw.lying = false;
 		if (kind < 0.50f)
 		{
 			// Thin grass, curled
@@ -9500,6 +9505,200 @@ static bool make_hay(const texture_settings_t *settings, field_t *field)
 		draw_straw(field, &straw);
 	}
 	bake_light(field, settings->baked_light * 0.08f);
+	match_average(field, settings->color);
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// A dung heap (1.3 m; a cow farm's): clods a hand wide and less thrown one
+// on another, flattened, their skins wrinkled; the wet ones dark, the dry
+// ones brown and olive; chopped straw and fibers in them and matted in the
+// hollows between, a few whole straws on top. After a photograph
+
+typedef struct
+{
+	float height;                      // of the clod on top here (0 .. about 1)
+	float under;                       // how far the one under it is (its height less this one's: 0 at a seam)
+	float inside;                      // 1 its middle .. 0 its rim
+	int number;                        // its own
+} clod_t;
+
+static clod_t dung_clods(float u, float v, int cells, uint32_t seed)
+{
+	float cx = u * (float)cells;
+	float cy = v * (float)cells;
+	int ix = (int)floorf(cx);
+	int iy = (int)floorf(cy);
+	clod_t top = { -1e9f, 0.0f, 0.0f, 0 };
+	float second = -1e9f;
+
+	for (int dy = -2; dy <= 2; dy++)
+	{
+		for (int dx = -2; dx <= 2; dx++)
+		{
+			int gx = wrap_index(ix + dx, cells);
+			int gy = wrap_index(iy + dy, cells);
+			float ox = cx - ((float)(ix + dx) + 0.5f + (hash_unit(gx, gy, seed) - 0.5f) * 0.9f);
+			float oy = cy - ((float)(iy + dy) + 0.5f + (hash_unit(gx, gy, seed + 1u) - 0.5f) * 0.9f);
+			float turn = hash_unit(gx, gy, seed + 2u) * PI_F;
+			float along = ox * cosf(turn) + oy * sinf(turn);
+			float across = -ox * sinf(turn) + oy * cosf(turn);
+			float size_here = 0.55f + 0.70f * hash_unit(gx, gy, seed + 3u);
+			float out = (along * along / 1.5f + across * across * 1.35f) / (size_here * size_here);
+			// (a flat back, steep sides: a pat, not a ball)
+			float height = 0.75f * hash_unit(gx, gy, seed + 4u) + 0.60f * (1.0f - out * out);
+
+			if (height > top.height)
+			{
+				second = top.height;
+				top.height = height;
+				top.inside = clamp_unit(1.0f - out);
+				top.number = gy * cells + gx;
+			}
+			else
+			{
+				second = fmaxf(second, height);
+			}
+		}
+	}
+	top.under = top.height - second;
+	return top;
+}
+
+static bool make_dung(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	float pixel = meters / (float)size;
+	uint32_t seed = settings->seed * 1901u + 101u;
+	uint32_t draw = seed + 17u;
+	int fibers = (int)(meters * meters * 150000.0f);
+	int straws = (int)(meters * meters * 150.0f);
+
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float warp_u = u + 0.055f * tiling_fractal(u, v, 11, 6, 0.68f, seed + 1u);
+			float warp_v = v + 0.055f * tiling_fractal(u, v, 11, 6, 0.68f, seed + 2u);
+			clod_t clod = dung_clods(warp_u, warp_v, 13, seed + 3u);
+			clod_t crumb = dung_clods(warp_u, warp_v, 41, seed + 13u);
+			float broad = tiling_fractal(u, v, 4, 4, 0.55f, seed + 23u);
+			float mottle = tiling_fractal(u, v, 18, 5, 0.64f, seed + 24u);
+			float rough = tiling_fractal(u, v, 90, 4, 0.74f, seed + 25u);
+			float grit = tiling_fractal(u, v, 400, 2, 0.9f, seed + 26u);
+			// (matted all through: small lumps and shreds, a lit and a dark
+			// side to each)
+			float shreds = tiling_fractal(warp_u, warp_v, 85, 4, 0.70f, seed + 33u);
+			float shreds_lit = tiling_fractal(warp_u - 0.0016f, warp_v - 0.0016f, 85, 4, 0.70f, seed + 33u);
+			float chips = fminf(fmaxf((shreds - shreds_lit) * 2.4f, -1.0f), 1.0f);
+			// Its skin's wrinkles, across it on one clod, up it on the next
+			bool upright = hash_unit(clod.number, 1, seed + 27u) < 0.5f;
+			float wrinkles = 1.0f - 2.4f * fabsf(stretched_noise(warp_u, warp_v, upright ? 120 : 46, upright ? 46 : 120, 3, seed + 28u));
+			float wet = smooth_step(0.35f, 1.05f, 0.85f * hash_unit(clod.number, 2, seed + 29u) + 0.75f * broad + 0.55f * mottle);
+			float olive = hash_unit(clod.number, 3, seed + 30u);
+			float tone = 0.93f + 0.14f * hash_unit(clod.number, 4, seed + 31u);
+			// (between two clods a dark hollow)
+			float seam = 1.0f - smooth_step(0.0f, 0.13f, clod.under + 0.10f * rough + 0.10f * mottle);
+			float small_seam = 1.0f - smooth_step(0.0f, 0.20f, crumb.under + 0.08f * rough);
+			float skin = smooth_step(0.05f, 0.45f, clod.inside);
+			float value = tone * (1.0f + 0.16f * broad + 0.22f * mottle + 0.42f * rough + 0.24f * grit + 0.34f * chips + 0.13f * wrinkles * skin) * (0.80f + 0.22f * clod.height);
+
+			value *= (1.0f - 0.52f * seam) * (1.0f - 0.20f * small_seam);
+			for (int k = 0; k < 3; k++)
+			{
+				static const float brown[3] = { 0.360f, 0.262f, 0.165f };
+				static const float olive_brown[3] = { 0.355f, 0.272f, 0.165f };
+				static const float dark[3] = { 0.232f, 0.172f, 0.130f };
+				float color = mix_float(mix_float(brown[k], olive_brown[k], olive), dark[k], 0.85f * wet);
+
+				field->color[index * 3 + k] = color * fmaxf(value, 0.20f);
+			}
+			field->height[index] = 0.0200f * clod.height + 0.0035f * crumb.height * (1.0f - 0.5f * skin) + 0.0060f * broad + 0.0016f * mottle + 0.0011f * rough + 0.0016f * shreds + 0.0005f * wrinkles * skin
+				+ 0.0002f * grit;
+			field->roughness[index] = clamp_unit(0.88f - 0.36f * wet * (1.0f - 0.5f * seam) + 0.10f * rough);
+		}
+	}
+	// The chopped straw and the fibers: matted thick in the hollows, few on
+	// the clods' backs; whole straws last
+	for (int i = 0; i < fibers + straws; i++)
+	{
+		bool whole = i >= fibers;
+		straw_t straw;
+		float u = drystone_next(&draw);
+		float v = drystone_next(&draw);
+		float stretch = drystone_next(&draw);
+		float wide = drystone_next(&draw);
+		float bow = drystone_next(&draw) - 0.5f;
+		float turn = drystone_next(&draw);
+		float pick = drystone_next(&draw);
+		float stay = drystone_next(&draw);
+		clod_t clod = dung_clods(u + 0.055f * tiling_fractal(u, v, 11, 6, 0.68f, seed + 1u), v + 0.055f * tiling_fractal(u, v, 11, 6, 0.68f, seed + 2u), 13, seed + 3u);
+		float wet = smooth_step(0.35f, 1.05f, 0.85f * hash_unit(clod.number, 2, seed + 29u) + 0.75f * tiling_fractal(u, v, 4, 4, 0.55f, seed + 23u) + 0.55f * tiling_fractal(u, v, 18, 5, 0.64f, seed + 24u));
+		// (in tufts here and there bright yet, ocher)
+		float tuft = smooth_step(0.10f, 0.45f, tiling_fractal(u, v, 13, 4, 0.60f, seed + 34u));
+		float matted = smooth_step(-0.25f, 0.35f, tiling_fractal(u, v, 9, 4, 0.60f, seed + 32u)) * (1.0f - 0.75f * smooth_step(0.10f, 0.50f, clod.inside)) * (1.0f - 0.70f * wet);
+
+		if (stay > (whole ? 0.35f + 0.65f * matted : 0.16f + 0.90f * matted))
+		{
+			continue;
+		}
+		straw.x = u * (float)size;
+		straw.y = v * (float)size;
+		straw.angle = turn * 2.0f * PI_F;
+		straw.seed = hash_u32((uint32_t)i + seed);
+		straw.level = 1.0f;
+		straw.lying = true;
+		straw.ear = false;
+		straw.joint = 2.0f;
+		straw.flat = whole && pick < 0.4f;
+		straw.half_length = 0.5f * (whole ? 0.030f + 0.065f * stretch * stretch : 0.005f + 0.030f * stretch * stretch) / pixel;
+		straw.half_width = fmaxf(0.5f * (whole ? 0.0020f + 0.0022f * wide : 0.0008f + 0.0014f * wide * wide) / pixel, 0.50f);
+		straw.bend = (whole ? 0.08f : 0.40f) * bow;
+		for (int k = 0; k < 3; k++)
+		{
+			static const float straw_color[3] = { 0.640f, 0.480f, 0.290f };
+			static const float rusty[3] = { 0.480f, 0.325f, 0.145f };
+			static const float soaked[3] = { 0.335f, 0.240f, 0.140f };
+			static const float pale[3] = { 0.720f, 0.580f, 0.390f };
+			// (the most of them soaked, the wood's color of the heap)
+			float color = whole ? mix_float(straw_color[k], pale[k], wide * pick)
+				: (pick < 0.62f ? soaked[k] * (0.60f + 0.75f * wide) : (pick < 0.90f ? mix_float(soaked[k], rusty[k], 0.35f + 0.65f * wide)
+				: (pick < 0.98f ? rusty[k] * (0.9f + 0.4f * stretch) : straw_color[k])));
+
+			static const float ocher[3] = { 0.620f, 0.430f, 0.200f };
+
+			straw.color[k] = whole ? color : mix_float(color, ocher[k] * (0.65f + 0.5f * wide), 0.60f * tuft);
+		}
+		draw_straw(field, &straw);
+	}
+	// The clods' own shade and wet over all of it, fibers too: each lit on
+	// its back, dark round its foot
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			clod_t clod = dung_clods(u + 0.055f * tiling_fractal(u, v, 11, 6, 0.68f, seed + 1u), v + 0.055f * tiling_fractal(u, v, 11, 6, 0.68f, seed + 2u), 13, seed + 3u);
+			float foot = 1.0f - smooth_step(0.0f, 0.30f, clod.under);
+			float soaked = smooth_step(0.45f, 0.95f, hash_unit(clod.number, 2, seed + 29u) + 0.35f * tiling_fractal(u, v, 4, 4, 0.55f, seed + 23u));
+			float shade = (0.87f + 0.16f * clamp_unit(clod.height / 1.2f)) * (1.0f - 0.17f * foot * foot) * (1.0f - 0.19f * soaked);
+
+			for (int k = 0; k < 3; k++)
+			{
+				field->color[(y * size + x) * 3 + k] *= shade * (k == 0 ? 1.0f - 0.05f * soaked : (k == 2 ? 1.0f + 0.12f * soaked : 1.0f));
+			}
+		}
+	}
+	shade_hollows(field, (int)fminf(fmaxf(0.012f / pixel, 4.0f), 24.0f), 0.0035f, 0.62f);
+	bake_light(field, settings->baked_light * 0.55f);
+	sharpen_color(field, 1, 0.5f);
 	match_average(field, settings->color);
 	return true;
 }
@@ -14327,6 +14526,7 @@ int main(int argument_count, char **arguments)
 			{ "rusty_iron", 0.5f, { 0.349f, 0.218f, 0.130f } },
 			{ "sailcloth", 1.68f, { 0.714f, 0.644f, 0.551f } },
 			{ "hay", 1.4f, { 0.705f, 0.553f, 0.341f } },
+			{ "dung", 1.3f, { 0.355f, 0.263f, 0.168f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -14367,7 +14567,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron, sailcloth, hay)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron, sailcloth, hay, dung)\n", kind);
 			return 1;
 		}
 	}
@@ -14661,6 +14861,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_hay(&settings, &field);
 	}
+	else if (strcmp(kind, "dung") == 0)
+	{
+		ok = make_dung(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -14692,7 +14896,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || strcmp(kind, "sailcloth") == 0 || strcmp(kind, "hay") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || strcmp(kind, "sailcloth") == 0 || strcmp(kind, "hay") == 0 || strcmp(kind, "dung") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
