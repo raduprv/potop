@@ -157,6 +157,9 @@
 //   log_bark  a log peeled in haste, lying across the picture: spruce bark
 //           left on it in long strips, its brown bast round them, the wood
 //           weathered (1.5 m; --house log_bark house_log_bark)
+//   earth_floor  a house's floor of beaten earth: trodden smooth and dusty in
+//           places, fine crumbs and a few small stones between, the broom's
+//           and the boots' faint sweeps (2 m; --house earth_floor smithy_floor)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -8132,6 +8135,152 @@ static bool make_carved_oak(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// A floor of beaten earth (2 m), indoors: trodden smooth and dusty where
+// people walk, fine crumbs loose between, a few small stones; the broom's
+// and the boots' faint sweeps. After a photograph
+
+#define FLOOR_SWEEPS 34
+
+static bool make_earth_floor(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	uint32_t seed = settings->seed * 4451u + 5u;
+	uint32_t draw = seed + 91u;
+	float sweeps[FLOOR_SWEEPS][6];
+
+	// (in shares of the picture: the middle its lines turn round, how far
+	// from it they are, how far they spread, their direction, half how
+	// long an arc)
+	for (int k = 0; k < FLOOR_SWEEPS; k++)
+	{
+		float radius = 0.05f + 0.10f * drystone_next(&draw);
+
+		sweeps[k][0] = drystone_next(&draw);
+		sweeps[k][1] = drystone_next(&draw);
+		sweeps[k][2] = radius;
+		sweeps[k][3] = 0.010f + 0.018f * drystone_next(&draw);
+		sweeps[k][4] = drystone_next(&draw) * 2.0f * PI_F;
+		sweeps[k][5] = 0.25f + 0.40f * drystone_next(&draw);
+	}
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float broad = tiling_fractal(u, v, 4, 5, 0.58f, seed + 1u);
+			float dust = tiling_fractal(u, v, 7, 5, 0.60f, seed + 2u);
+			float ocher = tiling_fractal(u, v, 6, 5, 0.60f, seed + 3u);
+			float mottle = tiling_fractal(u, v, 19, 5, 0.65f, seed + 4u);
+			float clods = tiling_fractal(u, v, 55, 4, 0.62f, seed + 5u);
+			float grit = tiling_fractal(u, v, 330, 3, 0.9f, seed + 6u);
+			// (its beaten crust: low torn scales a few millimeters high)
+			float crust = 1.0f - 2.2f * fabsf(tiling_fractal(u + 0.004f * clods, v + 0.004f * mottle, 95, 3, 0.6f, seed + 7u));
+			// How smooth it was trodden here
+			float trodden = smooth_step(-0.12f, 0.42f, dust + 0.45f * mottle + 0.20f * clods);
+			float loose = 1.0f - 0.80f * trodden;
+			float sweep = 0.0f;
+			float crumb_height = 0.0f;
+			float crumb_there = 0.0f;
+			float crumb_tone = 0.0f;
+			float crumb_shade = 0.0f;
+			float stone_there = 0.0f;
+			float stone_tone = 0.0f;
+			float stone_height = 0.0f;
+			float value;
+
+			for (int k = 0; k < FLOOR_SWEEPS; k++)
+			{
+				float off_x = wrap_difference(sweeps[k][0], u, 1.0f);
+				float off_y = wrap_difference(sweeps[k][1], v, 1.0f);
+				float out = sqrtf(off_x * off_x + off_y * off_y);
+				float across = (out - sweeps[k][2]) / sweeps[k][3];
+
+				if (fabsf(across) < 1.0f)
+				{
+					float turned = wrap_difference(sweeps[k][4], atan2f(off_y, off_x), 2.0f * PI_F) / sweeps[k][5];
+
+					if (fabsf(turned) < 1.0f)
+					{
+						float fade = (1.0f - turned * turned) * (1.0f - across * across);
+
+						// (a hand's width of fine grooves)
+						sweep += fade * sinf((out + 0.0016f * mottle) * 2.0f * PI_F * 145.0f) * smooth_step(-0.25f, 0.30f, tiling_noise(u, v, 60, 0, seed + 9u));
+					}
+				}
+			}
+			// The crumbs: three sizes, 4 to 14 mm, thick where it is loose
+			for (int k = 0; k < 3; k++)
+			{
+				static const float widths[3] = { 0.0048f, 0.0080f, 0.0140f };
+				static const float shares[3] = { 0.40f, 0.20f, 0.06f };
+				uint32_t own = seed + 100u + (uint32_t)k * 10u;
+				int across = (int)fmaxf(roundf(meters / widths[k]), 16.0f);
+				cells_t crumb = tiling_cells(u + 0.0012f * clods, v + 0.0012f * mottle, across, 0.95f, own);
+				float there = hash_unit(crumb.cell_x, crumb.cell_y, own + 1u);
+				float reach = 0.22f + 0.30f * hash_unit(crumb.cell_x, crumb.cell_y, own + 2u);
+				float out = crumb.nearest / reach * (1.0f + 0.30f * grit + 0.9f * tiling_noise(u, v, 520 >> k, 0, own + 5u));
+
+				if (there < shares[k] * loose * (0.65f + 0.9f * clods + 0.35f))
+				{
+					float dome = sqrtf(fmaxf(1.0f - out * out, 0.0f));
+					float height = dome * reach * widths[k] * 0.60f;
+
+					// (its own shade at its foot)
+					crumb_shade = fmaxf(crumb_shade, (1.0f - smooth_step(0.9f, 1.55f, out)));
+					if (height > crumb_height)
+					{
+						crumb_height = height;
+						crumb_there = smooth_step(0.0f, 0.35f, dome);
+						crumb_tone = hash_unit(crumb.cell_x, crumb.cell_y, own + 3u);
+					}
+				}
+			}
+			// A few small stones, sunk halfway
+			{
+				cells_t stone = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.030f), 8.0f), 0.95f, seed + 150u);
+				float reach = 0.13f + 0.14f * powf(hash_unit(stone.cell_x, stone.cell_y, seed + 151u), 2.0f);
+				float out = stone.nearest / reach * (1.0f + 0.25f * clods);
+
+				if (hash_unit(stone.cell_x, stone.cell_y, seed + 152u) < 0.09f)
+				{
+					float dome = sqrtf(fmaxf(1.0f - out * out, 0.0f));
+
+					stone_there = smooth_step(0.0f, 0.25f, dome);
+					stone_tone = hash_unit(stone.cell_x, stone.cell_y, seed + 153u);
+					stone_height = dome * reach * 0.030f * 0.55f;
+					crumb_shade = fmaxf(crumb_shade, 1.0f - smooth_step(0.9f, 1.4f, out));
+				}
+			}
+			value = 1.0f + 0.22f * broad + 0.20f * mottle + (0.10f + 0.20f * loose) * clods + (0.12f + 0.22f * loose) * grit + (0.03f + 0.11f * loose) * (crust - 0.5f) + 0.085f * sweep;
+			value *= 1.0f - 0.20f * crumb_shade * (1.0f - fmaxf(crumb_there, stone_there));
+			for (int k = 0; k < 3; k++)
+			{
+				static const float dusty[3] = { 1.09f, 1.11f, 1.15f };
+				static const float yellow[3] = { 1.05f, 1.02f, 0.90f };
+				static const float stones[3] = { 0.60f, 0.51f, 0.41f };
+				float hue = mix_float(1.0f, dusty[k], trodden) * mix_float(1.0f, yellow[k], smooth_step(0.0f, 0.50f, ocher));
+				float color = settings->color[k] * hue * fmaxf(value, 0.35f);
+
+				color *= 1.0f + crumb_there * (0.30f * crumb_tone * crumb_tone - 0.03f);
+				color = mix_float(color, stones[k] * (0.80f + 0.40f * stone_tone) * (1.0f + 0.25f * grit), 0.80f * stone_there);
+				field->color[index * 3 + k] = color;
+			}
+			field->height[index] = 0.0060f * broad + 0.0026f * mottle * (0.5f + 0.5f * loose) + 0.0020f * clods * loose + 0.0004f * grit * loose + 0.0009f * crust * (0.25f + loose) + 0.0007f * sweep
+				+ fmaxf(crumb_height, stone_height);
+			field->roughness[index] = clamp_unit(0.93f - 0.09f * trodden + 0.04f * grit - 0.12f * stone_there);
+		}
+	}
+	bake_light(field, settings->baked_light * 0.35f);
+	sharpen_color(field, 1, 1.0f);
+	match_average(field, settings->color);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -12678,6 +12827,7 @@ int main(int argument_count, char **arguments)
 			{ "forged_iron", 0.5f, { 0.212f, 0.207f, 0.211f } },
 			{ "carved_oak", 0.6f, { 0.617f, 0.489f, 0.360f } },
 			{ "log_bark", 1.5f, { 0.470f, 0.400f, 0.335f } },
+			{ "earth_floor", 2.0f, { 0.515f, 0.387f, 0.268f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -12718,7 +12868,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor)\n", kind);
 			return 1;
 		}
 	}
@@ -12980,6 +13130,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_log_bark(&settings, &field);
 	}
+	else if (strcmp(kind, "earth_floor") == 0)
+	{
+		ok = make_earth_floor(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -13011,7 +13165,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);

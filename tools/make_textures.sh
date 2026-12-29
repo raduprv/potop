@@ -147,5 +147,7 @@ make_texture --house forged_iron forged_iron
 make_texture --house carved_oak carved_oak
 # Logs peeled in haste, strips of bark left on them
 make_texture --house log_bark house_log_bark
+# Beaten earth floors, indoors
+make_texture --house earth_floor smithy_floor
 
 echo "Done: $data/textures"
