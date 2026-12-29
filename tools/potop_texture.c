@@ -160,6 +160,9 @@
 //   earth_floor  a house's floor of beaten earth: trodden smooth and dusty in
 //           places, fine crumbs and a few small stones between, the broom's
 //           and the boots' faint sweeps (2 m; --house earth_floor smithy_floor)
+//   board_wall  a barn's upright boards gone gray, a dark gap between each two,
+//           two rows of nails, their rust running up the picture (a wall has
+//           it upside down) (1.2 m; --house board_wall house_board_wall)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -8281,6 +8284,199 @@ static bool make_earth_floor(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// A boarded wall (1.2 m): sawn boards side by side up the picture, left to
+// the weather for years: silver gray, some browner, their soft wood worn
+// from between the year rings so these stand in fine ridges; knots the
+// ridges part round, long checks; a dark gap between each two; two nails a
+// board at each of the two rails behind. After a photograph
+
+#define WALL_BOARDS 8
+#define WALL_BOARD_KNOTS 3
+#define WALL_BOARD_CHECKS 4
+
+typedef struct
+{
+	uint32_t seed;
+	float tone;
+	float warm;                        // -1 cold gray .. 1 brown
+	int knot_count;
+	float knots[WALL_BOARD_KNOTS][3];  // across the board (meters from its middle), up the picture (meters), radius (meters)
+	float checks[WALL_BOARD_CHECKS][4];  // across (meters from its middle), up, half its length, its width (meters)
+} wall_board_t;
+
+static bool make_board_wall(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	float pitch = meters / (float)WALL_BOARDS;
+	uint32_t seed = settings->seed * 3727u + 13u;
+	uint32_t draw = seed + 7u;
+	wall_board_t boards[WALL_BOARDS];
+
+	for (int b = 0; b < WALL_BOARDS; b++)
+	{
+		wall_board_t *board = &boards[b];
+
+		board->seed = seed + 1000u + (uint32_t)b * 100u;
+		board->tone = 0.91f + 0.18f * drystone_next(&draw);
+		board->warm = 2.0f * drystone_next(&draw) - 1.0f;
+		board->knot_count = 1 + (int)(drystone_next(&draw) * 2.6f);
+		for (int k = 0; k < WALL_BOARD_KNOTS; k++)
+		{
+			board->knots[k][0] = (drystone_next(&draw) - 0.5f) * pitch * 0.62f;
+			board->knots[k][1] = ((float)k + 0.15f + 0.7f * drystone_next(&draw)) / (float)WALL_BOARD_KNOTS * meters;
+			// (one big, the others small)
+			board->knots[k][2] = k == b % WALL_BOARD_KNOTS ? 0.0095f + 0.0055f * drystone_next(&draw) : 0.0030f + 0.0030f * drystone_next(&draw);
+		}
+		for (int k = 0; k < WALL_BOARD_CHECKS; k++)
+		{
+			board->checks[k][0] = (drystone_next(&draw) - 0.5f) * pitch * 0.8f;
+			board->checks[k][1] = drystone_next(&draw) * meters;
+			board->checks[k][2] = 0.04f + 0.20f * drystone_next(&draw) * drystone_next(&draw);
+			board->checks[k][3] = 0.0006f + 0.0013f * drystone_next(&draw) * drystone_next(&draw);
+		}
+	}
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float px = u * meters;
+			float py = v * meters;
+			float pixel = meters / (float)size;
+			int number = wrap_index((int)floorf(u * (float)WALL_BOARDS), WALL_BOARDS);
+			const wall_board_t *board = &boards[number];
+			float across = px - (floorf(u * (float)WALL_BOARDS) + 0.5f) * pitch;   // from the board's middle
+			float board_v = v + hash_unit(number, 1, seed + 2u);
+			float left_edge = -0.5f * pitch + 0.0034f + 0.0016f * tiling_fractal(0.37f, v, 5, 4, 0.55f, board->seed + 1u);
+			float right_edge = 0.5f * pitch - 0.0034f + 0.0016f * tiling_fractal(0.71f, v, 5, 4, 0.55f, board->seed + 2u);
+			float in = fminf(across - left_edge, right_edge - across);
+			float face = smooth_step(-0.5f * pixel, 0.5f * pixel, in);
+			float grain_at;
+			float rings;
+			float ring_wave;
+			float ridge;
+			float fibers;
+			float threads;
+			float bands;
+			float weather;
+			float mottle;
+			float grit;
+			float worn;
+			float knot_core = 0.0f;
+			float knot_ring = 0.0f;
+			float knot_near = 0.0f;
+			float knot_split = 0.0f;
+			float check = 0.0f;
+			float rust = 0.0f;
+			float nail = 0.0f;
+			float value;
+			float lit;
+
+			board_v -= floorf(board_v);
+			// The grain: up the board, winding a little, parted by knots
+			grain_at = across + 0.0065f * stretched_noise(u, board_v, 3, 2, 3, board->seed + 3u) + 0.0010f * stretched_noise(u, board_v, 24, 10, 2, board->seed + 4u);
+			for (int k = 0; k < board->knot_count; k++)
+			{
+				float radius = board->knots[k][2];
+				float off_x = across - board->knots[k][0];
+				float off_y = wrap_difference(board->knots[k][1], py, meters);
+				float wobble = 0.8f * tiling_fractal(u, v, 46, 3, 0.55f, board->seed + 5u);
+				float out = sqrtf(off_x * off_x + off_y * off_y * 0.80f) / radius * (1.0f + 0.35f * wobble);
+
+				grain_at -= 0.82f * off_x * expf(-(off_x * off_x) / (10.0f * radius * radius) - (off_y * off_y) / (30.0f * radius * radius));
+				knot_near = fmaxf(knot_near, expf(-out * out * 0.16f));
+				if (out < 3.2f)
+				{
+					float around = 0.5f + 0.5f * cosf(out * radius / 0.0019f * 2.0f * PI_F + 2.0f * wobble);
+					// (split across its heart, a cross)
+					float arm = fminf(fabsf(off_x + 0.12f * off_y), fabsf(off_y - 0.15f * off_x)) / fmaxf(0.0005f, 0.7f * pixel);
+
+					knot_core = fmaxf(knot_core, 1.0f - smooth_step(0.80f, 1.05f, out));
+					knot_ring = fmaxf(knot_ring, fmaxf(expf(-(out - 1.0f) * (out - 1.0f) * 60.0f), 0.55f * around * around * (1.0f - smooth_step(1.2f, 3.2f, out))));
+					knot_split = fmaxf(knot_split, (1.0f - smooth_step(0.5f, 1.4f, arm)) * (1.0f - smooth_step(0.55f, 0.90f, out)) * (radius > 0.007f ? 1.0f : 0.0f));
+				}
+			}
+			for (int k = 0; k < WALL_BOARD_CHECKS; k++)
+			{
+				float along = wrap_difference(board->checks[k][1], py, meters) / board->checks[k][2];
+
+				if (fabsf(along) < 1.0f)
+				{
+					// (along the ridges: it parts where they do)
+					float open = 0.5f * board->checks[k][3] * powf(1.0f - along * along, 0.7f)
+						* (0.5f + 1.0f * fabsf(tiling_noise(0.41f, v, 31, 0, board->seed + 20u + (uint32_t)k)));
+					float shown = fmaxf(open, 0.55f * pixel);
+
+					check = fmaxf(check, fminf(open / shown, 1.0f) * (1.0f - smooth_step(0.6f, 1.6f, fabsf(grain_at - board->checks[k][0]) / shown)));
+				}
+			}
+			// The year rings: from 1.5 to 5 mm apart, their late wood
+			// standing in a pale rubbed ridge, a thin dark line under it
+			rings = grain_at / 0.0040f + 4.6f * stretched_noise(u, board_v, 11, 2, 3, board->seed + 6u) + 1.0f * stretched_noise(u, board_v, 40, 5, 2, board->seed + 7u);
+			ring_wave = rings - floorf(rings);
+			ridge = expf(-(ring_wave - 0.55f) * (ring_wave - 0.55f) * 26.0f) - 1.1f * expf(-(ring_wave - 0.90f) * (ring_wave - 0.90f) * 130.0f)
+				- 0.55f * expf(-(ring_wave + 0.10f) * (ring_wave + 0.10f) * 130.0f);
+			// (here worn deep, there hardly)
+			worn = smooth_step(-0.22f, 0.45f, stretched_noise(u, board_v, 26, 6, 4, board->seed + 8u) + 0.25f * staggered_noise(board_v, u, 40, 110, 2, board->seed + 19u))
+				* (0.55f + 0.45f * hash_unit((int)floorf(rings) & 255, 3, board->seed + 18u));
+			fibers = staggered_noise(board_v, u + 0.6f * (grain_at - across) / meters, 9, 190, 3, board->seed + 9u);
+			threads = staggered_noise(board_v, u + 0.6f * (grain_at - across) / meters, 34, 560, 2, board->seed + 10u);
+			bands = stretched_noise(u, board_v, 26, 2, 3, board->seed + 11u);
+			weather = tiling_fractal(u, v, 5, 5, 0.60f, seed + 12u);
+			mottle = tiling_fractal(u, v, 28, 4, 0.62f, seed + 13u);
+			grit = tiling_fractal(u, v, 430, 2, 0.9f, seed + 14u);
+			// The nails, their rust run down the wall (up the picture)
+			for (int row = 0; row < 2; row++)
+			{
+				for (int n = 0; n < 2; n++)
+				{
+					float off_x = across - ((n == 0 ? -0.21f : 0.20f) + 0.05f * (hash_unit(number, row * 2 + n, seed + 15u) - 0.5f)) * pitch;
+					float off_y = wrap_difference(((row == 0 ? 0.195f : 0.68f) + 0.008f * (hash_unit(number, row * 2 + n, seed + 16u) - 0.5f)) * meters, py, meters);
+					float length = 0.022f + 0.040f * hash_unit(number, row * 2 + n, seed + 17u);
+					float wide = 0.0021f + 0.0013f * hash_unit(number, row * 2 + n, seed + 18u) + 0.0005f * threads;
+
+					nail = fmaxf(nail, 1.0f - smooth_step(0.0024f, 0.0024f + 1.5f * pixel, sqrtf(off_x * off_x + off_y * off_y)));
+					if (off_y < 0.0f)
+					{
+						rust = fmaxf(rust, expf(-(off_x * off_x) / (wide * wide)) * powf(fmaxf(1.0f + off_y / length, 0.0f), 1.3f));
+					}
+					rust = fmaxf(rust, 0.7f * expf(-(off_x * off_x + off_y * off_y) / (0.0045f * 0.0045f)));
+				}
+			}
+			value = board->tone * (1.0f + (0.03f + 0.24f * worn) * ridge * (1.0f - knot_core) + 0.18f * fibers + 0.24f * threads + 0.10f * bands + 0.11f * weather + 0.08f * mottle + 0.11f * grit);
+			lit = smooth_step(0.0f, 0.004f, in);
+			for (int k = 0; k < 3; k++)
+			{
+				static const float cold[3] = { 0.970f, 0.998f, 1.025f };
+				static const float brown[3] = { 1.030f, 1.00f, 0.955f };
+				static const float core[3] = { 0.94f, 0.90f, 0.82f };
+				static const float rusty[3] = { 0.47f, 0.31f, 0.19f };
+				static const float gap[3] = { 0.050f, 0.048f, 0.046f };
+				float hue = mix_float(cold[k], brown[k], smooth_step(-0.55f, 0.60f, 0.45f * board->warm + 0.55f * weather + 0.45f * bands + 0.25f * fibers));
+				float color = settings->color[k] * hue * fmaxf(value, 0.3f);
+
+				color *= mix_float(1.0f, 0.95f, knot_near) * mix_float(1.0f, core[k], knot_core);
+				color *= (1.0f - 0.27f * knot_ring) * (1.0f - 0.52f * knot_split) * (1.0f - 0.66f * check);
+				color = mix_float(color, rusty[k] * (1.0f + 0.4f * threads), 0.72f * rust);
+				color *= 1.0f - 0.88f * nail;
+				color *= 0.70f + 0.30f * lit;
+				field->color[index * 3 + k] = mix_float(gap[k], color, face);
+			}
+			field->height[index] = face * (0.0100f + 0.0020f * lit + 0.00042f * worn * ridge + 0.00016f * fibers + 0.00008f * threads - 0.0018f * check - 0.0006f * knot_split
+				- 0.0003f * knot_ring - 0.0006f * nail);
+			field->roughness[index] = mix_float(0.95f, clamp_unit(0.80f + 0.06f * grit - 0.05f * worn * ridge + 0.08f * check - 0.15f * nail), face);
+		}
+	}
+	bake_light(field, settings->baked_light * 0.12f);
+	sharpen_color(field, 1, 1.0f);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -11275,10 +11471,11 @@ static void batten_sample(const batten_wall_t *wall, const float wood[3], float 
 			}
 			// (a round head, hammered: a low dome, not quite round,
 			// dented; dull and rusty; the wood dark round it, rust
-			// run a little way down)
+			// run a little way down: up the picture, a wall has it upside
+			// down)
 			from *= 1.0f + 0.06f * cell_noise(atan2f(dy, dx) * 1.5f + 9.0f, 0.5f, 64, owner->seed + 40u + (uint32_t)n);
 			head = 1.0f - smooth_step(0.9f, 1.0f, from);
-			stain = fmaxf((1.0f - smooth_step(1.0f, 1.9f, from)) * 0.5f, 0.35f * expf(-fabsf(dx) / (radius * 0.8f)) * (dy > 0.0f ? expf(-dy / (radius * 4.0f)) : 0.0f));
+			stain = fmaxf((1.0f - smooth_step(1.0f, 1.9f, from)) * 0.5f, 0.35f * expf(-fabsf(dx) / (radius * 0.8f)) * (dy < 0.0f ? expf(dy / (radius * 4.0f)) : 0.0f));
 			dents = cell_noise(dx / 0.003f + 20.0f, dy / 0.003f + 20.0f, 256, owner->seed + 41u + (uint32_t)n);
 			lit = (0.55f + 0.75f * dome_light(dx / radius * 0.8f, dy / radius * 0.8f)) * (1.0f + 0.15f * dents);
 			for (int c = 0; c < 3; c++)
@@ -12917,6 +13114,7 @@ int main(int argument_count, char **arguments)
 			{ "carved_oak", 0.6f, { 0.617f, 0.489f, 0.360f } },
 			{ "log_bark", 1.5f, { 0.470f, 0.400f, 0.335f } },
 			{ "earth_floor", 2.0f, { 0.515f, 0.387f, 0.268f } },
+			{ "board_wall", 1.2f, { 0.572f, 0.522f, 0.456f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -12957,7 +13155,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall)\n", kind);
 			return 1;
 		}
 	}
@@ -13223,6 +13421,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_earth_floor(&settings, &field);
 	}
+	else if (strcmp(kind, "board_wall") == 0)
+	{
+		ok = make_board_wall(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -13254,7 +13456,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);

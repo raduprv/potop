@@ -151,5 +151,7 @@ make_texture --house log_bark house_log_bark
 make_texture --house earth_floor smithy_floor
 # Hewn boards, battens over some of the joints
 make_texture --house batten porch_frieze_boards
+# A barn's upright boards, gone gray
+make_texture --house board_wall house_board_wall
 
 echo "Done: $data/textures"
