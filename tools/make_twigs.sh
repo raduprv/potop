@@ -14,6 +14,10 @@ tools/potop_twig --width 887 fern_slender plant_plans/twigs/fern_slender.png
 # Tall grasses' stems with their panicles
 tools/potop_twig --width 1024 grass_fescue plant_plans/twigs/grass_fescue.png
 tools/potop_twig --width 1024 grass_reed plant_plans/twigs/grass_reed.png
+# Broad grass blades
+for blade in 1 2 3 4; do
+	tools/potop_twig --width 512 tall_grass_$blade plant_plans/twigs/tall_grass_$blade.png
+done
 for seed in 1 2 3; do
 	tools/potop_twig --width 128 --seed $seed pine_needles plant_plans/twigs/mountain_pine_needles_$seed.png
 done
