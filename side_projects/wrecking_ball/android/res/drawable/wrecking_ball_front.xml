@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A ball on its chain, into a brick wall (the middle 66 of the 108 are always seen) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#9C3B26" android:pathData="M66,44h18v10h-18z M72,56h20v10h-20z M66,68h18v10h-18z M86,68h20v10h-20z M86,44h20v10h-20z M78,32h20v10h-20z" />
+    <path android:strokeColor="#3A3430" android:strokeWidth="4" android:pathData="M22,0L46,44" />
+    <path android:fillColor="#4A4E55" android:pathData="M31,57a20,20 0,1 0,40 0a20,20 0,1 0,-40 0z" />
+    <path android:fillColor="#A9AEB6" android:pathData="M38,49a6,6 0,1 0,12 0a6,6 0,1 0,-12 0z" />
+</vector>

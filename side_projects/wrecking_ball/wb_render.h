@@ -227,7 +227,11 @@ void wb_render_set_ui(wb_render_t *render, const wb_ui_vertex_t *vertices, int c
 // png_path NULL: none saved. False when the frame could not be drawn
 bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const char *png_path);
 
-// The picture's size (the window's, if it has one)
+// The picture drawn no higher than this and stretched over the window (a
+// phone's has more pixels than it can shade); 0: as high as the window
+void wb_render_set_most_height(wb_render_t *render, int height);
+// The picture's size (the window's, if it has one, unless that is higher
+// than the picture may be)
 void wb_render_size(const wb_render_t *render, int *width, int *height);
 
 #endif

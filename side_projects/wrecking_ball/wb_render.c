@@ -139,6 +139,7 @@ struct wb_render_s
 {
 	bool skins_hidden;                 // the buildings' own meshes not drawn (their pieces are, by the caller)
 	SDL_GPUDevice *device;
+	int most_height;                   // the picture's (wb_render_set_most_height); 0: the window's
 	SDL_Window *window;
 	int width;
 	int height;
@@ -2504,6 +2505,11 @@ static bool save_picture(wb_render_t *render, const char *png_path)
 	return saved;
 }
 
+void wb_render_set_most_height(wb_render_t *render, int height)
+{
+	render->most_height = height;
+}
+
 bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const char *png_path)
 {
 	const float sun_direction[3] = { 0.42f, 0.80f, 0.43f };
@@ -2534,6 +2540,11 @@ bool wb_render_end_frame(wb_render_t *render, const wb_camera_t *camera, const c
 		int height;
 
 		SDL_GetWindowSizeInPixels(render->window, &width, &height);
+		if (render->most_height > 0 && height > render->most_height)
+		{
+			width = (int)((int64_t)width * render->most_height / height);
+			height = render->most_height;
+		}
 		if (width > 0 && height > 0 && (width != render->width || height != render->height))
 		{
 			SDL_WaitForGPUIdle(render->device);

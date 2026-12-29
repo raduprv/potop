@@ -5,7 +5,7 @@
 #include <math.h>
 #include <SDL3/SDL.h>
 
-#define ICON_PIXELS 64
+#define ICON_PIXELS 96
 #define SUBSAMPLES 4                   // a side: each pixel is the mean of 4 x 4 points
 // The atlas' squares, left to right: the button's rounded shape, then the
 // icons, then plain white (for flat colored quads)
@@ -355,6 +355,33 @@ static paint_t paint_modules(float x, float y)
 	return paint;
 }
 
+// The one before, the next one: a fat arrow head
+static paint_t paint_arrow(float x, float y, bool next)
+{
+	paint_t paint = { 0.0f, 0.0f, 0.0f, 0.0f };
+	float along = next ? x : 1.0f - x;
+
+	if (distance_to_segment(along, y, 0.36f, 0.2f, 0.66f, 0.5f) < 0.075f || distance_to_segment(along, y, 0.66f, 0.5f, 0.36f, 0.8f) < 0.075f)
+	{
+		lay_over(&paint, 0.95f, 0.93f, 0.88f, 1.0f);
+	}
+	return paint;
+}
+
+// All again: an arrow going round
+static paint_t paint_again(float x, float y)
+{
+	paint_t paint = { 0.0f, 0.0f, 0.0f, 0.0f };
+	bool ring = in_circle(x, y, 0.5f, 0.52f, 0.31f) && !in_circle(x, y, 0.5f, 0.52f, 0.19f);
+	bool gap = x > 0.5f && y < 0.52f && (x - 0.5f) > (0.52f - y) * 0.35f;
+
+	if ((ring && !gap) || in_triangle(x, y, 0.5f, 0.09f, 0.5f, 0.45f, 0.76f, 0.27f))
+	{
+		lay_over(&paint, 0.55f, 0.85f, 0.42f, 1.0f);
+	}
+	return paint;
+}
+
 static paint_t paint_slot(int slot, float x, float y)
 {
 	paint_t white = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -385,6 +412,12 @@ static paint_t paint_slot(int slot, float x, float y)
 		return paint_detonate(x, y);
 	case SLOT_FIRST_ICON + WB_ICON_MODULES:
 		return paint_modules(x, y);
+	case SLOT_FIRST_ICON + WB_ICON_PREVIOUS:
+		return paint_arrow(x, y, false);
+	case SLOT_FIRST_ICON + WB_ICON_NEXT:
+		return paint_arrow(x, y, true);
+	case SLOT_FIRST_ICON + WB_ICON_AGAIN:
+		return paint_again(x, y);
 	default:
 		return white;
 	}
@@ -481,6 +514,13 @@ void wb_ui_layout(wb_ui_t *ui, int width, int height, const int *ids, const wb_i
 	ui->strip[3] = size + gap;
 }
 
+void wb_ui_place(wb_ui_t *ui, const wb_ui_button_t *buttons, int count)
+{
+	ui->button_count = SDL_clamp(count, 0, WB_UI_BUTTONS_MAX);
+	SDL_memcpy(ui->buttons, buttons, sizeof(*buttons) * (size_t)ui->button_count);
+	SDL_zeroa(ui->strip);
+}
+
 int wb_ui_button_at(const wb_ui_t *ui, float x, float y)
 {
 	for (int i = 0; i < ui->button_count; i++)
@@ -539,7 +579,10 @@ int wb_ui_build(const wb_ui_t *ui, int selected_id, int also_selected_id, float 
 	{
 		return 0;
 	}
-	count = put_quad(vertices, count, most, ui->strip[0], ui->strip[1], ui->strip[2], ui->strip[3], SLOT_WHITE, 0.05f, 0.05f, 0.06f, 0.35f);
+	if (ui->strip[2] > 0.0f)
+	{
+		count = put_quad(vertices, count, most, ui->strip[0], ui->strip[1], ui->strip[2], ui->strip[3], SLOT_WHITE, 0.05f, 0.05f, 0.06f, 0.35f);
+	}
 	for (int i = 0; i < ui->button_count; i++)
 	{
 		const wb_ui_button_t *button = &ui->buttons[i];

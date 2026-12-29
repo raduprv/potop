@@ -8,6 +8,10 @@
 //
 //   wrecking_ball [BUILDING.wreck] [options]
 //
+//   --play              the simple way (wb_play.h; phones always): a building chosen
+//                       with two arrows, then knocked down, by fingers or the
+//                       mouse's left button alone
+//   --picture-height N  the picture no higher than N pixels, stretched over the window
 //   --settings FILE     the model's numbers (default wrecking_ball.ini, here;
 //                       one's own changes over them from wrecking_ball.local.ini)
 //   --shaders DIR       the compiled shaders (default build/shaders)
@@ -79,6 +83,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 
 #include "wb_build.h"
 #include "wb_module.h"
@@ -90,6 +95,8 @@
 #include "wb_tiles.h"
 #include "stb_image.h"
 #include "wb_effects.h"
+#include "wb_files.h"
+#include "wb_play.h"
 #include "wb_atlas.h"
 #include "wb_ini.h"
 #include "wb_math.h"
@@ -141,6 +148,8 @@ typedef struct
 	int ignite_frame;
 	float blast_kilograms;             // of the scripted blasts and bomb balls
 	bool trace;
+	bool play;                         // the simple way (wb_play.h)
+	int picture_height;                // the picture no higher than this (0: the window's)
 	// More of the same building: x, z, yaw in degrees each
 	float extra_buildings[WB_BUILDINGS_MAX][3];
 	int extra_building_count;
@@ -1106,7 +1115,8 @@ static void usage(void)
 	fprintf(stderr, "wrecking_ball [BUILDING.wreck] [--settings FILE] [--shaders DIR] [--shot FILE.png --frames N --size WxH]\n"
 		"              [--camera EX EY EZ TX TY TZ] [--add X Z YAW]... [--throw-at N] [--blast-at N] [--flood-at N] [--pour-at N]\n"
 		"              [--bomb-at N] [--water-blast-at N] [--ignite-at N] [--charge-ray EX EY EZ DX DY DZ]... [--detonate-at N]\n"
-		"              [--make-module NAME] [--make-shell FILE.wreck] [--shell-everything] [--build-test N] [--trace]\n");
+		"              [--make-module NAME] [--make-shell FILE.wreck] [--shell-everything] [--build-test N] [--trace]\n"
+		"              [--play] [--picture-height N]\n");
 }
 
 static bool read_options(int argument_count, char **arguments, options_t *options)
@@ -1262,6 +1272,14 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 		else if (strcmp(argument, "--settings-window") == 0)
 		{
 			options->show_settings = true;
+		}
+		else if (strcmp(argument, "--play") == 0)
+		{
+			options->play = true;
+		}
+		else if (strcmp(argument, "--picture-height") == 0 && has_value)
+		{
+			options->picture_height = atoi(arguments[++i]);
 		}
 		else if (strcmp(argument, "--trace") == 0)
 		{
@@ -1947,6 +1965,29 @@ static void fire_weapon(wb_world_t *world, const fly_camera_t *camera, const flo
 	}
 }
 
+// The weapons of the simple way to play, down the left
+#define PLAY_WEAPONS 4
+static const int PLAY_WEAPON_IDS[PLAY_WEAPONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_FIRE, WEAPON_WATER };
+static const wb_icon_t PLAY_WEAPON_ICONS[PLAY_WEAPONS] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_FIRE, WB_ICON_WATER };
+#define PLAY_POUR_SECONDS 0.3f         // what a tap pours
+#define PLAY_POUR_CUBIC_METERS_A_SECOND 400.0f
+
+// The simple way's buttons over the window, clear of its notch
+static void lay_out_play(const wb_play_t *play, wb_ui_t *ui, SDL_Window *window, int picture_width, int picture_height, float pixels_per_point)
+{
+	SDL_Rect safe;
+	int window_width;
+	int window_height;
+	float inset = 0.0f;
+
+	SDL_GetWindowSize(window, &window_width, &window_height);
+	if (SDL_GetWindowSafeArea(window, &safe))
+	{
+		inset = (float)SDL_max(safe.x, window_width - safe.x - safe.w) * pixels_per_point;
+	}
+	wb_play_layout(play, ui, picture_width, picture_height, SDL_max(inset, 0.0f), PLAY_WEAPON_IDS, PLAY_WEAPON_ICONS, PLAY_WEAPONS);
+}
+
 static int run_window(const options_t *options)
 {
 	SDL_Window *window;
@@ -2000,6 +2041,13 @@ static int run_window(const options_t *options)
 	// Made as big as the desktop leaves room for (not only maximized after:
 	// screen recorders take the size a window was made with)
 	SDL_Rect usable = { 0, 0, 1280, 720 };
+	// The simple way to play: what it asked of the world this frame
+	static wb_play_t play;
+	bool play_show = options->play;    // the chosen building to be put up (at the start the first)
+	bool play_again = false;           // it whole again
+	float play_pour_left = 0.0f;       // seconds a tap's water still comes
+	float play_pour_point[2] = { 0.0f, 0.0f };
+	uint64_t play_log_ticks = 0;
 
 	if (!SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable))
 	{
@@ -2012,16 +2060,25 @@ static int run_window(const options_t *options)
 		SDL_Log("No window: %s", SDL_GetError());
 		return 1;
 	}
+	if (SDL_strcmp(SDL_GetPlatform(), "Android") == 0)
+	{
+		SDL_SetWindowFullscreen(window, true);
+	}
 	render = wb_render_create(window, options->width, options->height, options->shader_directory);
 	if (render == NULL || !wb_world_create(world, options->settings_path))
 	{
 		SDL_DestroyWindow(window);
 		return 1;
 	}
+	wb_render_set_most_height(render, options->picture_height);
+	wb_play_create(&play);
 	load_plaster_pictures(render, world);
 	SDL_strlcpy(building_path, options->building_path, sizeof(building_path));
-	wb_world_add_building(world, building_path, 0.0f, 0.0f, 0.0f);
-	add_extra_buildings(world, options, building_path);
+	if (!options->play)
+	{
+		wb_world_add_building(world, building_path, 0.0f, 0.0f, 0.0f);
+		add_extra_buildings(world, options, building_path);
+	}
 	wb_render_set_terrain(render, world->terrain_heights, WB_TERRAIN_CELLS, WB_TERRAIN_CELL_METERS, -wb_world_terrain_half_size(),
 		-wb_world_terrain_half_size());
 	update_shadow_bounds(render, world);
@@ -2029,6 +2086,8 @@ static int run_window(const options_t *options)
 	{
 		SDL_Log("No interface");
 	}
+	interface_ready = false;
+	if (!options->play)
 	{
 		int picture_width;
 		int picture_height;
@@ -2040,7 +2099,12 @@ static int run_window(const options_t *options)
 	{
 		SDL_Log("No %s to change the numbers of", options->settings_path);
 	}
-	SDL_StartTextInput(window);
+	// (typed text is for the windows alone; it would bring a phone's
+	// keyboard up)
+	if (!options->play)
+	{
+		SDL_StartTextInput(window);
+	}
 	if (!wb_build_create(&build, "wrecking_ball_pieces.ini"))
 	{
 		SDL_Log("No builder");
@@ -2104,7 +2168,14 @@ static int run_window(const options_t *options)
 			SDL_GetWindowSize(window, &window_width, &window_height);
 			wb_render_size(render, &picture_width, &picture_height);
 			pixels_per_point = (float)picture_width / (float)SDL_max(window_width, 1);
-			wb_ui_layout(&ui, picture_width, picture_height, toolbar_ids, toolbar_icons, toolbar_count);
+			if (options->play)
+			{
+				lay_out_play(&play, &ui, window, picture_width, picture_height, pixels_per_point);
+			}
+			else
+			{
+				wb_ui_layout(&ui, picture_width, picture_height, toolbar_ids, toolbar_icons, toolbar_count);
+			}
 		}
 		if (orbiting || panning)
 		{
@@ -2124,6 +2195,66 @@ static int run_window(const options_t *options)
 			if (interface_ready && wb_nuklear_event(&nuklear, &event))
 			{
 				continue;
+			}
+			// The simple way: fingers, its own buttons, nothing of the rest
+			if (options->play)
+			{
+				wb_play_action_t action;
+				bool taken = wb_play_event(&play, &ui, window, pixels_per_point, &event, &action);
+
+				if (action == WB_PLAY_BACK || (action == WB_PLAY_PRESS && play.action_id == WB_PLAY_BUTTON_MENU))
+				{
+					if (play.screen == WB_PLAY_CHOOSING)
+					{
+						running = false;
+					}
+					else
+					{
+						play.screen = WB_PLAY_CHOOSING;
+						play_show = true;
+					}
+				}
+				else if (play.screen == WB_PLAY_CHOOSING && action != WB_PLAY_NOTHING)
+				{
+					if (action == WB_PLAY_TAP || play.action_id == WB_PLAY_BUTTON_START)
+					{
+						play.screen = WB_PLAY_SMASHING;
+					}
+					else
+					{
+						wb_play_choose(&play, play.action_id == WB_PLAY_BUTTON_NEXT ? 1 : -1);
+						play_show = true;
+					}
+					// (the next events meet the new screen's buttons only
+					// once they are laid out)
+					break;
+				}
+				else if (action == WB_PLAY_PRESS && play.action_id == WB_PLAY_BUTTON_AGAIN)
+				{
+					play_again = true;
+				}
+				else if (action == WB_PLAY_PRESS)
+				{
+					weapon = (weapon_t)play.action_id;
+				}
+				else if (action == WB_PLAY_TAP)
+				{
+					camera_ray_through(&camera, window, play.action_x, play.action_y, aim_direction);
+					if (weapon == WEAPON_WATER)
+					{
+						play_pour_left = PLAY_POUR_SECONDS;
+						play_pour_point[0] = play.action_x;
+						play_pour_point[1] = play.action_y;
+					}
+					else
+					{
+						fire_weapon(world, &camera, aim_direction, weapon);
+					}
+				}
+				if (taken)
+				{
+					continue;
+				}
 			}
 			if (event.type == SDL_EVENT_QUIT)
 			{
@@ -2628,6 +2759,60 @@ static int run_window(const options_t *options)
 				wb_build_window(&build, &nuklear.context, (float)picture_height, world, look_point);
 			}
 		}
+		if (options->play)
+		{
+			float eye[3];
+			float target[3];
+
+			if (play_show || play_again)
+			{
+				wb_effects_clear(effects);
+				wb_particles_clear(particles);
+				wb_debris_clear(debris);
+				shallow_water_clear(&world->water);
+				play_pour_left = 0.0f;
+			}
+			if (play_show)
+			{
+				const float middle[3] = { 0.0f, 0.0f, 0.0f };
+				float center[3];
+				float radius;
+
+				wb_world_clear(world);
+				if (!place_module(world, wb_play_building_name(play.choice), middle, building_path, sizeof(building_path)))
+				{
+					SDL_Log("Play: no %s", wb_play_building_name(play.choice));
+				}
+				update_shadow_bounds(render, world);
+				building_center(world, center, &radius);
+				wb_play_frame(&play, center, radius);
+				// (the making is not time the world went on)
+				last_ticks = SDL_GetTicksNS();
+			}
+			else if (play_again)
+			{
+				wb_world_reset_buildings(world);
+				last_ticks = SDL_GetTicksNS();
+			}
+			play_show = false;
+			play_again = false;
+			wb_play_update(&play, (float)seconds);
+			wb_play_camera(&play, eye, target);
+			camera_look_at(&camera, eye, target);
+			// Water, while a finger is held (or for a moment after a tap)
+			if (play.screen == WB_PLAY_SMASHING && weapon == WEAPON_WATER)
+			{
+				bool held = wb_play_held(&play, &play_pour_point[0], &play_pour_point[1]);
+				float hit[3];
+
+				camera_ray_through(&camera, window, play_pour_point[0], play_pour_point[1], aim_direction);
+				if ((held || play_pour_left > 0.0f) && wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, hit))
+				{
+					shallow_water_pour(&world->water, hit[0], hit[2], WATER_POUR_RADIUS, PLAY_POUR_CUBIC_METERS_A_SECOND * (float)seconds);
+				}
+				play_pour_left -= (float)seconds;
+			}
+		}
 		// Moving: level (along the ground, whichever way the camera looks
 		// down), Q and E down and up
 		camera_forward(&camera, forward);
@@ -2638,6 +2823,10 @@ static int run_window(const options_t *options)
 		speed = (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT] ? 18.0f : 6.0f) * (float)seconds;
 		// (not while ctrl is held for a shortcut, nor while typing in a window)
 		if ((SDL_GetModState() & SDL_KMOD_CTRL) != 0 || (interface_ready && nuklear.context.text_edit.active))
+		{
+			speed = 0.0f;
+		}
+		if (options->play)
 		{
 			speed = 0.0f;
 		}
@@ -2688,8 +2877,8 @@ static int run_window(const options_t *options)
 					WATER_POUR_CUBIC_METERS_A_SECOND * (float)seconds * (slow ? 0.25f : 1.0f));
 			}
 		}
-		// (the world stands still while building)
-		if (!paused && !building)
+		// (the world stands still while building, and while one is chosen)
+		if (!paused && !building && !(options->play && play.screen == WB_PLAY_CHOOSING))
 		{
 			int steps = 0;
 
@@ -2718,9 +2907,10 @@ static int run_window(const options_t *options)
 			wb_diagnostics_time(&diagnostics, WB_TIMING_LOOKS, milliseconds_since(timing_start));
 		}
 		draw_start = SDL_GetPerformanceCounter();
-		aiming = wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
+		// (no cursor to mark under fingers)
+		aiming = !options->play && wb_world_cast_ray(world, camera.position, aim_direction, 200.0f, aim_point);
 		update_skins(render, world);
-			draw_world(render, world, building ? NULL : (aiming ? aim_point : NULL));
+		draw_world(render, world, building ? NULL : (aiming ? aim_point : NULL));
 		if (building)
 		{
 			// (the cursor over a window: no ghost)
@@ -2742,8 +2932,7 @@ static int run_window(const options_t *options)
 		}
 		wb_render_set_ui(render, ui_vertices,
 			wb_ui_build(&ui, building ? TOOLBAR_BUILD : (int)weapon, modules_open ? TOOLBAR_MODULES : (settings.open ? TOOLBAR_SETTINGS : -1),
-				mouse_x * pixels_per_point,
-				mouse_y * pixels_per_point, ui_vertices, 1024));
+				options->play ? -1.0f : mouse_x * pixels_per_point, options->play ? -1.0f : mouse_y * pixels_per_point, ui_vertices, 1024));
 		if (interface_ready)
 		{
 			wb_nuklear_draw(&nuklear, render);
@@ -2776,6 +2965,12 @@ static int run_window(const options_t *options)
 				WEAPON_NAMES[weapon], wb_world_charge_count(world), name != NULL ? name + 1 : building_path, wb_world_building_count(world),
 				wb_world_piece_count(world), wb_world_broken_link_count(world), world->water.total_volume, fps, paused ? " - paused" : "", slow ? " - slow" : "");
 			SDL_SetWindowTitle(window, title);
+			// (a phone shows no title: how it goes, now and then, in its log)
+			if (options->play && now_ticks - play_log_ticks >= 5000000000ull)
+			{
+				SDL_Log("%s", title);
+				play_log_ticks = now_ticks;
+			}
 			title_ticks = now_ticks;
 			frames_counted = 0;
 		}
@@ -2783,7 +2978,10 @@ static int run_window(const options_t *options)
 	system_monitor_stop();
 	SDL_StopTextInput(window);
 	wb_build_destroy(&build);
-	wb_nuklear_destroy(&nuklear);
+	if (!options->play)
+	{
+		wb_nuklear_destroy(&nuklear);
+	}
 	wb_ui_destroy(&ui);
 	wb_render_destroy(render);
 	wb_world_destroy(world);
@@ -2892,6 +3090,18 @@ int main(int argument_count, char **arguments)
 	if (!read_options(argument_count, arguments, &options))
 	{
 		return 2;
+	}
+	// A phone: always the simple way, its files out of the APK first
+	if (SDL_strcmp(SDL_GetPlatform(), "Android") == 0)
+	{
+		options.play = true;
+		options.picture_height = 900;
+		SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+		SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+		if (!wb_files_unpack())
+		{
+			return 1;
+		}
 	}
 	// A shell written, nothing else done
 	if (options.shell_path != NULL)

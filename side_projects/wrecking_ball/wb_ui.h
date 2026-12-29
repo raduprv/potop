@@ -28,6 +28,9 @@ typedef enum
 	WB_ICON_CHARGE,
 	WB_ICON_DETONATE,
 	WB_ICON_MODULES,
+	WB_ICON_PREVIOUS,
+	WB_ICON_NEXT,
+	WB_ICON_AGAIN,
 	WB_ICON_COUNT
 } wb_icon_t;
 
@@ -56,6 +59,8 @@ void wb_ui_destroy(wb_ui_t *ui);
 
 // The buttons laid out for a picture's size, in this order
 void wb_ui_layout(wb_ui_t *ui, int width, int height, const int *ids, const wb_icon_t *icons, int count);
+// The buttons put where the caller says instead, no strip under them
+void wb_ui_place(wb_ui_t *ui, const wb_ui_button_t *buttons, int count);
 // The id of the button at a point of the picture, -1 if none
 int wb_ui_button_at(const wb_ui_t *ui, float x, float y);
 // Whether a point is on the interface at all (a click there is not the world's)
