@@ -142,6 +142,9 @@
 //           (3.5 m; --house roof_shingle_dark house_roof_shingle_dark)
 //   roof_shingle  the same of big shingles, silver gray and amber, their
 //           thick ends split and torn (1.95 m)
+//   clay_daub  clay and straw smeared by hand over woven rods: the fingers'
+//           sweeps, dry cracks, straw, the last of a limewash, holes down
+//           to the rods (2 m; --house clay_daub clay_daub)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -7174,6 +7177,441 @@ static bool make_shingles(const texture_settings_t *settings, const shingle_styl
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// Daub over wattle (2 m): clay and straw smeared on by hand, sweep over
+// sweep, the fingers' grooves in them; dried and cracked, the last of a
+// limewash on it, bits fallen off and here and there a hole down to the
+// woven rods. After a photograph
+
+#define DAUB_SWEEPS 300
+#define DAUB_STRAWS 95
+#define DAUB_HOLES 2
+
+// One sweep of a hand: an arc of clay, grooved along it, ending in a torn
+// lip on its outer side. coats: which sweep lies on top (its own number,
+// 0..1), for its color
+static void daub_sweep(field_t *field, float *coats, uint32_t *draw)
+{
+	int size = field->size;
+	float meters = field->meters;
+	float pixel_meters = meters / (float)size;
+	float x = drystone_next(draw) * meters;
+	float y = drystone_next(draw) * meters;
+	float radius = 0.10f + 0.26f * drystone_next(draw);
+	float middle = drystone_next(draw) * 2.0f * PI_F;
+	float half_length = 0.07f + 0.15f * drystone_next(draw);
+	float half_width = 0.030f + 0.038f * drystone_next(draw);
+	float level = (drystone_next(draw) - 0.42f) * 0.0100f;
+	float lip = 0.0018f + 0.0055f * drystone_next(draw) * drystone_next(draw);
+	float grooves = 0.0002f + 0.0010f * drystone_next(draw);
+	float coat = drystone_next(draw);
+	uint32_t seed = (uint32_t)(drystone_next(draw) * 1e6f);
+	float middle_x = x - radius * cosf(middle);
+	float middle_y = y - radius * sinf(middle);
+	plaster_box_t box = plaster_box(field, x, y, half_length + half_width + 0.02f);
+
+	for (int py = box.y0; py <= box.y1; py++)
+	{
+		for (int px = box.x0; px <= box.x1; px++)
+		{
+			float at_x = ((float)px + 0.5f) * pixel_meters;
+			float at_y = ((float)py + 0.5f) * pixel_meters;
+			float from_x = at_x - middle_x;
+			float from_y = at_y - middle_y;
+			float along = wrap_difference(middle, atan2f(from_y, from_x), 2.0f * PI_F) * radius;
+			float off = sqrtf(from_x * from_x + from_y * from_y) - radius;
+			float u = at_x / meters;
+			float v = at_y / meters;
+			float torn;
+			float across;
+			float inside;
+			float ends;
+			float weight;
+			float *height;
+
+			if (fabsf(along) > half_length + 0.03f || fabsf(off) > half_width + 0.025f)
+			{
+				continue;
+			}
+			torn = tiling_fractal(u, v, (int)roundf(meters / 0.035f), 4, 0.62f, seed);
+			across = off + 0.020f * torn;
+			inside = half_width - fabsf(across);
+			ends = smooth_step(0.0f, 0.045f, half_length - fabsf(along) + 0.030f * torn);
+			weight = smooth_step(0.0f, across > 0.0f ? 0.0025f : 0.022f, inside) * ends;
+			if (weight <= 0.0f)
+			{
+				continue;
+			}
+			height = &field->height[wrap_index(py, size) * size + wrap_index(px, size)];
+			coats[height - field->height] = mix_float(coats[height - field->height], coat, weight);
+			*height = mix_float(*height, 0.55f * *height + level, 0.8f * weight);
+			// (the fingers': fine and coarse together, dying toward its ends)
+			*height += weight * grooves * (cell_noise(off / 0.0065f + 300.0f, along / 0.12f + 300.0f, 600, seed + 3u)
+				+ 0.7f * cell_noise(off / 0.0028f + 300.0f, along / 0.07f + 300.0f, 600, seed + 4u));
+			*height += lip * smooth_step(-0.25f, 0.20f, torn) * ends * expf(-(inside / 0.0070f) * (inside / 0.0070f)) * (across > 0.0f ? 1.0f : 0.0f);
+		}
+	}
+}
+
+// How deep in a hole a point is (above 0), or how near one (below)
+static float daub_hole_value(const float hole[7], float meters, float x, float y, uint32_t seed)
+{
+	float u = x / meters;
+	float v = y / meters;
+	float off_x = wrap_difference(hole[0], x, meters);
+	float off_y = wrap_difference(hole[1], y, meters);
+	float a = off_x * hole[4] + off_y * hole[5];
+	float b = off_y * hole[4] - off_x * hole[5];
+	float edge = tiling_fractal(u, v, (int)roundf(meters / 0.14f), 2, 0.5f, seed) * 0.75f + 0.11f * tiling_fractal(u, v, (int)roundf(meters / 0.022f), 3, 0.6f, seed + 1u);
+	float out = powf(powf(fabsf(a) / hole[2], 2.6f) + powf(fabsf(b) / hole[3], 2.6f), 1.0f / 2.6f);
+
+	// (in meters, nearly)
+	return (1.0f - out + edge) * hole[3];
+}
+
+// The woven rods under it: thin ones across, in front of and behind the
+// uprights by turns
+static void daub_wattle(float meters, float x, float y, uint32_t seed, float *height_out, float color_out[3])
+{
+	int rows = (int)roundf(meters / 0.030f);
+	int uprights = (int)roundf(meters / 0.18f);
+	float row_meters = meters / (float)rows;
+	float upright_meters = meters / (float)uprights;
+	float best = -0.040f;
+	float color[3] = { 0.10f, 0.075f, 0.055f };
+
+	{
+		int k = (int)floorf(x / upright_meters);
+		int own = wrap_index(k, uprights);
+		float middle = ((float)k + 0.5f + 0.4f * (hash_unit(own, 0, seed) - 0.5f)) * upright_meters + 0.004f * cell_noise(y / 0.12f + 50.0f, (float)own + 0.5f, 200, seed + 1u);
+		float half = 0.0085f + 0.004f * hash_unit(own, 1, seed);
+		float off = (x - middle) / half;
+
+		if (fabsf(off) < 1.0f)
+		{
+			float grain = cell_noise(x / 0.0022f + 100.0f, y / 0.035f + 100.0f, 2000, seed + 2u);
+
+			best = -0.012f + half * (sqrtf(1.0f - off * off) - 1.0f);
+			for (int c = 0; c < 3; c++)
+			{
+				static const float bark[3] = { 0.60f, 0.49f, 0.375f };
+
+				color[c] = bark[c] * (1.0f + 0.30f * grain) * (0.45f + 0.55f * sqrtf(1.0f - off * off));
+			}
+		}
+	}
+	for (int k = (int)floorf(y / row_meters) - 1; k <= (int)floorf(y / row_meters) + 1; k++)
+	{
+		int own = wrap_index(k, rows);
+		float bend = 0.007f * cell_noise(x / 0.20f + 20.0f, (float)own * 1.7f + 0.5f, 400, seed + 3u);
+		float middle = ((float)k + 0.5f + 0.5f * (hash_unit(own, 2, seed) - 0.5f)) * row_meters + bend;
+		float half = (0.0135f + 0.0070f * hash_unit(own, 3, seed)) * (1.0f + 0.25f * cell_noise(x / 0.09f + 20.0f, (float)own * 2.3f + 0.5f, 600, seed + 4u));
+		float off = (y - middle) / half;
+		float weave = sinf(PI_F * (x / upright_meters + (float)(own & 1)));
+		float top;
+
+		if (fabsf(off) >= 1.0f)
+		{
+			continue;
+		}
+		top = -0.014f + 0.011f * weave + half * (sqrtf(1.0f - off * off) - 1.0f);
+		if (top > best)
+		{
+			float tone = 0.62f + 0.62f * hash_unit(own, 5, seed);
+			float gray = hash_unit(own, 6, seed);
+			float bent = y + 0.0025f * cell_noise(x / 0.045f + 40.0f, y / 0.02f + 40.0f, 3000, seed + 8u);
+			float grain = cell_noise(x / 0.030f + 100.0f, bent / 0.0018f + 100.0f, 3000, seed + 5u) + 0.7f * cell_noise(x / 0.013f + 100.0f, bent / 0.0045f + 100.0f, 3000, seed + 6u);
+			float split = 1.0f - smooth_step(0.0f, 0.07f, fabsf(cell_noise(x / 0.10f + 60.0f, bent / 0.0065f + 60.0f, 3000, seed + 9u)));
+			// (its bark off in strips: the pale wood)
+			float bare = smooth_step(0.10f, 0.24f, cell_noise(x / 0.075f + 100.0f, y / 0.010f + 100.0f, 2000, seed + 7u));
+			static const float brown[3] = { 0.56f, 0.41f, 0.29f };
+			static const float weathered[3] = { 0.58f, 0.51f, 0.44f };
+			static const float wood[3] = { 0.70f, 0.55f, 0.37f };
+
+			best = top;
+			for (int c = 0; c < 3; c++)
+			{
+				color[c] = mix_float(mix_float(brown[c], weathered[c], gray), wood[c], 0.75f * bare) * tone * (1.0f + 0.38f * grain) * (1.0f - 0.45f * split)
+					* (0.42f + 0.58f * powf(1.0f - off * off, 0.6f)) * (off > 0.0f ? 1.0f - 0.25f * off : 1.0f);
+			}
+			best += 0.0006f * grain;
+		}
+	}
+	*height_out = best;
+	memcpy(color_out, color, sizeof(color));
+}
+
+// A dry clay's crack from x, y: jagged, wide in its middle; its little ones
+// off to its sides. mask: 0..1 dark; open: half as wide at its widest
+static void daub_crack(const field_t *field, float *mask, float x, float y, float heading, float length, float open, int forks, uint32_t *draw)
+{
+	int size = field->size;
+	float pixel_meters = field->meters / (float)size;
+	float gone = 0.0f;
+	float now_heading = heading;
+
+	while (gone < length)
+	{
+		float step = 0.006f + 0.016f * drystone_next(draw);
+		float next_x;
+		float next_y;
+		float middle = 1.0f - fabsf(2.0f * gone / length - 1.0f);
+		float half = open * (0.18f + 0.82f * middle) * (0.45f + 0.8f * drystone_next(draw));
+		plaster_box_t box;
+
+		now_heading = heading + (now_heading - heading) * 0.55f + (drystone_next(draw) - 0.5f) * 1.7f;
+		next_x = x + cosf(now_heading) * step;
+		next_y = y + sinf(now_heading) * step;
+		box = plaster_box(field, 0.5f * (x + next_x), 0.5f * (y + next_y), 0.5f * step + 2.0f * half + 2.0f * pixel_meters);
+		for (int py = box.y0; py <= box.y1; py++)
+		{
+			for (int px = box.x0; px <= box.x1; px++)
+			{
+				float at_x = ((float)px + 0.5f) * pixel_meters;
+				float at_y = ((float)py + 0.5f) * pixel_meters;
+				float t = clamp_unit(((at_x - x) * (next_x - x) + (at_y - y) * (next_y - y)) / (step * step));
+				float off_x = at_x - x - (next_x - x) * t;
+				float off_y = at_y - y - (next_y - y) * t;
+				float shown = fmaxf(half, 0.45f * pixel_meters);
+				float value = fminf(half / shown + 0.15f, 1.0f) * (1.0f - smooth_step(0.75f, 1.35f, sqrtf(off_x * off_x + off_y * off_y) / shown));
+				float *cell = &mask[wrap_index(py, size) * size + wrap_index(px, size)];
+
+				*cell = fmaxf(*cell, value);
+			}
+		}
+		if (forks > 0 && drystone_next(draw) < 0.09f)
+		{
+			daub_crack(field, mask, x, y, heading + (drystone_next(draw) < 0.5f ? -1.0f : 1.0f) * (0.7f + 0.8f * drystone_next(draw)), length * (0.15f + 0.3f * drystone_next(draw)),
+				open * 0.35f, 0, draw);
+			forks--;
+		}
+		x = next_x;
+		y = next_y;
+		gone += step;
+	}
+}
+
+static bool make_daub(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	size_t pixels = (size_t)size * (size_t)size;
+	float meters = field->meters;
+	float pixel_meters = meters / (float)size;
+	uint32_t seed = settings->seed * 7919u + 5u;
+	uint32_t draw = seed + 77u;
+	float *cracks = calloc(pixels, sizeof(float));
+	float *straw = calloc(pixels, sizeof(float));
+	float *straw_tone = calloc(pixels, sizeof(float));
+	float *coats = calloc(pixels, sizeof(float));
+	float *holes = malloc(pixels * sizeof(float));
+	float hole[DAUB_HOLES][7];
+
+	if (cracks == NULL || straw == NULL || straw_tone == NULL || coats == NULL || holes == NULL)
+	{
+		free(cracks);
+		free(straw);
+		free(straw_tone);
+		free(coats);
+		free(holes);
+		fprintf(stderr, "potop_texture: out of memory\n");
+		return false;
+	}
+	// Thrown on in lumps, smeared, smeared again
+#pragma omp parallel for schedule(static)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			field->height[y * size + x] = 0.006f * tiling_fractal(((float)x + 0.5f) / (float)size, ((float)y + 0.5f) / (float)size, 7, 3, 0.5f, seed + 1u);
+		}
+	}
+	for (int k = 0; k < DAUB_SWEEPS; k++)
+	{
+		daub_sweep(field, coats, &draw);
+	}
+	// The holes: apart from one another, wider than tall, leaning
+	for (int k = 0; k < DAUB_HOLES; k++)
+	{
+		float lean = (drystone_next(&draw) - 0.5f) * 0.8f;
+
+		for (int tries = 0; tries < 50; tries++)
+		{
+			bool clear = true;
+
+			hole[k][0] = drystone_next(&draw) * meters;
+			hole[k][1] = drystone_next(&draw) * meters;
+			for (int other = 0; other < k; other++)
+			{
+				float off_x = wrap_difference(hole[k][0], hole[other][0], meters);
+				float off_y = wrap_difference(hole[k][1], hole[other][1], meters);
+
+				clear = clear && off_x * off_x + off_y * off_y > 0.36f * meters * meters * 0.6f;
+			}
+			if (clear)
+			{
+				break;
+			}
+		}
+		hole[k][2] = 0.15f + 0.05f * drystone_next(&draw);
+		hole[k][3] = 0.085f + 0.025f * drystone_next(&draw);
+		hole[k][4] = cosf(lean);
+		hole[k][5] = sinf(lean);
+	}
+#pragma omp parallel for schedule(static)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float value = -1.0f;
+
+			for (int k = 0; k < DAUB_HOLES; k++)
+			{
+				value = fmaxf(value, daub_hole_value(hole[k], meters, ((float)x + 0.5f) * pixel_meters, ((float)y + 0.5f) * pixel_meters, seed + 200u + (uint32_t)k * 17u));
+			}
+			holes[y * size + x] = value;
+		}
+	}
+	// Cracks: a few wide, many thin
+	for (int k = 0; k < 22; k++)
+	{
+		float x = drystone_next(&draw) * meters;
+		float y = drystone_next(&draw) * meters;
+		float open = k < 4 ? 0.0024f + 0.0016f * drystone_next(&draw) : 0.0004f + 0.0007f * drystone_next(&draw);
+		float length = k < 4 ? 0.30f + 0.25f * drystone_next(&draw) : 0.12f + 0.35f * drystone_next(&draw);
+
+		daub_crack(field, cracks, x, y, drystone_next(&draw) * 2.0f * PI_F, length, open, 3, &draw);
+	}
+	// Straw: lying in the face of it, some with an end still under
+	for (int k = 0; k < DAUB_STRAWS; k++)
+	{
+		float x = drystone_next(&draw) * meters;
+		float y = drystone_next(&draw) * meters;
+		float heading = drystone_next(&draw) * 2.0f * PI_F;
+		float half_length = 0.014f + 0.035f * drystone_next(&draw);
+		float half_width = 0.0013f + 0.0014f * drystone_next(&draw);
+		float curve = (drystone_next(&draw) - 0.5f) * 7.0f;
+		float buried = drystone_next(&draw);
+		float tone = 0.75f + 0.45f * drystone_next(&draw);
+		plaster_box_t box = plaster_box(field, x, y, half_length + 0.008f);
+
+		for (int py = box.y0; py <= box.y1; py++)
+		{
+			for (int px = box.x0; px <= box.x1; px++)
+			{
+				float off_x = ((float)px + 0.5f) * pixel_meters - x;
+				float off_y = ((float)py + 0.5f) * pixel_meters - y;
+				float along = off_x * cosf(heading) + off_y * sinf(heading);
+				float across = off_y * cosf(heading) - off_x * sinf(heading) - curve * along * along;
+				float t = along / half_length;
+				float shows = (1.0f - smooth_step(0.96f, 1.0f, fabsf(t))) * smooth_step(-1.0f, -0.6f, t - 1.4f * (buried - 0.55f));
+				float value = shows * (1.0f - smooth_step(0.7f, 1.15f, fabsf(across) / fmaxf(half_width, 0.6f * pixel_meters)));
+				int index = wrap_index(py, size) * size + wrap_index(px, size);
+
+				if (value > straw[index])
+				{
+					straw[index] = value;
+					straw_tone[index] = tone;
+				}
+			}
+		}
+	}
+#pragma omp parallel for schedule(dynamic, 16)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			static const float clay_dark[3] = { 0.655f, 0.525f, 0.375f };
+			static const float clay_light[3] = { 0.785f, 0.675f, 0.525f };
+			static const float lime[3] = { 0.845f, 0.795f, 0.715f };
+			static const float fresh[3] = { 0.80f, 0.655f, 0.500f };
+			static const float straw_color[3] = { 0.83f, 0.68f, 0.43f };
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float broad = tiling_fractal(u, v, 4, 4, 0.6f, seed + 21u);
+			float middling = tiling_fractal(u, v, (int)roundf(meters / 0.10f), 4, 0.65f, seed + 22u);
+			float crumbs = tiling_fractal(u, v, (int)roundf(meters / 0.018f), 4, 0.75f, seed + 23u);
+			float grit = tiling_fractal(u, v, (int)roundf(meters / 0.0050f), 2, 0.7f, seed + 24u);
+			float warp_u = u + 0.0035f * tiling_fractal(u, v, 60, 3, 0.6f, seed + 25u);
+			float warp_v = v + 0.0035f * tiling_fractal(u, v, 60, 3, 0.6f, seed + 26u);
+			// (dried into little plates, in places: hairlines between them)
+			float plate = tiling_cell_edge(warp_u - floorf(warp_u), warp_v - floorf(warp_v), (int)roundf(meters / 0.042f), 0.95f, seed + 27u, NULL, NULL);
+			float crazed = (1.0f - smooth_step(0.0f, 0.030f, plate)) * smooth_step(-0.05f, 0.30f, tiling_fractal(u, v, 9, 3, 0.6f, seed + 28u) + 0.5f * middling);
+			// (torn skins of it: steps along a noise, sharp here and there)
+			float step_at = tiling_fractal(u, v, (int)roundf(meters / 0.13f), 5, 0.62f, seed + 29u);
+			float ragged = 0.012f + 0.10f * smooth_step(0.10f, -0.15f, middling);
+			float step = smooth_step(-ragged, ragged, step_at) + smooth_step(0.18f - ragged, 0.18f + ragged, step_at);
+			float limed = smooth_step(-0.06f, 0.62f, 1.25f * broad + 0.30f * middling + 0.12f * crumbs + 0.55f * (coats[index] - 0.5f) + 25.0f * field->height[index]);
+			float fallen = smooth_step(0.40f, 0.43f, tiling_fractal(u, v, (int)roundf(meters / 0.09f), 4, 0.55f, seed + 30u) + 0.10f * crumbs);
+			float hole_in = holes[index];
+			float crack = cracks[index];
+			float height = field->height[index];
+			float color[3];
+			float roughness = 0.94f;
+
+			height += 0.0020f * step + (0.0004f + 0.0013f * smooth_step(0.0f, 0.35f, middling + 0.3f * broad)) * crumbs + 0.0004f * grit;
+			height -= 0.0007f * crazed + 0.0040f * fallen + 0.0060f * crack;
+			for (int k = 0; k < 3; k++)
+			{
+				color[k] = mix_float(clay_dark[k], clay_light[k], clamp_unit(0.55f + 0.45f * middling + 0.30f * broad + 0.15f * crumbs + 0.55f * (hash_unit((int)(coats[index] * 4096.0f) >> 6, 3, seed) - 0.5f) * 0.6f));
+				color[k] = mix_float(color[k], lime[k], 0.55f * limed);
+				color[k] = mix_float(color[k], fresh[k] * (0.93f + 0.30f * crumbs), 0.75f * fallen);
+				color[k] *= (1.0f + 0.10f * grit + 0.06f * crumbs) * (1.0f - 0.24f * crazed);
+				color[k] = mix_float(color[k], straw_color[k] * straw_tone[index], 0.85f * straw[index]);
+				color[k] *= 1.0f - (k == 0 ? 0.64f : 0.70f) * crack;
+			}
+			height += 0.0016f * straw[index];
+			// The hole's rim: broken through, crumbling, turned in; in it the rods
+			if (hole_in > -0.030f)
+			{
+				float rim = smooth_step(-0.024f, 0.0f, hole_in);
+				float lumps_here = tiling_fractal(u, v, (int)roundf(meters / 0.013f), 3, 0.7f, seed + 40u);
+
+				height += 0.004f * smooth_step(-0.030f, -0.012f, hole_in) + 0.0040f * lumps_here * rim - 0.012f * smooth_step(-0.012f, 0.0f, hole_in);
+				for (int k = 0; k < 3; k++)
+				{
+					color[k] = mix_float(color[k], fresh[k] * (0.94f + 0.45f * lumps_here), 0.6f * rim);
+				}
+				if (hole_in > 0.0f)
+				{
+					float rod_height;
+					float rod_color[3];
+					// (the light comes from up the picture: the rim's shade
+					// under its upper edge, a little all round)
+					int above = wrap_index(y - (int)(0.022f / pixel_meters), size) * size + x;
+					int left = y * size + wrap_index(x - (int)(0.010f / pixel_meters), size);
+					float shade = 1.0f - 0.62f * (1.0f - smooth_step(-0.012f, 0.018f, holes[above])) - 0.18f * (1.0f - smooth_step(0.0f, 0.010f, holes[left]));
+					float in = smooth_step(0.0f, 0.0022f, hole_in);
+
+					shade *= 0.62f + 0.38f * smooth_step(0.0f, 0.012f, hole_in);
+					daub_wattle(meters, u * meters, v * meters, seed + 60u, &rod_height, rod_color);
+					height = mix_float(height, rod_height - 0.010f, in);
+					for (int k = 0; k < 3; k++)
+					{
+						color[k] = mix_float(color[k], rod_color[k] * 1.12f * fmaxf(shade, 0.12f), in);
+					}
+					roughness = 0.88f;
+				}
+			}
+			field->height[index] = height;
+			field->roughness[index] = clamp_unit(roughness + 0.04f * grit);
+			for (int k = 0; k < 3; k++)
+			{
+				field->color[index * 3 + k] = color[k];
+			}
+		}
+	}
+	free(cracks);
+	free(straw);
+	free(straw_tone);
+	free(coats);
+	free(holes);
+	shade_hollows(field, (int)fminf(fmaxf(0.006f / pixel_meters, 2.0f), 6.0f), 0.0025f, 0.30f);
+	bake_light(field, settings->baked_light);
+	match_average(field, settings->color);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -11633,6 +12071,7 @@ int main(int argument_count, char **arguments)
 			{ "deadwood", 0.4f, { 0.62f, 0.60f, 0.56f } },
 			{ "bark_beech", 1.0f, { 0.56f, 0.56f, 0.53f } },
 			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
+			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
 			{ "cactus_pad", 0.25f, { 0.40f, 0.52f, 0.26f } },
 		};
@@ -11671,7 +12110,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub)\n", kind);
 			return 1;
 		}
 	}
@@ -11921,6 +12360,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_bark_sampled(&settings, &field, cactus_pad_sample, 0.002f, 0.1f);
 	}
+	else if (strcmp(kind, "clay_daub") == 0)
+	{
+		ok = make_daub(&settings, &field);
+	}
 	else if (shingle_style_by_kind(kind) != NULL)
 	{
 		ok = make_shingles(&settings, shingle_style_by_kind(kind), &field);
@@ -11944,7 +12387,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);

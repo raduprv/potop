@@ -135,5 +135,7 @@ done
 # Their roofs: split shingles, old ones near black, and big silver and amber ones
 make_texture --house roof_shingle_dark house_roof_shingle_dark
 make_texture --house roof_shingle house_roof_shingle
+# Clay daub over woven rods (their hearths' hoods)
+make_texture --house clay_daub clay_daub
 
 echo "Done: $data/textures"
