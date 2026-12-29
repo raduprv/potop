@@ -169,6 +169,9 @@
 //   lauze   a roof of split stone slabs, rows of them down the picture, each
 //           row over the next one's heads: their broken edges, steps and
 //           creases in their faces (3.5 m; --house lauze house_roof_lauze)
+//   field_stone  one worn field stone's face: fine grained, dented, hairline
+//           cracks, pits, lichen's rosettes (--moss: how many) (0.8 m;
+//           --house field_stone field_stone)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -8720,6 +8723,163 @@ static bool make_ceiling_boards(const texture_settings_t *settings, field_t *fie
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// A field stone's face (0.8 m; a well's rim, a footing's boulders): rolled
+// and rained on for ages, no edges left: shallow dents, the grain standing
+// out sandy, hairline cracks, pits, their dirt; lichen in small gray green
+// rosettes, crumbs of olive moss. After a photograph
+
+#define STONE_CRACKS 5
+#define STONE_LICHENS 26
+
+static bool make_field_stone(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	float pixel = meters / (float)size;
+	uint32_t seed = settings->seed * 3301u + 61u;
+	uint32_t draw = seed + 9u;
+	float cracks[STONE_CRACKS][5];
+	float lichens[STONE_LICHENS][4];
+	int lichen_count = (int)roundf((float)STONE_LICHENS * (settings->moss >= 0.0f ? clamp_unit(settings->moss) : 0.45f));
+
+	// (their middles, in shares of the picture; direction, half length and
+	// width in meters)
+	for (int k = 0; k < STONE_CRACKS; k++)
+	{
+		cracks[k][0] = drystone_next(&draw);
+		cracks[k][1] = ((float)k + drystone_next(&draw)) / (float)STONE_CRACKS;
+		cracks[k][2] = -0.55f + 0.7f * (drystone_next(&draw) - 0.5f);
+		cracks[k][3] = 0.10f + 0.16f * drystone_next(&draw);
+		cracks[k][4] = 0.00026f + 0.00026f * drystone_next(&draw);
+	}
+	for (int k = 0; k < STONE_LICHENS; k++)
+	{
+		float pick = drystone_next(&draw);
+
+		lichens[k][0] = drystone_next(&draw);
+		lichens[k][1] = drystone_next(&draw);
+		lichens[k][2] = 0.009f + 0.019f * pick * pick;
+		lichens[k][3] = drystone_next(&draw);
+	}
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float swell = tiling_fractal(u, v, 5, 3, 0.55f, seed + 1u);
+			float lean_u = u + 0.012f * tiling_noise(u, v, 7, 0, seed + 2u);
+			float dents = stretched_noise(lean_u, v, 9, 14, 3, seed + 3u);
+			// (the same a little up and to the left: which side of a dent
+			// faces the light)
+			float dents_lit = stretched_noise(lean_u - 0.010f, v - 0.010f, 9, 14, 3, seed + 3u);
+			float dent_light = fminf(fmaxf((dents - dents_lit) * 2.6f, -1.0f), 1.0f);
+			float hollow = smooth_step(0.05f, 0.55f, -dents);
+			float mottle = tiling_fractal(u, v, 22, 4, 0.60f, seed + 4u);
+			float warm = tiling_fractal(u, v, 6, 5, 0.60f, seed + 5u);
+			float coarse = tiling_fractal(u, v, 90, 3, 0.70f, seed + 6u);
+			float grit = tiling_fractal(u, v, 400, 2, 0.9f, seed + 7u);
+			cells_t grain = tiling_cells(u + 0.0007f * coarse, v, (int)fmaxf(roundf(meters / 0.0016f), 32.0f), 0.95f, seed + 8u);
+			float grain_tone = hash_unit(grain.cell_x, grain.cell_y, seed + 9u);
+			float grain_dome = fmaxf(1.0f - 1.6f * grain.nearest * grain.nearest, 0.0f);
+			cells_t pit_cell = tiling_cells(u, v, (int)fmaxf(roundf(meters / 0.019f), 8.0f), 0.95f, seed + 10u);
+			float pit_size = 0.035f + 0.13f * powf(hash_unit(pit_cell.cell_x, pit_cell.cell_y, seed + 11u), 3.0f);
+			float pit = hash_unit(pit_cell.cell_x, pit_cell.cell_y, seed + 12u) < 0.10f
+				? 1.0f - smooth_step(0.5f, 1.15f, pit_cell.nearest / pit_size * (1.0f + 0.5f * coarse + 0.4f * grit)) : 0.0f;
+			float crack = 0.0f;
+			float crack_near = 0.0f;
+			float lichen = 0.0f;
+			float lichen_tone = 0.5f;
+			float lichen_dome = 0.0f;
+			float lichen_shade = 0.0f;
+			float moss;
+			float value;
+
+			for (int k = 0; k < STONE_CRACKS; k++)
+			{
+				float off_x = wrap_difference(cracks[k][0], u, 1.0f) * meters;
+				float off_y = wrap_difference(cracks[k][1], v, 1.0f) * meters;
+				float along = off_x * cosf(cracks[k][2]) + off_y * sinf(cracks[k][2]);
+				float aside = -off_x * sinf(cracks[k][2]) + off_y * cosf(cracks[k][2]);
+				float share = along / cracks[k][3];
+
+				if (fabsf(share) < 1.0f)
+				{
+					float line = 0.030f * cell_noise(along * 11.0f + 64.0f, 0.5f, 4096, seed + 300u + (uint32_t)k) + 0.0065f * cell_noise(along * 42.0f + 64.0f, 0.5f, 4096, seed + 310u + (uint32_t)k)
+						+ 0.0014f * cell_noise(along * 190.0f + 64.0f, 0.5f, 4096, seed + 320u + (uint32_t)k);
+					float open = cracks[k][4] * powf(1.0f - share * share, 0.6f) * (0.35f + 1.1f * fabsf(cell_noise(along * 70.0f + 64.0f, 0.5f, 4096, seed + 330u + (uint32_t)k)));
+					float shown = fmaxf(open, 0.55f * pixel);
+					float from = fabsf(aside - line);
+
+					crack = fmaxf(crack, fminf(open / shown, 1.0f) * (1.0f - smooth_step(0.6f, 1.6f, from / shown)));
+					crack_near = fmaxf(crack_near, expf(-from / 0.0030f) * (1.0f - share * share));
+				}
+			}
+			// The lichen: a rosette of small lobes, each a scale lying on
+			// the next, thinner in its old middle
+			for (int k = 0; k < lichen_count; k++)
+			{
+				float off_x = wrap_difference(lichens[k][0], u, 1.0f) * meters;
+				float off_y = wrap_difference(lichens[k][1], v, 1.0f) * meters;
+				float out = sqrtf(off_x * off_x + off_y * off_y) / lichens[k][2] + 0.75f * mottle + 0.45f * coarse;
+
+				if (out < 1.25f)
+				{
+					cells_t lobe = tiling_cells(u + 0.0052f * tiling_fractal(u, v, 170, 2, 0.6f, seed + 43u), v + 0.0052f * tiling_fractal(u, v, 170, 2, 0.6f, seed + 44u),
+						(int)fmaxf(roundf(meters / 0.0046f), 32.0f), 0.95f, seed + 40u);
+					float there = hash_unit(lobe.cell_x, lobe.cell_y, seed + 41u);
+					float keep = 1.35f - 0.95f * fmaxf(out, 0.0f);
+
+					if (there < keep)
+					{
+						float shape = 1.0f - smooth_step(0.56f, 0.76f, lobe.nearest * (1.0f + 0.35f * grit));
+
+						lichen_shade = fmaxf(lichen_shade, 1.0f - smooth_step(0.45f, 0.95f, lobe.nearest));
+						if (shape > lichen)
+						{
+							lichen = shape;
+							lichen_tone = 0.6f * hash_unit(lobe.cell_x, lobe.cell_y, seed + 42u) + 0.4f * lichens[k][3];
+							lichen_dome = 1.0f - lobe.nearest;
+						}
+					}
+				}
+			}
+			moss = smooth_step(0.46f, 0.66f, tiling_fractal(u, v, 34, 4, 0.62f, seed + 13u) + 0.30f * hollow + 0.18f * crack_near + 0.25f * warm) * smooth_step(-0.4f, 0.3f, grit + coarse);
+			value = 1.0f + 0.13f * dent_light - 0.17f * hollow + 0.08f * swell + 0.10f * mottle + 0.15f * coarse + 0.20f * grit + 0.17f * (grain_tone - 0.5f) + 0.12f * (grain_dome - 0.5f);
+			value *= 1.0f - 0.16f * crack_near;
+			for (int k = 0; k < 3; k++)
+			{
+				static const float buff[3] = { 1.018f, 1.000f, 0.970f };
+				static const float cold[3] = { 0.990f, 1.000f, 1.010f };
+				static const float dirt[3] = { 0.300f, 0.262f, 0.195f };
+				static const float moss_color[3] = { 0.385f, 0.365f, 0.235f };
+				static const float pale_lichen[3] = { 0.735f, 0.750f, 0.655f };
+				static const float green_lichen[3] = { 0.540f, 0.560f, 0.445f };
+				float color = settings->color[k] * mix_float(cold[k], buff[k], smooth_step(-0.4f, 0.4f, warm + 0.4f * coarse)) * fmaxf(value, 0.3f);
+
+				// (one grain in nine its own mineral: rusty, white, dark)
+				color *= grain_tone > 0.94f ? 1.09f : (grain_tone < 0.05f ? (k == 0 ? 0.90f : (k == 1 ? 0.85f : 0.79f)) : 1.0f);
+				color = mix_float(color, moss_color[k] * (1.0f + 0.5f * grit + 0.5f * coarse), 0.55f * moss);
+				color = mix_float(color, dirt[k], 0.78f * pit);
+				color = mix_float(color, dirt[k], 0.72f * crack);
+				color *= 1.0f - 0.38f * lichen_shade * (1.0f - lichen);
+				color = mix_float(color, mix_float(green_lichen[k], pale_lichen[k], lichen_tone) * (0.78f + 0.34f * lichen_dome) * (1.0f + 0.20f * grit), 0.88f * lichen);
+				field->color[index * 3 + k] = color;
+			}
+			field->height[index] = 0.0060f * swell + 0.0034f * dents + 0.0010f * mottle + 0.0004f * coarse + 0.00020f * grit + 0.00022f * grain_dome - 0.0016f * pit
+				- 0.0016f * crack + 0.0007f * lichen * (0.5f + lichen_dome) + 0.0003f * moss;
+			field->roughness[index] = clamp_unit(0.86f + 0.05f * grit + 0.06f * pit + 0.05f * lichen);
+		}
+	}
+	bake_light(field, settings->baked_light * 0.12f);
+	sharpen_color(field, 1, 1.0f);
+	match_average(field, settings->color);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -13539,6 +13699,7 @@ int main(int argument_count, char **arguments)
 			{ "board_wall", 1.2f, { 0.572f, 0.522f, 0.456f } },
 			{ "ceiling_boards", 2.0f, { 0.439f, 0.350f, 0.272f } },
 			{ "lauze", 3.5f, { 0.445f, 0.441f, 0.438f } },
+			{ "field_stone", 0.8f, { 0.630f, 0.587f, 0.516f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -13579,7 +13740,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone)\n", kind);
 			return 1;
 		}
 	}
@@ -13857,6 +14018,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_lauze(&settings, &field);
 	}
+	else if (strcmp(kind, "field_stone") == 0)
+	{
+		ok = make_field_stone(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -13888,7 +14053,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
