@@ -145,5 +145,7 @@ make_texture --house hewn_log_dark hewn_log_dark
 make_texture --house forged_iron forged_iron
 # Worked oak: doors, furniture, carved posts
 make_texture --house carved_oak carved_oak
+# Logs peeled in haste, strips of bark left on them
+make_texture --house log_bark house_log_bark
 
 echo "Done: $data/textures"

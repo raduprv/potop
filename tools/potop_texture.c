@@ -154,6 +154,9 @@
 //   carved_oak  a worked oak board's face, the grain up the picture: rings,
 //           pores in dark dashes along them, knots, drying checks (0.6 m;
 //           --house carved_oak carved_oak)
+//   log_bark  a log peeled in haste, lying across the picture: spruce bark
+//           left on it in long strips, its brown bast round them, the wood
+//           weathered (1.5 m; --house log_bark house_log_bark)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -10726,6 +10729,90 @@ static bark_point_t spruce_bark_sample(float meters, uint32_t seed, float x, flo
 	return point;
 }
 
+// ---------------------------------------------------------------------------
+// A log peeled in haste (1.5 m), lying across the picture (a house's log
+// has the picture's across along it): the drawknife's long flat strokes over
+// the wood, weathered; the brown bast left between them; spruce bark still
+// on it in long torn strips
+
+static bark_point_t log_bark_sample(float meters, uint32_t seed, float x, float y)
+{
+	float u = x / meters;
+	float v = y / meters;
+	bark_point_t bark = { 0.0f, { 0.0f, 0.0f, 0.0f }, 0.0f };
+	bark_point_t point;
+	float torn = tiling_fractal(u, v, 34, 5, 0.62f, seed + 1u);
+	float ragged = stretched_noise(u, v, 16, 38, 3, seed + 2u);
+	float left = stretched_noise(u, v, 2, 9, 2, seed + 3u) + 0.45f * stretched_noise(u, v, 4, 21, 2, seed + 4u) + 0.12f * ragged + 0.10f * torn + 0.055f * tiling_cells(u + 0.004f * torn, v, 62, 0.95f, seed + 5u).nearest + 0.02f;
+	float bark_there = smooth_step(0.0f, 0.014f, left);
+	// The wood: its fibers, the knife's strokes (each a long shallow flat,
+	// its edges a hair's step), gray here, still yellowish there
+	float sway = 0.004f * stretched_noise(u, v, 3, 7, 3, seed + 10u);
+	float bent = v + sway;
+	float fibers = staggered_noise(u, bent, 6, 110, 3, seed + 11u);
+	float threads = staggered_noise(u, bent, 26, 330, 3, seed + 12u);
+	float bands = stretched_noise(u, bent, 2, 26, 3, seed + 13u);
+	float weather = tiling_fractal(u, v, 4, 4, 0.55f, seed + 14u);
+	float grit = tiling_fractal(u, v, 330, 2, 0.8f, seed + 15u);
+	float strokes = bent * 23.0f + 0.9f * stretched_noise(u, v, 3, 6, 3, seed + 16u);
+	int stroke = wrap_index((int)floorf(strokes), 23);
+	float stroke_across = strokes - floorf(strokes);
+	// (each stroke lighter here and deeper there along itself)
+	float run = u + hash_unit(stroke, 1, seed + 17u);
+	float stroke_tone = 0.6f * (hash_unit(stroke, 2, seed + 18u) - 0.5f) + 0.7f * tiling_noise(run - floorf(run), ((float)stroke + 0.5f) / 23.0f, 5, 0, seed + 19u);
+	float stroke_edge = expf(-stroke_across / 0.035f) * smooth_step(-0.15f, 0.35f, stretched_noise(u, v, 7, 11, 2, seed + 21u));
+	float bowl = (stroke_across - 0.5f) * (stroke_across - 0.5f) * 4.0f;
+	// The bast: brown, fibrous, a rim round the bark and long wisps
+	// where the knife went shallow
+	float bast = clamp_unit(smooth_step(-0.13f, 0.0f, left + 0.30f * fibers + 0.22f * ragged)
+		+ 0.75f * smooth_step(0.18f, 0.40f, staggered_noise(u, bent, 4, 30, 3, seed + 20u) + 0.35f * stroke_tone + 0.25f * threads));
+	// Drying splits, straight along the fibers, one in some of the rows
+	float split_at = bent * 13.0f + 0.10f * stretched_noise(u, v, 9, 13, 3, seed + 25u);
+	int split_row = wrap_index((int)floorf(split_at), 13);
+	float split_run = u - hash_unit(split_row, 3, seed + 26u);
+	float split_length = 0.10f + 0.22f * hash_unit(split_row, 4, seed + 26u);
+	float split_along = fabsf(split_run - floorf(split_run) - 0.5f) / split_length;
+	float split_wide = 0.0016f * powf(fmaxf(1.0f - split_along * split_along, 0.0f), 0.8f) * (0.6f + 0.6f * hash_unit(split_row, 5, seed + 26u));
+	float split = hash_unit(split_row, 6, seed + 26u) < 0.6f && split_wide > 0.0002f
+		? 1.0f - smooth_step(0.4f, 1.0f, fabsf(split_at - floorf(split_at) - 0.5f) / 13.0f * meters / split_wide) : 0.0f;
+	float value = 1.0f + 0.20f * fibers + 0.42f * threads + 0.12f * bands + 0.12f * weather + 0.13f * stroke_tone + 0.22f * grit - 0.20f * stroke_edge;
+	float wood_height = 0.0004f * fibers + 0.0002f * threads + 0.0011f * bowl + 0.0006f * bast - 0.0028f * split;
+	float shade = expf(fminf(left, 0.0f) / 0.012f);
+
+	// (the spruce's own bark, its trunk laid down)
+	if (bark_there > 0.0f)
+	{
+		bark = spruce_bark_sample(meters, seed + 7000u, y, x);
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		static const float fresh[3] = { 0.640f, 0.540f, 0.425f };
+		static const float gray[3] = { 0.550f, 0.490f, 0.420f };
+		static const float bast_color[3] = { 0.440f, 0.325f, 0.235f };
+		float wood = mix_float(gray[k], fresh[k], smooth_step(-0.35f, 0.45f, 0.8f * weather + 0.5f * bands + 0.5f * stroke_tone)) * fmaxf(value, 0.4f);
+
+		wood = mix_float(wood, bast_color[k] * (1.0f + 0.45f * threads + 0.35f * fibers + 0.25f * torn), 0.70f * bast);
+		wood *= 1.0f - 0.62f * split;
+		// (the bark's own shade at its foot)
+		wood *= 1.0f - 0.12f * shade;
+		// (its broken rim: the bark's inside, redder)
+		point.color[k] = mix_float(wood, bark.color[k] * mix_float(0.92f, 1.0f, smooth_step(0.0f, 0.05f, left)), bark_there);
+	}
+	point.height = wood_height * (1.0f - bark_there) + bark_there * (0.0050f + bark.height + 0.0035f * smooth_step(0.0f, 0.12f, left));
+	point.roughness = mix_float(clamp_unit(0.74f + 0.10f * bast + 0.10f * threads + 0.10f * split), bark.roughness, bark_there);
+	return point;
+}
+
+static bool make_log_bark(const texture_settings_t *settings, field_t *field)
+{
+	if (!make_bark_sampled(settings, field, log_bark_sample, 0.004f, 0.25f))
+	{
+		return false;
+	}
+	match_average(field, settings->color);
+	return true;
+}
+
 // Wood gone to brown rot: the fibers up the picture, split along them into
 // long strips; the strips broken across into small blocks, the rot's cubes
 // (each its own brown, a little tilted, their edges dried paler, rounded),
@@ -12590,6 +12677,7 @@ int main(int argument_count, char **arguments)
 			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
 			{ "forged_iron", 0.5f, { 0.212f, 0.207f, 0.211f } },
 			{ "carved_oak", 0.6f, { 0.617f, 0.489f, 0.360f } },
+			{ "log_bark", 1.5f, { 0.470f, 0.400f, 0.335f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -12630,7 +12718,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark)\n", kind);
 			return 1;
 		}
 	}
@@ -12888,6 +12976,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_carved_oak(&settings, &field);
 	}
+	else if (strcmp(kind, "log_bark") == 0)
+	{
+		ok = make_log_bark(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -12919,7 +13011,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
