@@ -219,7 +219,9 @@ ground, center_z: a wall along X faces out away from it); half doors
 (`cabin_opening_t.half_door`: lower leaf shut, upper swung flat to the
 wall), small windows, a hayloft hatch (`hatch`: no glass) in the right
 gable with hay out over its sill and a pulley on a beam out of the apex.
-Thatched roof (`thatch = 1`, cabin_slope 0.28 thick, a ridge roll); the
+Shingled roof (cabin_slope 0.07 thick, ridge boards; it was thatch, and
+cut straight that looked wrong, a fringe on its edge too: Radu; `thatch = 1`
+still makes the old one, 0.28 thick with a ridge roll); the
 hay (rick `farm_hay_rick`, rack `farm_hay_rack`, the hatch's) is ROOF too.
 Yard 20 by 15 m of `rail_fence`, `farm_gate` (two board leaves), trough,
 bucket, stool. The dung heap (35p, Radu's reference: against the wall by a side door):

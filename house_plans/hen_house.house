@@ -13,10 +13,11 @@ variants = 0
 plaster_tint = 0
 # (small and open: nothing hidden to leave out)
 interior = 1
-roof_meters = 2.5
-roof_color_texture = props/textures/house_thatch_color.png
-roof_normal_texture = props/textures/house_thatch_normal.png
-roof_arm_texture = props/textures/house_thatch_arm.png
+thatch = 0
+roof_meters = 3.5
+roof_color_texture = props/textures/house_roof_shingle_dark_color.png
+roof_normal_texture = props/textures/house_roof_shingle_dark_normal.png
+roof_arm_texture = props/textures/house_roof_shingle_dark_arm.png
 timber_meters = 2.7
 timber_bands = 1
 timber_color_texture = props/textures/hewn_log_dark_color.png

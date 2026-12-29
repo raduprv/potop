@@ -19125,7 +19125,8 @@ static void workshop_cow_farm(house_t *house)
 	byre.stone = false;
 	byre.eave_overhang = 0.6f;
 	byre.gable_overhang = 0.5f;
-	byre.roof_thick = 0.28f;
+	// (thatch thick, shingles on their boards thin)
+	byre.roof_thick = house->recipe->thatch ? 0.28f : 0.07f;
 	r = byre.log_radius;
 	church_footing_height_load(house);
 	house->logs_round = true;
@@ -19231,8 +19232,8 @@ static void workshop_cow_farm(house_t *house)
 			}
 		}
 	}
-	// The roof: thatch, two slopes, a ridge roll; purlins through the
-	// gables; a beam out of the right gable's apex with a pulley, its rope
+	// The roof: two slopes, a ridge roll over thatch, boards over
+	// shingles; purlins through the gables; a beam out of the right gable's apex with a pulley, its rope
 	// down by the hatch
 	{
 		float t = byre.slope;
@@ -19248,8 +19249,15 @@ static void workshop_cow_farm(house_t *house)
 
 			cabin_slope(house, vec(x0, ridge, cz), vec(x1, ridge, cz), vec(x0, eave, z_eave), vec(x1, eave, z_eave), byre.roof_thick);
 		}
-		mill_cylinder(builder, HOUSE_MATERIAL_ROOF, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, vec(x0 - 0.05f, ridge - 0.05f, cz), vec(x1 + 0.05f, ridge - 0.05f, cz), 0.2f, 0.2f, 12,
-			house->roof_repeat, true, 0.0f);
+		if (house->recipe->thatch)
+		{
+			mill_cylinder(builder, HOUSE_MATERIAL_ROOF, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, vec(x0 - 0.05f, ridge - 0.05f, cz), vec(x1 + 0.05f, ridge - 0.05f, cz), 0.2f, 0.2f,
+				12, house->roof_repeat, true, 0.0f);
+		}
+		else
+		{
+			cabin_ridge_boards(house, vec(x0, ridge, cz), vec(x1, ridge, cz), t);
+		}
 		for (int k = -1; k <= 1; k++)
 		{
 			float z = (float)k * hz * 0.5f;
