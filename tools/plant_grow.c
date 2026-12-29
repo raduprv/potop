@@ -13195,7 +13195,10 @@ static void grow_from_seed(plant_t *plant, const plant_recipe_t *recipe)
 		{
 			floor_length *= plant->kind->length_ratio[k];
 		}
-		plant->twig_floor = floor_length * 0.75f;
+		// (not where twigs go one after the other along a long branch, a
+		// weeping willow's whips: each is as long as its piece of it, and
+		// as long as the whole whip they would hide the tree)
+		plant->twig_floor = plant->kind->twig_meters > 0.0f ? 0.0f : floor_length * 0.75f;
 	}
 	plant->leaf_size = recipe->leaf_size > 0.0f ? recipe->leaf_size : plant->kind->leaf_size;
 	plant->frond_angle = recipe->frond_angle >= 0.0f ? fminf(recipe->frond_angle, 89.0f) : 58.0f;
