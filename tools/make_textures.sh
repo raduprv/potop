@@ -155,5 +155,7 @@ make_texture --house batten porch_frieze_boards
 make_texture --house board_wall house_board_wall
 # Ceilings of sawn boards
 make_texture --house ceiling_boards board_ceiling
+# Old floors' planks
+make_texture --house planks porch_floor_oak
 
 echo "Done: $data/textures"

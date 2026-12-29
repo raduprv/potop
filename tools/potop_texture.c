@@ -5529,6 +5529,7 @@ typedef struct
 	float left;                        // its left edge (meters)
 	float gap;                         // half the gap at that edge (meters)
 	uint32_t seed;
+	bool jointed;                      // butt joints in it (one, for a single piece: its end against its own start, a picture on)
 	int piece_count;
 	plank_piece_t pieces[PLANK_PIECES];
 } plank_column_t;
@@ -5549,13 +5550,17 @@ static void plank_lay(plank_floor_t *floor, const texture_settings_t *settings, 
 	floor->meters = meters;
 	floor->seed = settings->seed;
 	floor->count = (int)fminf(fmaxf(roundf(meters / width), 1.0f), (float)PLANK_COLUMNS);
-	timber_lay(&floor->wood, settings, meters, 1.0f, 9.0f, 0.2f, 0.15f, 0.33f, 0.0f);
+	timber_lay(&floor->wood, settings, meters, 1.0f, 9.0f, 0.2f, 0.28f, 0.24f, 0.0f);
 	// (fewer worm holes than a beam; a floor's checks finer than a
 	// beam's: thin boards, nailed down)
-	floor->wood.worm_holes = 0.14f;
+	floor->wood.worm_holes = 0.10f;
+	// (its knots the wood's own color nearly, the grain well round them)
+	floor->wood.knot_strength = 0.12f;
+	floor->wood.knot_swirl = 1.5f;
 	for (int k = 0; k < floor->wood.check_count; k++)
 	{
 		floor->wood.checks[k].width *= 0.62f;
+		floor->wood.checks[k].bend *= 0.6f;
 	}
 	for (int c = 0; c < floor->count; c++)
 	{
@@ -5567,8 +5572,9 @@ static void plank_lay(plank_floor_t *floor, const texture_settings_t *settings, 
 		// (planks of several widths: each edge off its even place)
 		column->left = ((float)c + 0.5f + (hash_unit(0, 0, seed) - 0.5f) * 0.27f) / (float)floor->count * meters;
 		column->gap = 0.0035f + 0.003f * hash_unit(1, 0, seed);
-		// (one piece the picture's whole length, or two or three)
-		column->piece_count = meters < 1.0f || hash_unit(2, 0, seed) < 0.45f ? 1 : 2;
+		// (one piece the picture's whole length; two where it is long enough)
+		column->piece_count = meters < 3.0f || hash_unit(2, 0, seed) < 0.45f ? 1 : 2;
+		column->jointed = column->piece_count > 1 || (meters >= 1.0f && hash_unit(2, 1, seed) < 0.68f);
 		if (column->piece_count > PLANK_PIECES)
 		{
 			column->piece_count = PLANK_PIECES;
@@ -5588,8 +5594,8 @@ static void plank_lay(plank_floor_t *floor, const texture_settings_t *settings, 
 			piece->gray = 0.25f + 0.55f * hash_unit(k, 7, seed);
 			piece->lift = (hash_unit(k, 8, seed) - 0.5f) * 0.0025f;
 			// (nails only where there is a joint, and not at every one)
-			piece->nails_before = column->piece_count > 1 && hash_unit(k, 9, seed) < 0.6f ? 1.0f + floorf(hash_unit(k, 10, seed) * 1.99f) : 0.0f;
-			piece->nails_after = column->piece_count > 1 && hash_unit(k, 11, seed) < 0.6f ? 1.0f + floorf(hash_unit(k, 12, seed) * 1.99f) : 0.0f;
+			piece->nails_before = column->jointed && hash_unit(k, 9, seed) < 0.6f ? 1.0f + floorf(hash_unit(k, 10, seed) * 1.99f) : 0.0f;
+			piece->nails_after = column->jointed && hash_unit(k, 11, seed) < 0.6f ? 1.0f + floorf(hash_unit(k, 12, seed) * 1.99f) : 0.0f;
 		}
 	}
 }
@@ -5666,7 +5672,7 @@ static void plank_sample(const plank_floor_t *floor, const float wood[3], float 
 		{
 			piece_index = k;
 		}
-		if (column->piece_count > 1)
+		if (column->jointed)
 		{
 			joint = fminf(joint, fabsf(wrap_difference(cut, y, meters)));
 		}
@@ -5704,7 +5710,7 @@ static void plank_sample(const plank_floor_t *floor, const float wood[3], float 
 		dirt = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), 4, 0.6f, floor->seed + 61u);
 		for (int c = 0; c < 3; c++)
 		{
-			color[c] = mix_float(color[c], luminance * 1.15f, 0.2f * washed) * (1.0f + 0.1f * dirt) * skin;
+			color[c] = mix_float(color[c], luminance * 1.15f, 0.2f * washed) * (1.0f + 0.16f * dirt) * skin;
 		}
 		// (browner here, grayer there)
 		color[0] *= 1.0f + 0.05f * blotch;
@@ -5756,7 +5762,7 @@ static void plank_sample(const plank_floor_t *floor, const float wood[3], float 
 				// light from up the picture's left); the ridges between them
 				// worn bright; its point hammered flat
 				bool sideways = fabsf(rx) > fabsf(ry);
-				float face_light = sideways ? (rx < 0.0f ? 1.12f : 0.66f) : (ry < 0.0f ? 1.3f : 0.52f);
+				float face_light = sideways ? (rx < 0.0f ? 1.08f : 0.78f) : (ry < 0.0f ? 1.20f : 0.68f);
 				float ridge = (1.0f - smooth_step(0.0f, 0.09f, fabsf(fabsf(rx) - fabsf(ry)) / half)) * smooth_step(0.12f, 0.3f, square);
 				float flat_top = 1.0f - smooth_step(0.1f, 0.2f, square);
 				float rim = smooth_step(0.8f, 0.93f, square);
@@ -5766,7 +5772,7 @@ static void plank_sample(const plank_floor_t *floor, const float wood[3], float 
 				float pitting = cell_noise(rx / 0.0011f + 40.0f, ry / 0.0011f + 40.0f, 1024, nail_seed + 3u);
 				float rusty = smooth_step(-0.2f, 0.4f, cell_noise(rx / 0.0035f + 50.0f, ry / 0.0035f + 50.0f, 256, nail_seed + 4u) + 0.5f * pitting + 0.4f * rim);
 				float lit = mix_float(face_light, 1.15f, flat_top) * (1.0f + 0.12f * dents) * (1.0f + 0.2f * pitting) * (1.0f + 0.45f * ridge) * (1.0f - 0.3f * rim);
-				float iron[3] = { mix_float(0.21f, 0.33f, rusty), mix_float(0.2f, 0.235f, rusty), mix_float(0.2f, 0.18f, rusty) };
+				float iron[3] = { mix_float(0.27f, 0.34f, rusty), mix_float(0.255f, 0.28f, rusty), mix_float(0.25f, 0.24f, rusty) };
 				float rust_wood[3] = { 0.3f, 0.2f, 0.14f };
 
 				if (fabsf(dx) > half * 4.0f)
@@ -5797,7 +5803,7 @@ static void plank_sample(const plank_floor_t *floor, const float wood[3], float 
 	solid = smooth_step(-0.0004f, 0.0004f, inside);
 	{
 		float earth = 0.6f + 0.5f * cell_noise(x / 0.004f, y / 0.004f, 4096, floor->seed + 51u);
-		float gap_color[3] = { 0.17f * earth, 0.14f * earth, 0.115f * earth };
+		float gap_color[3] = { 0.235f * earth, 0.195f * earth, 0.150f * earth };
 
 		for (int c = 0; c < 3; c++)
 		{
@@ -5858,9 +5864,9 @@ static bool make_planks(const texture_settings_t *settings, field_t *field)
 	}
 	free(floor);
 	shade_hollows(field, (int)fminf(fmaxf(0.003f / pixel_meters, 2.0f), 6.0f), 0.003f, 0.45f);
-	bake_light(field, settings->baked_light);
-	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.6f);
-	sharpen_color(field, 1, 1.3f);
+	bake_light(field, settings->baked_light * 0.6f);
+	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.45f);
+	sharpen_color(field, 1, 1.0f);
 	match_average(field, settings->color);
 	return true;
 }
