@@ -7664,6 +7664,8 @@ static bool make_hewn(const texture_settings_t *settings, field_t *field)
 			float streaks;
 			float broad;
 			float grit;
+			float hairs;
+			float splinters;
 			float worn;
 			float slope;
 			float value;
@@ -7713,8 +7715,22 @@ static bool make_hewn(const texture_settings_t *settings, field_t *field)
 			streaks = staggered_noise(u, bent, 5, 46, 3, seed + 6u);
 			broad = tiling_fractal(u, v, 3, 3, 0.5f, seed + 7u);
 			grit = stretched_noise(u, bent, 150, 400, 2, seed + 8u);
-			worn = smooth_step(0.20f, 1.75f, 1.35f * slope + 0.50f * streaks + 0.45f * fibers + 0.60f * threads + 0.45f * grit + 0.15f * broad);
-			value = 1.0f + 0.33f * slope + 0.16f * fibers + 0.40f * threads + 0.32f * grit + 0.14f * streaks + 0.08f * broad;
+			// Hairline splits along the grain, in stretches, a pixel or two
+			// wide; and the wood's torn fibers, as fine as the picture holds
+			hairs = 0.0f;
+			for (int k = 0; k < 2; k++)
+			{
+				int down = k == 0 ? 95 : 170;
+				uint32_t own = seed + 500u + (uint32_t)k * 50u;
+				float width = fmaxf(0.0011f / meters, 0.8f / (float)size) * (float)down;
+				float line = fabsf(staggered_noise(u, bent, k == 0 ? 4 : 7, down, 1, own));
+				float where = smooth_step(0.00f, 0.35f, staggered_noise(u, bent, k == 0 ? 11 : 19, down / 2, 2, own + 9u));
+
+				hairs = fmaxf(hairs, where * (1.0f - smooth_step(0.35f * width, 1.3f * width, line)));
+			}
+			splinters = staggered_noise(u, bent, 48, 760, 1, seed + 10u);
+			worn = smooth_step(0.20f, 1.75f, 1.35f * slope + 0.50f * streaks + 0.45f * fibers + 0.60f * threads + 0.45f * grit + 0.45f * splinters + 0.15f * broad);
+			value = 1.0f + 0.33f * slope + 0.16f * fibers + 0.26f * threads + 0.24f * grit + 0.26f * splinters + 0.14f * streaks + 0.08f * broad;
 			for (int k = 0; k < 3; k++)
 			{
 				static const float gray[3] = { 0.400f, 0.370f, 0.345f };
@@ -7724,14 +7740,16 @@ static bool make_hewn(const texture_settings_t *settings, field_t *field)
 				float color = mix_float(settings->color[k], gray[k], 0.80f * worn);
 
 				color = mix_float(color, brown[k], 0.60f * edge) * fmaxf(value, 0.35f);
-				color *= (1.0f - 0.08f * knot_dark - 0.30f * fminf(knot_ring, 1.0f)) * (1.0f - 0.78f * check);
+				color *= (1.0f - 0.08f * knot_dark - 0.30f * fminf(knot_ring, 1.0f)) * (1.0f - 0.78f * check) * (1.0f - 0.22f * hairs);
 				field->color[index * 3 + k] = color;
 			}
-			field->height[index] = meters * (0.0038f * scoops + 0.00035f * fibers + 0.00028f * threads + 0.00016f * grit - 0.0030f * check - 0.0004f * knot_ring);
+			field->height[index] = meters * (0.0038f * scoops + 0.00035f * fibers + 0.00028f * threads + 0.00016f * grit + 0.00016f * splinters - 0.0005f * hairs - 0.0030f * check - 0.0004f * knot_ring);
 			field->roughness[index] = clamp_unit(0.84f - 0.07f * worn + 0.05f * threads + 0.08f * check);
 		}
 	}
 	bake_light(field, settings->baked_light * 0.3f);
+	sharpen_color(field, (int)fminf(fmaxf(0.008f / (meters / (float)size), 3.0f), 16.0f), 0.3f);
+	sharpen_color(field, 1, 1.0f);
 	match_average(field, settings->color);
 	return true;
 }
