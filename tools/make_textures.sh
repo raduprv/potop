@@ -143,5 +143,7 @@ make_texture --meters 4 --house coursed coursed_limestone
 make_texture --house hewn_log_dark hewn_log_dark
 # Forged iron: hinges, straps, tools
 make_texture --house forged_iron forged_iron
+# Worked oak: doors, furniture, carved posts
+make_texture --house carved_oak carved_oak
 
 echo "Done: $data/textures"
