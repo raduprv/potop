@@ -126,4 +126,11 @@ make_texture --seed 1 --meters 0.25 cactus_pad cactus_pad
 # Basalt columns' face (the props', triplanar): weathered gray-buff, fine grained, gas bubbles, olivine specks, rust
 make_texture --seed 1 --meters 4 basalt_face basalt_face
 
+# The houses' plaster, each color its own wall (data/props/textures/)
+mkdir -p "$data/props/textures"
+for plaster in plaster plaster_salmon plaster_sage plaster_ochre plaster_blue plaster_cream plaster_pink
+do
+	make_texture --house $plaster house_$plaster
+done
+
 echo "Done: $data/textures"

@@ -132,12 +132,19 @@
 //   batten  board and batten: wide hewn boards down the picture (the
 //           adze's scoops across them), a batten nailed over each joint,
 //           round headed nails; old dark wood (--boards: a board's width)
+//   plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue,
+//   plaster_cream, plaster_pink  a house's plastered wall, limewashed: each
+//           color its own wall, with its own cracks, stains, trowel marks and
+//           flakes gone (2.6 m; as the houses take them: --house
+//           plaster_pink house_plaster_pink)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
 // Options:
 //   --data DIR         the game's data directory (data)
 //   --size N           pixels per side (2048)
+//   --house            named and put as the houses' recipes want them:
+//                      DIR/props/textures/NAME_color.png, _normal, _arm
 //   --meters M         how much ground the picture covers (materials.ini's
 //                      tiling_meters should say the same; sand 2, clay 3,
 //                      rock 4, dirt 2)
@@ -701,8 +708,12 @@ static bool write_png(const char *path, int size, int channels, const uint8_t *p
 	return true;
 }
 
-static bool write_field(const field_t *field, const char *data_directory, const char *name, bool write_height, bool write_roughness, bool write_arm)
+// (for_model: not a terrain's: DIR/props/textures/NAME_color.png, _normal,
+// _arm, as the houses' recipes name them)
+static bool write_field(const field_t *field, const char *data_directory, const char *name, bool write_height, bool write_roughness, bool write_arm,
+	bool for_model)
 {
+	const char *folder = for_model ? "props/textures" : "textures";
 	int size = field->size;
 	float pixel_meters = field->meters / (float)size;
 	uint8_t *pixels = malloc((size_t)size * (size_t)size * 3);
@@ -720,7 +731,7 @@ static bool write_field(const field_t *field, const char *data_directory, const 
 	{
 		pixels[i] = to_byte(field->color[i]);
 	}
-	snprintf(path, sizeof(path), "%s/textures/%s.png", data_directory, name);
+	snprintf(path, sizeof(path), "%s/%s/%s%s.png", data_directory, folder, name, for_model ? "_color" : "");
 	ok = ok && write_png(path, size, 3, pixels);
 	// The normal map from the height, as steep as the ground really is
 	// (OpenGL's: green up the picture); from the height smoothed over a
@@ -753,7 +764,7 @@ static bool write_field(const field_t *field, const char *data_directory, const 
 		}
 	}
 	free(smooth);
-	snprintf(path, sizeof(path), "%s/textures/%s_normal.png", data_directory, name);
+	snprintf(path, sizeof(path), "%s/%s/%s_normal.png", data_directory, folder, name);
 	ok = ok && write_png(path, size, 3, pixels);
 	// The height, stretched to the whole range (the game wants it only for
 	// a relief: its normals are in the _normal file)
@@ -768,7 +779,7 @@ static bool write_field(const field_t *field, const char *data_directory, const 
 		{
 			pixels[i] = to_byte((field->height[i] - lowest) / fmaxf(highest - lowest, 1e-6f));
 		}
-		snprintf(path, sizeof(path), "%s/textures/%s_height.png", data_directory, name);
+		snprintf(path, sizeof(path), "%s/%s/%s_height.png", data_directory, folder, name);
 		ok = ok && write_png(path, size, 1, pixels);
 	}
 	// The roughness (a relief has none: it is only shape)
@@ -778,7 +789,7 @@ static bool write_field(const field_t *field, const char *data_directory, const 
 		{
 			pixels[i] = to_byte(field->roughness[i]);
 		}
-		snprintf(path, sizeof(path), "%s/textures/%s_roughness.png", data_directory, name);
+		snprintf(path, sizeof(path), "%s/%s/%s_roughness.png", data_directory, folder, name);
 		ok = ok && write_png(path, size, 1, pixels);
 	}
 	// Occlusion, roughness, metal in one (a model's material wants them so:
@@ -800,7 +811,7 @@ static bool write_field(const field_t *field, const char *data_directory, const 
 				arm[i * 3 + 1] = to_byte(field->roughness[i]);
 				arm[i * 3 + 2] = 0;
 			}
-			snprintf(path, sizeof(path), "%s/textures/%s_arm.png", data_directory, name);
+			snprintf(path, sizeof(path), "%s/%s/%s_arm.png", data_directory, folder, name);
 			ok = ok && write_png(path, size, 3, arm);
 		}
 		free(around);
@@ -812,7 +823,7 @@ static bool write_field(const field_t *field, const char *data_directory, const 
 		{
 			pixels[i] = to_byte(field->mask[i]);
 		}
-		snprintf(path, sizeof(path), "%s/textures/%s_mask.png", data_directory, name);
+		snprintf(path, sizeof(path), "%s/%s/%s_mask.png", data_directory, folder, name);
 		ok = ok && write_png(path, size, 1, pixels);
 	}
 	printf("  %.2f m across, %.2f mm a pixel, its relief %.1f mm\n", (double)field->meters, (double)(pixel_meters * 1000.0f),
@@ -6169,6 +6180,468 @@ static bark_point_t cypress_bark_sample(float meters, uint32_t seed, float liche
 	return point;
 }
 
+// ---------------------------------------------------------------------------
+// Plaster on a house's walls (2.6 m): lime laid by hand and limewashed in
+// a color, each of the colors a wall of its own, not one wall tinted: its
+// own cracks, stains, trowel marks, what fell off it. After photographs
+// (white, salmon, pink)
+
+#define PLASTER_CRACK_POINTS 64
+
+typedef struct
+{
+	const char *kind;
+	float color[3];                    // on the whole (sRGB)
+	float mottle;                      // how unevenly the wash took (a share of its lightness)
+	float hue_drift[3];                // what the wash leans to where it is thin (added at its thinnest)
+	float grain;                       // the sand in it (meters of relief)
+	float brushed;                     // the brush's faint marks along the wall (meters of relief)
+	float skins;                       // thin skins of the coat ending in torn edges, along the wall more than up it (meters of relief)
+	float trowel;                      // the trowel's sweeps, laid over each other (meters of relief; 0: rubbed smooth)
+	int cracks;                        // how many run over the picture
+	float crack_length;                // meters
+	float crack_turn;                  // radians: how sharply they turn at each kink
+	float crack_strength;              // how dark and open
+	int stains;                        // damp's gray blotches
+	float stain_color[3];              // (what they multiply the wall by)
+	int streaks;                       // rain's runs down the wall
+	int scuffs;                        // where the wash rubbed or flaked off thin, paler
+	int pits;                          // blown lime's little pits
+	int chips;                         // flakes gone to the coat under
+	float chip_color[3];
+} plaster_style_t;
+
+static const plaster_style_t plaster_styles[] =
+{
+	{ "plaster", { 0.912f, 0.907f, 0.899f }, 0.010f, { 0.0f, -0.003f, -0.012f }, 0.00022f, 0.00006f, 0.00060f, 0.0017f, 9, 0.45f, 0.5f, 0.60f,
+		2, { 0.985f, 0.975f, 0.955f }, 0, 0, 0, 5, { 0.80f, 0.77f, 0.73f } },
+	{ "plaster_salmon", { 0.847f, 0.643f, 0.525f }, 0.022f, { -0.012f, 0.006f, 0.0f }, 0.00022f, 0.00005f, 0.00055f, 0.0f, 6, 0.65f, 0.35f, 0.85f,
+		5, { 0.87f, 0.90f, 0.90f }, 0, 6, 34, 0, { 0.0f, 0.0f, 0.0f } },
+	{ "plaster_pink", { 0.806f, 0.664f, 0.585f }, 0.020f, { -0.008f, 0.004f, -0.006f }, 0.00018f, 0.00016f, 0.00075f, 0.0f, 9, 0.70f, 0.75f, 0.60f,
+		4, { 0.80f, 0.83f, 0.85f }, 5, 4, 5, 0, { 0.0f, 0.0f, 0.0f } },
+	// Sage: brushed on thick, green come through in damp streaks, a few
+	// long cracks
+	{ "plaster_sage", { 0.690f, 0.715f, 0.590f }, 0.024f, { 0.012f, 0.0f, -0.014f }, 0.00020f, 0.00024f, 0.00080f, 0.0f, 4, 0.95f, 0.45f, 0.75f,
+		3, { 0.84f, 0.90f, 0.82f }, 9, 3, 8, 3, { 0.76f, 0.73f, 0.66f } },
+	// Ochre: an earth color laid with the trowel, worn pale on its ridges
+	{ "plaster_ochre", { 0.835f, 0.700f, 0.470f }, 0.030f, { 0.010f, 0.016f, 0.030f }, 0.00026f, 0.00006f, 0.00080f, 0.0008f, 5, 0.40f, 0.6f, 0.65f,
+		3, { 0.90f, 0.88f, 0.84f }, 2, 9, 12, 2, { 0.84f, 0.79f, 0.70f } },
+	// Blue: limewash with blue in it, coat over coat, flaked to the white
+	// one under
+	{ "plaster_blue", { 0.620f, 0.695f, 0.755f }, 0.030f, { 0.022f, 0.014f, 0.004f }, 0.00018f, 0.00020f, 0.00090f, 0.0004f, 5, 0.45f, 0.65f, 0.55f,
+		2, { 0.88f, 0.90f, 0.90f }, 4, 5, 6, 12, { 0.85f, 0.855f, 0.84f } },
+	// Cream: coarse sand, floated flat, cracked fine like a net, a little
+	// yellowed
+	{ "plaster_cream", { 0.880f, 0.835f, 0.725f }, 0.016f, { 0.0f, -0.004f, -0.022f }, 0.00040f, 0.00004f, 0.00045f, 0.0003f, 15, 0.42f, 0.8f, 0.45f,
+		2, { 0.93f, 0.91f, 0.87f }, 3, 2, 16, 1, { 0.78f, 0.74f, 0.66f } },
+};
+
+static const plaster_style_t *plaster_style_by_kind(const char *kind)
+{
+	for (size_t i = 0; i < sizeof(plaster_styles) / sizeof(plaster_styles[0]); i++)
+	{
+		if (strcmp(plaster_styles[i].kind, kind) == 0)
+		{
+			return &plaster_styles[i];
+		}
+	}
+	return NULL;
+}
+
+// The pixels a round thing at x, y (meters) may touch
+typedef struct
+{
+	int x0;
+	int y0;
+	int x1;
+	int y1;
+} plaster_box_t;
+
+static plaster_box_t plaster_box(const field_t *field, float x, float y, float reach)
+{
+	float to_pixels = (float)field->size / field->meters;
+	plaster_box_t box;
+
+	reach = fminf(reach, field->meters * 0.499f);
+	box.x0 = (int)floorf((x - reach) * to_pixels);
+	box.y0 = (int)floorf((y - reach) * to_pixels);
+	box.x1 = (int)ceilf((x + reach) * to_pixels);
+	box.y1 = (int)ceilf((y + reach) * to_pixels);
+	return box;
+}
+
+// One sweep of the trowel, an arc: it lays its band flat, a little over or
+// under what is there, drags fine lines along it, and leaves a lip at its
+// outer edge
+static void plaster_sweep(field_t *field, float relief, uint32_t *draw)
+{
+	int size = field->size;
+	float pixel_meters = field->meters / (float)size;
+	float x = drystone_next(draw) * field->meters;
+	float y = drystone_next(draw) * field->meters;
+	float radius = 0.25f + 0.55f * drystone_next(draw);
+	float middle = (drystone_next(draw) - 0.5f) * 1.7f + (drystone_next(draw) < 0.5f ? 0.5f * PI_F : 1.5f * PI_F);
+	float half_length = 0.10f + 0.16f * drystone_next(draw);
+	float half_width = 0.025f + 0.04f * drystone_next(draw);
+	float level = (drystone_next(draw) - 0.4f) * 0.6f * relief;
+	float lip = (0.25f + 0.75f * drystone_next(draw)) * 0.40f * relief;
+	uint32_t seed = (uint32_t)(drystone_next(draw) * 1e6f);
+	float middle_x = x - radius * cosf(middle);
+	float middle_y = y - radius * sinf(middle);
+	plaster_box_t box = plaster_box(field, x, y, half_length + half_width + 0.02f);
+
+	for (int py = box.y0; py <= box.y1; py++)
+	{
+		for (int px = box.x0; px <= box.x1; px++)
+		{
+			float at_x = ((float)px + 0.5f) * pixel_meters;
+			float at_y = ((float)py + 0.5f) * pixel_meters;
+			float from_x = at_x - middle_x;
+			float from_y = at_y - middle_y;
+			float turned = wrap_difference(middle, atan2f(from_y, from_x), 2.0f * PI_F);
+			float along = turned * radius;
+			float u = at_x / field->meters;
+			float v = at_y / field->meters;
+
+			// (far off its band, most of the box: the noise is dear)
+			if (fabsf(along) > half_length + 0.03f || fabsf(sqrtf(from_x * from_x + from_y * from_y) - radius) > half_width + 0.017f)
+			{
+				continue;
+			}
+			// (its edges ragged: the mortar tears)
+			float ragged = 0.010f * tiling_fractal(u, v, 40, 3, 0.55f, seed);
+			float across = sqrtf(from_x * from_x + from_y * from_y) - radius + ragged;
+			float inside = half_width - fabsf(across);
+			float ends = smooth_step(0.0f, 0.07f, half_length - fabsf(along) + 3.0f * ragged);
+			float weight = smooth_step(0.0f, across > 0.0f ? 0.004f : 0.025f, inside) * ends;
+			float *height = &field->height[wrap_index(py, size) * size + wrap_index(px, size)];
+			float lines;
+			float torn;
+
+			if (inside < -0.006f || ends <= 0.0f)
+			{
+				continue;
+			}
+			lines = 0.05f * relief * cell_noise(across / 0.0035f + 500.0f, along / 0.07f + 500.0f, 1000, seed + 3u);
+			torn = smooth_step(-0.10f, 0.35f, tiling_fractal(u, v, 26, 3, 0.6f, seed + 5u));
+			*height = mix_float(*height, 0.45f * *height + level + lines, 0.85f * weight);
+			*height += lip * torn * ends * expf(-(inside / 0.0022f) * (inside / 0.0022f)) * (across > 0.0f ? 1.0f : 0.0f);
+		}
+	}
+}
+
+// A crack's line laid into the mask, from a to b, opening from one
+// strength to the other
+static void plaster_crack_line(const field_t *field, float *mask, float ax, float ay, float bx, float by, float strength_a, float strength_b)
+{
+	int size = field->size;
+	float pixel_meters = field->meters / (float)size;
+	float length = fmaxf(sqrtf((bx - ax) * (bx - ax) + (by - ay) * (by - ay)), 1e-6f);
+	plaster_box_t box = plaster_box(field, (ax + bx) * 0.5f, (ay + by) * 0.5f, length * 0.5f + 0.004f);
+
+	for (int py = box.y0; py <= box.y1; py++)
+	{
+		for (int px = box.x0; px <= box.x1; px++)
+		{
+			float at_x = ((float)px + 0.5f) * pixel_meters;
+			float at_y = ((float)py + 0.5f) * pixel_meters;
+			float t = clamp_unit(((at_x - ax) * (bx - ax) + (at_y - ay) * (by - ay)) / (length * length));
+			float off_x = at_x - ax - (bx - ax) * t;
+			float off_y = at_y - ay - (by - ay) * t;
+			float strength = mix_float(strength_a, strength_b, t);
+			// (0.3 to 1 mm of it open; never under a pixel, then fainter)
+			float half_open = 0.00015f + 0.00040f * strength;
+			float shown = fmaxf(half_open, 0.5f * pixel_meters);
+			float value = strength * fminf(half_open / shown + 0.35f, 1.0f)
+				* (1.0f - smooth_step(0.6f, 1.6f, sqrtf(off_x * off_x + off_y * off_y) / shown));
+			float *cell = &mask[wrap_index(py, size) * size + wrap_index(px, size)];
+
+			*cell = fmaxf(*cell, value);
+		}
+	}
+}
+
+// A crack wandering from x, y: runs nearly straight, turns at its kinks,
+// fades to nothing at its far end, forks once in a while
+static void plaster_crack(const field_t *field, float *mask, const plaster_style_t *style, float x, float y, float heading, float length, float strength,
+	int forks, uint32_t *draw)
+{
+	float gone = 0.0f;
+	float run_left = 0.0f;
+	float run_heading = heading;
+	float last = forks > 0 ? 0.0f : strength;
+	float step = 0.008f;
+
+	while (gone < length)
+	{
+		float next_x;
+		float next_y;
+		float now;
+
+		if (run_left <= 0.0f)
+		{
+			run_left = 0.05f + 0.16f * drystone_next(draw);
+			run_heading = heading + (drystone_next(draw) - 0.5f) * 2.0f * style->crack_turn;
+			if (forks > 0 && gone > 0.2f * length && drystone_next(draw) < 0.4f)
+			{
+				float side = drystone_next(draw) < 0.5f ? -1.0f : 1.0f;
+
+				plaster_crack(field, mask, style, x, y, heading + side * (0.8f + 0.6f * drystone_next(draw)), length * (0.2f + 0.25f * drystone_next(draw)),
+					last * 0.8f, 0, draw);
+				forks--;
+			}
+		}
+		{
+			float wobble = run_heading + (drystone_next(draw) - 0.5f) * 0.75f;
+
+			next_x = x + cosf(wobble) * step;
+			next_y = y + sinf(wobble) * step;
+		}
+		gone += step;
+		run_left -= step;
+		// (open in places, nearly shut in others)
+		now = strength * (0.55f + 0.45f * sinf(gone * 31.0f + strength * 40.0f)) * smooth_step(0.0f, 0.3f, (length - gone) / length + 0.05f)
+			* (forks > 0 || last < strength ? smooth_step(-0.02f, 0.15f, gone / length) : 1.0f);
+		now = fmaxf(now, 0.30f * strength);
+		plaster_crack_line(field, mask, x, y, next_x, next_y, last, now);
+		x = next_x;
+		y = next_y;
+		last = now;
+	}
+}
+
+// Thin skins laid one over another, each ending somewhere in a torn edge:
+// steps along a noise's contours, longer along the wall than up it, sharp
+// in places and rubbed away in others (0..1 or so)
+static float plaster_skins(float u, float v, float meters, uint32_t seed)
+{
+	float sum = 0.0f;
+
+	for (int k = 0; k < 4; k++)
+	{
+		uint32_t own = seed + (uint32_t)k * 311u;
+		float bend = 0.012f * tiling_fractal(u, v, (int)roundf(meters / 0.10f), 2, 0.5f, own + 1u);
+		float at = stretched_noise(u + bend, v + 0.7f * bend, (int)roundf(meters / (0.26f - 0.03f * (float)k)), (int)roundf(meters / (0.10f - 0.01f * (float)k)), 5, own + 2u);
+		float sharp = smooth_step(-0.15f, 0.35f, tiling_fractal(u, v, (int)roundf(meters / 0.14f), 3, 0.6f, own + 3u));
+		float edge = at - 0.12f * (float)(k - 1);
+
+		// (a step up over a finger's width; the torn ones over a hair's)
+		sum += mix_float(smooth_step(-0.20f, 0.20f, edge), smooth_step(-0.012f, 0.012f, edge), sharp) * 0.5f;
+	}
+	return sum;
+}
+
+static bool make_plaster(const texture_settings_t *settings, const plaster_style_t *style, field_t *field)
+{
+	int size = field->size;
+	size_t pixels = (size_t)size * (size_t)size;
+	float meters = field->meters;
+	float pixel_meters = meters / (float)size;
+	// (each its own wall: not the same places in another color)
+	uint32_t seed = settings->seed * 7919u + (uint32_t)(style - plaster_styles) * 104729u;
+	uint32_t draw = seed + 77u;
+	float scale = (meters * meters) / (2.6f * 2.6f);
+	float *cracks = calloc(pixels, sizeof(float));
+	float *stains = calloc(pixels, sizeof(float));
+	float *scuffs = calloc(pixels, sizeof(float));
+	float *chips = calloc(pixels, sizeof(float));
+	int broad = (int)fmaxf(roundf(meters / 0.65f), 2.0f);
+
+	if (cracks == NULL || stains == NULL || scuffs == NULL || chips == NULL)
+	{
+		free(cracks);
+		free(stains);
+		free(scuffs);
+		free(chips);
+		fprintf(stderr, "potop_texture: out of memory\n");
+		return false;
+	}
+	// The coat's own unevenness, then the trowel over it, sweep over sweep
+#pragma omp parallel for schedule(static)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+
+			field->height[y * size + x] = 0.0012f * tiling_fractal(u, v, broad * 2, 3, 0.45f, seed + 1u);
+		}
+	}
+	if (style->trowel > 0.0f)
+	{
+		for (int k = 0; k < (int)(420.0f * scale); k++)
+		{
+			plaster_sweep(field, style->trowel, &draw);
+		}
+	}
+	// What came to it since: cracks
+	for (int k = 0; k < (int)ceilf((float)style->cracks * scale); k++)
+	{
+		float x = drystone_next(&draw) * meters;
+		float y = drystone_next(&draw) * meters;
+		float heading = drystone_next(&draw) * 2.0f * PI_F;
+		float length = style->crack_length * (k == 0 ? 1.4f : 0.5f + 1.1f * drystone_next(&draw) * drystone_next(&draw) + 0.3f * drystone_next(&draw));
+		// (one or two the eye finds, the rest hardly there)
+		float strength = style->crack_strength * (k == 0 ? 1.0f : 0.40f + 0.50f * drystone_next(&draw));
+
+		plaster_crack(field, cracks, style, x, y, heading, length, strength, 2, &draw);
+	}
+	// Damp's blotches (cloudy, no edge), and where the wash rubbed thin
+	for (int which = 0; which < 2; which++)
+	{
+		float *mask = which == 0 ? stains : scuffs;
+		int count = (int)ceilf((float)(which == 0 ? style->stains : style->scuffs) * scale);
+
+		for (int k = 0; k < count; k++)
+		{
+			float x = drystone_next(&draw) * meters;
+			float y = drystone_next(&draw) * meters;
+			float wide = which == 0 ? 0.04f + 0.18f * drystone_next(&draw) : 0.03f + 0.07f * drystone_next(&draw);
+			float tall = wide * (0.35f + 0.5f * drystone_next(&draw));
+			float lean = (drystone_next(&draw) - 0.5f) * 1.2f;
+			float strength = 0.35f + 0.65f * drystone_next(&draw);
+			uint32_t own = seed + 9000u + (uint32_t)(which * 100 + k) * 31u;
+			plaster_box_t box = plaster_box(field, x, y, wide * 2.2f);
+
+			for (int py = box.y0; py <= box.y1; py++)
+			{
+				for (int px = box.x0; px <= box.x1; px++)
+				{
+					float u = ((float)px + 0.5f) / (float)size;
+					float v = ((float)py + 0.5f) / (float)size;
+					float off_x = ((float)px + 0.5f) * pixel_meters - x;
+					float off_y = ((float)py + 0.5f) * pixel_meters - y;
+					float a = (off_x * cosf(lean) + off_y * sinf(lean)) / wide;
+					float b = (off_y * cosf(lean) - off_x * sinf(lean)) / tall;
+					float cloud = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.13f), 3.0f), which == 0 ? 4 : 6, which == 0 ? 0.5f : 0.68f, own);
+					float value = 1.0f - sqrtf(a * a + b * b) + 2.4f * cloud;
+					float *cell = &mask[wrap_index(py, size) * size + wrap_index(px, size)];
+
+					value = strength * (which == 0 ? smooth_step(-0.1f, 1.7f, value) : smooth_step(0.30f, 0.60f, value));
+					*cell = fmaxf(*cell, value * smooth_step(0.0f, 0.4f, 2.0f - sqrtf(a * a + b * b)));
+				}
+			}
+		}
+	}
+	// Flakes gone: small, their edges broken, corners to them
+	for (int k = 0; k < (int)ceilf((float)style->chips * scale); k++)
+	{
+		float x = drystone_next(&draw) * meters;
+		float y = drystone_next(&draw) * meters;
+		float radius = 0.010f + 0.016f * drystone_next(&draw) * drystone_next(&draw) + 0.004f * drystone_next(&draw);
+		float turn = drystone_next(&draw) * 2.0f * PI_F;
+		uint32_t own = seed + 12000u + (uint32_t)k * 31u;
+		plaster_box_t box = plaster_box(field, x, y, radius * 2.4f);
+
+		for (int py = box.y0; py <= box.y1; py++)
+		{
+			for (int px = box.x0; px <= box.x1; px++)
+			{
+				float off_x = ((float)px + 0.5f) * pixel_meters - x;
+				float off_y = ((float)py + 0.5f) * pixel_meters - y;
+				float a = off_x * cosf(turn) + off_y * sinf(turn);
+				float b = (off_y * cosf(turn) - off_x * sinf(turn)) * 1.7f;
+				float angle = atan2f(b, a);
+				float torn = 1.0f + 0.9f * cell_noise(cosf(angle) * 1.6f + 20.0f, sinf(angle) * 1.6f + 20.0f, 64, own)
+					+ 0.45f * cell_noise(off_x / 0.004f + 200.0f, off_y / 0.004f + 200.0f, 400, own + 1u);
+				float inside = radius * torn - sqrtf(a * a + b * b);
+				float *cell = &chips[wrap_index(py, size) * size + wrap_index(px, size)];
+
+				*cell = fmaxf(*cell, smooth_step(-0.0006f, 0.0010f, inside));
+			}
+		}
+	}
+	// The wash and the sand, and all that over them
+#pragma omp parallel for schedule(static)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float clouds = tiling_fractal(u, v, broad, 3, 0.65f, seed + 21u);
+			float blotches = tiling_fractal(u, v, broad * 6, 4, 0.7f, seed + 22u);
+			float brush = staggered_noise(u, v, (int)roundf(meters / 0.11f), (int)roundf(meters / 0.018f), 3, seed + 23u);
+			float sand = tiling_fractal(u, v, (int)roundf(meters / 0.0065f), 2, 0.7f, seed + 24u);
+			// (the relief stands in patches, the wall between them rubbed smooth)
+			float rough_patch = smooth_step(-0.02f, 0.30f, tiling_fractal(u, v, broad * 2, 4, 0.62f, seed + 25u));
+			float crumble = tiling_fractal(u, v, (int)roundf(meters / 0.030f), 4, 0.72f, seed + 26u);
+			float wash = clouds * 1.3f + blotches * 1.6f + 0.5f * brush;
+			float thin = smooth_step(0.05f, 0.75f, 0.5f * tiling_fractal(u, v, broad + 1, 4, 0.6f, seed + 27u) + 0.4f * blotches + 0.15f);
+			float streak = 0.0f;
+			float chip = chips[index];
+			float crack = cracks[index];
+			float light;
+
+			field->height[index] += style->grain * sand + style->brushed * brush + style->skins * (0.22f + 0.78f * rough_patch) * plaster_skins(u, v, meters, seed + 60u)
+				+ (0.0003f + 0.55f * style->skins) * (0.12f + 0.88f * rough_patch) * crumble;
+			// (rubbed off: a thin skin gone)
+			field->height[index] -= 0.00035f * scuffs[index];
+			field->height[index] -= 0.0012f * chip + 0.0008f * crack;
+			light = 1.0f + style->mottle * wash * 1.6f + 0.045f * sand + 0.022f * (0.4f + 0.6f * rough_patch) * crumble;
+			if (style->streaks > 0)
+			{
+				float runs = stretched_noise(u + 0.004f * blotches, v, (int)roundf(meters / 0.09f), 5, 3, seed + 28u);
+				float where = tiling_fractal(u, v, broad, 2, 0.5f, seed + 29u);
+
+				streak = smooth_step(-0.15f, 0.9f, runs + 0.4f * crumble) * smooth_step(0.05f, 0.5f, where + 0.3f * blotches) * fminf((float)style->streaks / 9.0f, 1.0f);
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				float value = (style->color[k] + style->hue_drift[k] * thin) * light;
+
+				value *= mix_float(1.0f, style->stain_color[k], clamp_unit(stains[index] * (0.9f + 0.8f * blotches)));
+				value *= mix_float(1.0f, 0.45f + 0.55f * style->stain_color[k], 0.8f * streak);
+				// (rubbed: toward the lime's white under the color)
+				value = mix_float(value, value * 0.55f + 0.45f * 0.86f, 0.32f * scuffs[index]);
+				if (chip > 0.0f)
+				{
+					value = mix_float(value, style->chip_color[k] * (1.0f + 0.10f * sand + 0.08f * crumble), chip);
+				}
+				field->color[index * 3 + k] = value * (1.0f - 0.55f * crack);
+			}
+			field->roughness[index] = clamp_unit(0.90f + 0.03f * sand + 0.04f * chip - 0.04f * stains[index]);
+		}
+	}
+	// Blown lime's pits: a grain burst, a small hole with a raised rim
+	for (int k = 0; k < (int)ceilf((float)style->pits * scale); k++)
+	{
+		float x = drystone_next(&draw) * meters;
+		float y = drystone_next(&draw) * meters;
+		float radius = 0.0022f + 0.0030f * drystone_next(&draw) * drystone_next(&draw);
+		float depth = 0.0005f + 0.0008f * drystone_next(&draw);
+		plaster_box_t box = plaster_box(field, x, y, radius * 3.0f);
+
+		for (int py = box.y0; py <= box.y1; py++)
+		{
+			for (int px = box.x0; px <= box.x1; px++)
+			{
+				float off_x = ((float)px + 0.5f) * pixel_meters - x;
+				float off_y = ((float)py + 0.5f) * pixel_meters - y;
+				float out = sqrtf(off_x * off_x + off_y * off_y) / radius;
+				int index = wrap_index(py, size) * size + wrap_index(px, size);
+				float hole = 1.0f - smooth_step(0.5f, 1.1f, out);
+
+				field->height[index] += depth * (0.35f * expf(-(out - 1.4f) * (out - 1.4f) * 6.0f) - hole);
+				for (int c = 0; c < 3; c++)
+				{
+					field->color[index * 3 + c] *= 1.0f - 0.16f * hole;
+				}
+			}
+		}
+	}
+	free(cracks);
+	free(stains);
+	free(scuffs);
+	free(chips);
+	shade_hollows(field, (int)fminf(fmaxf(0.004f / pixel_meters, 2.0f), 6.0f), 0.0012f, 0.16f);
+	bake_light(field, settings->baked_light * 1.5f);
+	match_average(field, settings->color_given ? settings->color : style->color);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -10020,7 +10493,7 @@ static bool write_pebbles(const texture_settings_t *settings, const char *data_d
 		bake_light(&field, settings->baked_light * 0.6f);
 		match_average(&field, settings->color_given ? settings->color : pebble->color);
 		snprintf(file_name, sizeof(file_name), "%s_%s", name, pebble->name);
-		written = write_field(&field, data_directory, file_name, settings->write_height, true, false);
+		written = write_field(&field, data_directory, file_name, settings->write_height, true, false, false);
 		field_destroy(&field);
 		if (!written)
 		{
@@ -10453,7 +10926,7 @@ static bool halve_field(field_t *field)
 static void usage(void)
 {
 	fprintf(stderr, "potop_texture [--data DIR] [--size N] [--meters M] [--seed N] [--color R,G,B]\n"
-		"              [--grain MM] [--ripples M] [--ripple-height M] [--plates M] [--boards M] [--moss A] [--baked-light A] [--puddles A] [--splinters A] [--soot A] [--stones A] [--smear A] [--height]\n"
+		"              [--grain MM] [--ripples M] [--ripple-height M] [--plates M] [--boards M] [--moss A] [--baked-light A] [--puddles A] [--splinters A] [--soot A] [--stones A] [--smear A] [--height] [--house]\n"
 		"              sand|clay|mud|grass|rock|canyon|granite|granite_face|basalt_face|sandstone_face|stone|dirt|relief|wet_sand|wet_dirt|needles|leaves|trampled|earth|turf|arid|road_dirt|pebbles|snow|drystone|coursed|weatherboard|timber|planks|old_timber|batten|smithy|terracotta|slate NAME\n");
 }
 
@@ -10465,6 +10938,7 @@ int main(int argument_count, char **arguments)
 	const char *name = NULL;
 	field_t field;
 	bool ok = false;
+	bool for_model = false;            // the houses' names and folder (--house)
 	bool fine;                         // made twice as fine, then halved
 
 	memset(&settings, 0, sizeof(settings));
@@ -10502,6 +10976,11 @@ int main(int argument_count, char **arguments)
 		if (strcmp(argument, "--height") == 0)
 		{
 			settings.write_height = true;
+			continue;
+		}
+		if (strcmp(argument, "--house") == 0)
+		{
+			for_model = true;
 			continue;
 		}
 		if (value == NULL)
@@ -10642,9 +11121,17 @@ int main(int argument_count, char **arguments)
 				}
 			}
 		}
+		if (!known && plaster_style_by_kind(kind) != NULL)
+		{
+			known = true;
+			if (!settings.meters_given)
+			{
+				settings.meters = 2.6f;
+			}
+		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink)\n", kind);
 			return 1;
 		}
 	}
@@ -10894,6 +11381,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_bark_sampled(&settings, &field, cactus_pad_sample, 0.002f, 0.1f);
 	}
+	else if (plaster_style_by_kind(kind) != NULL)
+	{
+		ok = make_plaster(&settings, plaster_style_by_kind(kind), &field);
+	}
 	else if (strcmp(kind, "rotten_wood") == 0)
 	{
 		ok = make_rotten_wood(&settings, &field);
@@ -10908,10 +11399,11 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "old_timber") == 0 || strcmp(kind, "batten") == 0
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
-			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0;
+			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
+			|| plaster_style_by_kind(kind) != NULL;
 
-		ok = ok && write_field(&field, data_directory, name, settings.write_height || drystone || strcmp(kind, "relief") == 0,
-			strcmp(kind, "relief") != 0 && !drystone, drystone);
+		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
+			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
 	}
 	field_destroy(&field);
 	return ok ? 0 : 1;
