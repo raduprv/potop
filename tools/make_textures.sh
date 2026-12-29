@@ -165,5 +165,7 @@ make_texture --house field_stone field_stone
 make_texture --house rusty_iron rusty_iron
 # A mill sails' canvas
 make_texture --house sailcloth mill_sail_canvas
+# Hay: ricks, haylofts
+make_texture --house hay hay
 
 echo "Done: $data/textures"
