@@ -6209,31 +6209,34 @@ typedef struct
 	int pits;                          // blown lime's little pits
 	int chips;                         // flakes gone to the coat under
 	float chip_color[3];
+	int long_cracks;                   // run across most of the picture
+	int peels;                         // places where the coat scaled off, flake by flake, a long crack through each
+	float peel_size;                   // meters across, about
 } plaster_style_t;
 
 static const plaster_style_t plaster_styles[] =
 {
 	{ "plaster", { 0.912f, 0.907f, 0.899f }, 0.010f, { 0.0f, -0.003f, -0.012f }, 0.00022f, 0.00006f, 0.00060f, 0.0017f, 9, 0.45f, 0.5f, 0.60f,
-		2, { 0.985f, 0.975f, 0.955f }, 0, 0, 0, 5, { 0.80f, 0.77f, 0.73f } },
+		2, { 0.985f, 0.975f, 0.955f }, 0, 0, 0, 5, { 0.80f, 0.77f, 0.73f }, 2, 1, 0.34f },
 	{ "plaster_salmon", { 0.847f, 0.643f, 0.525f }, 0.022f, { -0.012f, 0.006f, 0.0f }, 0.00022f, 0.00005f, 0.00055f, 0.0f, 6, 0.65f, 0.35f, 0.85f,
-		5, { 0.87f, 0.90f, 0.90f }, 0, 6, 34, 0, { 0.0f, 0.0f, 0.0f } },
+		5, { 0.87f, 0.90f, 0.90f }, 0, 6, 34, 0, { 0.79f, 0.715f, 0.63f }, 2, 1, 0.42f },
 	{ "plaster_pink", { 0.806f, 0.664f, 0.585f }, 0.020f, { -0.008f, 0.004f, -0.006f }, 0.00018f, 0.00016f, 0.00075f, 0.0f, 9, 0.70f, 0.75f, 0.60f,
-		4, { 0.80f, 0.83f, 0.85f }, 5, 4, 5, 0, { 0.0f, 0.0f, 0.0f } },
+		4, { 0.80f, 0.83f, 0.85f }, 5, 4, 5, 0, { 0.735f, 0.685f, 0.63f }, 3, 1, 0.30f },
 	// Sage: brushed on thick, green come through in damp streaks, a few
 	// long cracks
 	{ "plaster_sage", { 0.690f, 0.715f, 0.590f }, 0.024f, { 0.012f, 0.0f, -0.014f }, 0.00020f, 0.00024f, 0.00080f, 0.0f, 4, 0.95f, 0.45f, 0.75f,
-		3, { 0.84f, 0.90f, 0.82f }, 9, 3, 8, 3, { 0.76f, 0.73f, 0.66f } },
+		3, { 0.84f, 0.90f, 0.82f }, 9, 3, 8, 3, { 0.76f, 0.73f, 0.66f }, 2, 2, 0.26f },
 	// Ochre: an earth color laid with the trowel, worn pale on its ridges
 	{ "plaster_ochre", { 0.835f, 0.700f, 0.470f }, 0.030f, { 0.010f, 0.016f, 0.030f }, 0.00026f, 0.00006f, 0.00080f, 0.0008f, 5, 0.40f, 0.6f, 0.65f,
-		3, { 0.90f, 0.88f, 0.84f }, 2, 9, 12, 2, { 0.84f, 0.79f, 0.70f } },
+		3, { 0.90f, 0.88f, 0.84f }, 2, 9, 12, 2, { 0.84f, 0.79f, 0.70f }, 2, 1, 0.48f },
 	// Blue: limewash with blue in it, coat over coat, flaked to the white
 	// one under
 	{ "plaster_blue", { 0.620f, 0.695f, 0.755f }, 0.030f, { 0.022f, 0.014f, 0.004f }, 0.00018f, 0.00020f, 0.00090f, 0.0004f, 5, 0.45f, 0.65f, 0.55f,
-		2, { 0.88f, 0.90f, 0.90f }, 4, 5, 6, 12, { 0.85f, 0.855f, 0.84f } },
+		2, { 0.88f, 0.90f, 0.90f }, 4, 5, 6, 12, { 0.85f, 0.855f, 0.84f }, 1, 2, 0.36f },
 	// Cream: coarse sand, floated flat, cracked fine like a net, a little
 	// yellowed
 	{ "plaster_cream", { 0.880f, 0.835f, 0.725f }, 0.016f, { 0.0f, -0.004f, -0.022f }, 0.00040f, 0.00004f, 0.00045f, 0.0003f, 15, 0.42f, 0.8f, 0.45f,
-		2, { 0.93f, 0.91f, 0.87f }, 3, 2, 16, 1, { 0.78f, 0.74f, 0.66f } },
+		2, { 0.93f, 0.91f, 0.87f }, 3, 2, 16, 1, { 0.78f, 0.74f, 0.66f }, 2, 1, 0.28f },
 };
 
 static const plaster_style_t *plaster_style_by_kind(const char *kind)
@@ -6431,6 +6434,55 @@ static float plaster_skins(float u, float v, float meters, uint32_t seed)
 	return sum;
 }
 
+// A place where the coat scaled off: whole flakes of it gone (cells, the
+// sooner the nearer the middle), their edges torn, a few left standing in
+// it; round it the coat stands off the wall a little, about to follow
+static void plaster_peel(const field_t *field, float *gone, float *lifted, float x, float y, float across, uint32_t seed, uint32_t *draw)
+{
+	int size = field->size;
+	float meters = field->meters;
+	float pixel_meters = meters / (float)size;
+	int big = (int)roundf(meters / (0.045f + 0.03f * drystone_next(draw)));
+	int small = big * 3;
+	float lean = drystone_next(draw) * PI_F;
+	float squash = 0.45f + 0.3f * drystone_next(draw);
+	plaster_box_t box = plaster_box(field, x, y, across * 1.2f);
+
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int py = box.y0; py <= box.y1; py++)
+	{
+		for (int px = box.x0; px <= box.x1; px++)
+		{
+			float at_x = ((float)px + 0.5f) * pixel_meters;
+			float at_y = ((float)py + 0.5f) * pixel_meters;
+			float u = at_x / meters;
+			float v = at_y / meters;
+			float bend_x = 0.007f * tiling_fractal(u, v, (int)roundf(meters / 0.03f), 3, 0.6f, seed + 1u);
+			float bend_y = 0.007f * tiling_fractal(u, v, (int)roundf(meters / 0.03f), 3, 0.6f, seed + 2u);
+			cells_t flake = tiling_cells(u - floorf(u) + bend_x / meters, v - floorf(v) + bend_y / meters, big, 0.95f, seed + 3u);
+			cells_t bit = tiling_cells(u - floorf(u) + bend_x / meters, v - floorf(v) + bend_y / meters, small, 0.95f, seed + 4u);
+			float value = 0.0f;
+			int index = wrap_index(py, size) * size + wrap_index(px, size);
+
+			// (a flake goes as its middle says; the little ones along the
+			// edge on their own)
+			for (int k = 0; k < 3; k++)
+			{
+				float cells = k == 0 ? (float)big : (float)small;
+				float off_x = at_x - x - (k == 0 ? flake.from_x : (k == 1 ? bit.from_x : 0.0f)) * meters / cells;
+				float off_y = at_y - y - (k == 0 ? flake.from_y : (k == 1 ? bit.from_y : 0.0f)) * meters / cells;
+				float a = (off_x * cosf(lean) + off_y * sinf(lean)) / (0.5f * across);
+				float b = (off_y * cosf(lean) - off_x * sinf(lean)) / (0.5f * across * squash);
+				float cloud = tiling_fractal((x + off_x) / meters, (y + off_y) / meters, (int)roundf(meters / 0.16f), 3, 0.6f, seed + 5u);
+
+				value += (k == 0 ? 0.45f : (k == 1 ? 0.35f : 0.20f)) * (1.0f - sqrtf(a * a + b * b) + 1.5f * cloud);
+			}
+			gone[index] = fmaxf(gone[index], smooth_step(0.0f, 0.02f, value));
+			lifted[index] = fmaxf(lifted[index], smooth_step(-0.28f, 0.0f, value));
+		}
+	}
+}
+
 static bool make_plaster(const texture_settings_t *settings, const plaster_style_t *style, field_t *field)
 {
 	int size = field->size;
@@ -6445,14 +6497,16 @@ static bool make_plaster(const texture_settings_t *settings, const plaster_style
 	float *stains = calloc(pixels, sizeof(float));
 	float *scuffs = calloc(pixels, sizeof(float));
 	float *chips = calloc(pixels, sizeof(float));
+	float *lifted = calloc(pixels, sizeof(float));
 	int broad = (int)fmaxf(roundf(meters / 0.65f), 2.0f);
 
-	if (cracks == NULL || stains == NULL || scuffs == NULL || chips == NULL)
+	if (cracks == NULL || stains == NULL || scuffs == NULL || chips == NULL || lifted == NULL)
 	{
 		free(cracks);
 		free(stains);
 		free(scuffs);
 		free(chips);
+		free(lifted);
 		fprintf(stderr, "potop_texture: out of memory\n");
 		return false;
 	}
@@ -6486,6 +6540,32 @@ static bool make_plaster(const texture_settings_t *settings, const plaster_style
 		float strength = style->crack_strength * (k == 0 ? 1.0f : 0.40f + 0.50f * drystone_next(&draw));
 
 		plaster_crack(field, cracks, style, x, y, heading, length, strength, 2, &draw);
+	}
+	// Where it scaled off, and the long cracks: from there both ways, the
+	// others anywhere, up and down the wall more than along it
+	{
+		int peels = (int)ceilf((float)style->peels * scale);
+		int long_cracks = (int)ceilf((float)style->long_cracks * scale);
+
+		for (int k = 0; k < peels || k < long_cracks; k++)
+		{
+			float x = drystone_next(&draw) * meters;
+			float y = drystone_next(&draw) * meters;
+			float heading = 0.5f * PI_F + (drystone_next(&draw) - 0.5f) * 1.9f;
+
+			if (k < peels)
+			{
+				plaster_peel(field, chips, lifted, x, y, style->peel_size * (0.8f + 0.4f * drystone_next(&draw)) * (k == 0 ? 1.0f : 0.6f), seed + 15000u + (uint32_t)k * 53u, &draw);
+			}
+			if (k < long_cracks)
+			{
+				float strength = fminf(style->crack_strength * 1.15f, 1.0f) * (k == 0 ? 1.0f : 0.75f);
+				float turn = heading + PI_F + (drystone_next(&draw) - 0.5f) * 0.5f;
+
+				plaster_crack(field, cracks, style, x, y, heading, meters * (0.35f + 0.25f * drystone_next(&draw)), strength, 3, &draw);
+				plaster_crack(field, cracks, style, x, y, turn, meters * (0.20f + 0.25f * drystone_next(&draw)), strength, 2, &draw);
+			}
+		}
 	}
 	// Damp's blotches (cloudy, no edge), and where the wash rubbed thin
 	for (int which = 0; which < 2; which++)
@@ -6579,7 +6659,8 @@ static bool make_plaster(const texture_settings_t *settings, const plaster_style
 				+ (0.0003f + 0.55f * style->skins) * (0.12f + 0.88f * rough_patch) * crumble;
 			// (rubbed off: a thin skin gone)
 			field->height[index] -= 0.00035f * scuffs[index];
-			field->height[index] -= 0.0012f * chip + 0.0008f * crack;
+			field->height[index] += 0.0008f * lifted[index] * (1.0f - chip) + 0.0004f * chip * crumble;
+			field->height[index] -= 0.0016f * chip + 0.0008f * crack * (1.0f - 0.6f * chip);
 			light = 1.0f + style->mottle * wash * 1.6f + 0.045f * sand + 0.022f * (0.4f + 0.6f * rough_patch) * crumble;
 			if (style->streaks > 0)
 			{
@@ -6598,7 +6679,8 @@ static bool make_plaster(const texture_settings_t *settings, const plaster_style
 				value = mix_float(value, value * 0.55f + 0.45f * 0.86f, 0.32f * scuffs[index]);
 				if (chip > 0.0f)
 				{
-					value = mix_float(value, style->chip_color[k] * (1.0f + 0.10f * sand + 0.08f * crumble), chip);
+					// (the coat under: sandier, dirt in it)
+					value = mix_float(value, style->chip_color[k] * (1.0f + 0.10f * sand + 0.10f * crumble + 0.09f * blotches), chip);
 				}
 				field->color[index * 3 + k] = value * (1.0f - 0.55f * crack);
 			}
@@ -6636,6 +6718,7 @@ static bool make_plaster(const texture_settings_t *settings, const plaster_style
 	free(stains);
 	free(scuffs);
 	free(chips);
+	free(lifted);
 	shade_hollows(field, (int)fminf(fmaxf(0.004f / pixel_meters, 2.0f), 6.0f), 0.0012f, 0.16f);
 	bake_light(field, settings->baked_light * 1.5f);
 	match_average(field, settings->color_given ? settings->color : style->color);
