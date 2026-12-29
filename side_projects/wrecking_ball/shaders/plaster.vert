@@ -23,6 +23,19 @@ vec4 multiply_quaternions(vec4 a, vec4 b)
 	return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
 }
 
+// The axis x, y or z (0, 1, 2), and a vector's part along one. (Not
+// vector[axis], an index worked out in the shader into a vector: suspected
+// of the wrong textures on an older tablet, an Adreno 640)
+vec3 unit_axis(int axis)
+{
+	return vec3(axis == 0 ? 1.0 : 0.0, axis == 1 ? 1.0 : 0.0, axis == 2 ? 1.0 : 0.0);
+}
+
+float part_along(vec3 vector, int axis)
+{
+	return axis == 0 ? vector.x : (axis == 1 ? vector.y : vector.z);
+}
+
 void main()
 {
 	vec3 world_position = instance_world_position();
@@ -47,20 +60,18 @@ void main()
 		int face = facing.x > facing.y ? (facing.x > facing.z ? 0 : 2) : (facing.y > facing.z ? 1 : 2);
 		int first = face == 0 ? 1 : 0;
 		int second = face == 2 ? 1 : 2;
-		int along = half_size[first] >= half_size[second] ? first : second;
+		int along = part_along(half_size, first) >= part_along(half_size, second) ? first : second;
 		int other = along == first ? second : first;
-		vec3 along_axis = vec3(0.0);
-		vec3 other_axis = vec3(0.0);
+		vec3 along_axis = unit_axis(along);
+		vec3 other_axis = unit_axis(other);
 		float room = column_meters - 2.0 * margin;
-		float width = 2.0 * half_size[other];
-		float across = local[other] + half_size[other];
+		float width = 2.0 * part_along(half_size, other);
+		float across = part_along(local, other) + part_along(half_size, other);
 		float in_column = width <= room ? margin + in_instance_color.x * (room - width) + across : margin + across * room / width;
 
-		along_axis[along] = 1.0;
-		other_axis[other] = 1.0;
 		out_across = rotate_by_quaternion(in_instance_rotation, other_axis);
 		out_up = rotate_by_quaternion(in_instance_rotation, along_axis);
-		out_uv = vec2((column * column_meters + in_column) / (columns * column_meters), (in_instance_color.y - local[along]) / atlas_meters);
+		out_uv = vec2((column * column_meters + in_column) / (columns * column_meters), (in_instance_color.y - part_along(local, along)) / atlas_meters);
 		out_face = world_normal;
 		out_world_position = world_position;
 		out_world_normal = world_normal;
@@ -82,26 +93,23 @@ void main()
 		int thinnest = half_size.x < half_size.y ? (half_size.x < half_size.z ? 0 : 2) : (half_size.y < half_size.z ? 1 : 2);
 		int up = thinnest != 1 ? 1 : (half_size.x >= half_size.z ? 0 : 2);
 		int across = 3 - thinnest - up;
-		vec3 across_axis = vec3(0.0);
-		vec3 up_axis = vec3(0.0);
-		vec3 out_axis = vec3(0.0);
+		vec3 across_axis = unit_axis(across);
+		vec3 up_axis = unit_axis(up);
+		vec3 out_axis = unit_axis(thinnest) * (part_along(in_normal, thinnest) < 0.0 ? -1.0 : 1.0);
 		vec2 cell_size = vec2(in_instance_color.z, 2.0 * in_instance_color.z);
-		float down = 0.5 - 0.5 * local[up] / half_size[up];
+		float down = 0.5 - 0.5 * part_along(local, up) / part_along(half_size, up);
 		float side;
 
-		across_axis[across] = 1.0;
-		up_axis[up] = 1.0;
-		out_axis[thinnest] = in_normal[thinnest] < 0.0 ? -1.0 : 1.0;
 		// (seen from outside each broad face, across runs to the right)
 		if (dot(cross(across_axis, up_axis), out_axis) < 0.0)
 		{
 			across_axis = -across_axis;
 		}
-		side = 0.5 + 0.5 * dot(local, across_axis) / half_size[across];
+		side = 0.5 + 0.5 * dot(local, across_axis) / part_along(half_size, across);
 		if (face != thinnest)
 		{
 			side = 0.015;
-			down = face == up ? 0.5 + 0.5 * local[across] / half_size[across] : down;
+			down = face == up ? 0.5 + 0.5 * part_along(local, across) / part_along(half_size, across) : down;
 		}
 		out_across = rotate_by_quaternion(in_instance_rotation, across_axis);
 		out_up = rotate_by_quaternion(in_instance_rotation, up_axis);
@@ -123,26 +131,24 @@ void main()
 		int face = facing.x > facing.y ? (facing.x > facing.z ? 0 : 2) : (facing.y > facing.z ? 1 : 2);
 		int first = face == 0 ? 1 : 0;
 		int second = face == 2 ? 1 : 2;
-		int along = in_instance_scale[first] >= in_instance_scale[second] ? first : second;
+		int along = part_along(in_instance_scale.xyz, first) >= part_along(in_instance_scale.xyz, second) ? first : second;
 		int other = along == first ? second : first;
-		vec3 along_axis = vec3(0.0);
-		vec3 other_axis = vec3(0.0);
+		vec3 along_axis = unit_axis(along);
+		vec3 other_axis = unit_axis(other);
 
-		along_axis[along] = 1.0;
-		other_axis[other] = 1.0;
 		// (w -2: pictures with their grain down them, the longer axis along
 		// v; w -3: their grain across them, along u)
 		if (in_instance_color.w > -2.5)
 		{
 			out_across = rotate_by_quaternion(in_instance_rotation, other_axis);
 			out_up = rotate_by_quaternion(in_instance_rotation, along_axis);
-			out_uv = vec2(in_instance_color.x + local[other], -(in_instance_color.y + local[along])) * in_instance_color.z;
+			out_uv = vec2(in_instance_color.x + part_along(local, other), -(in_instance_color.y + part_along(local, along))) * in_instance_color.z;
 		}
 		else
 		{
 			out_across = rotate_by_quaternion(in_instance_rotation, along_axis);
 			out_up = rotate_by_quaternion(in_instance_rotation, other_axis);
-			out_uv = vec2(in_instance_color.x + local[along], -(in_instance_color.y + local[other])) * in_instance_color.z;
+			out_uv = vec2(in_instance_color.x + part_along(local, along), -(in_instance_color.y + part_along(local, other))) * in_instance_color.z;
 		}
 		out_face = world_normal;
 		out_world_position = world_position;
