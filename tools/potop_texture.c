@@ -8071,7 +8071,7 @@ static bool make_carved_oak(const texture_settings_t *settings, field_t *field)
 			}
 			// The rings: their count across the picture whole, crowded here
 			// and wide there; pushed far up and down they draw arches
-			rings = bent * (float)OAK_RINGS + 3.6f * stretched_noise(bent, v, 5, 1, 3, seed + 11u);
+			rings = bent * (float)OAK_RINGS + 4.2f * stretched_noise(bent, v, 5, 1, 3, seed + 11u) + 1.1f * stretched_noise(bent, v, 31, 2, 2, seed + 12u);
 			ring_wave = rings - floorf(rings);
 			late = ring_wave * ring_wave * (1.0f - smooth_step(0.86f, 1.0f, ring_wave));
 			// The pores: thin dark lines broken into dashes, one where each
@@ -8084,12 +8084,14 @@ static bool make_carved_oak(const texture_settings_t *settings, field_t *field)
 				int line = wrap_index((int)floorf(at), count);
 				float aside = fabsf(at - floorf(at) - 0.5f) / (float)count;
 				float shift = v + hash_unit(line, 5, seed + 21u + (uint32_t)k);
-				float dash = tiling_noise(shift - floorf(shift), ((float)line + 0.5f) / (float)count, 72, 0, seed + 23u + (uint32_t)k)
-					+ 0.8f * tiling_noise(u, v, 150, 0, seed + 25u);
-				float crowd = stretched_noise(u, v, 8, 3, 3, seed + 28u);
+				float dash = tiling_noise(shift - floorf(shift), ((float)line + 0.5f) / (float)count, 31, 0, seed + 23u + (uint32_t)k)
+					+ 0.55f * tiling_noise(shift - floorf(shift), ((float)line + 0.5f) / (float)count, 97, 0, seed + 24u + (uint32_t)k)
+					+ 0.5f * tiling_noise(u, v, 210, 0, seed + 25u);
+				float strong = 0.15f + 0.85f * powf(hash_unit(line, 9, seed + 27u + (uint32_t)k), 1.5f);
+				float crowd = stretched_noise(u, v, 19, 2, 3, seed + 28u);
 				float wide = fmaxf(0.00042f * (0.6f + 1.0f * hash_unit(line, 7, seed + 22u)) * (1.0f + 0.8f * tiling_noise(u, v, 90, 0, seed + 26u)), 0.55f / (float)size);
 
-				pores = fmaxf(pores, (k == 0 ? 1.0f : 0.55f) * clamp_unit(0.55f + 0.9f * crowd) * smooth_step(-0.20f, 0.45f, dash) * (1.0f - smooth_step(0.5f, 1.6f, aside / wide)));
+				pores = fmaxf(pores, (k == 0 ? 1.0f : 0.55f) * strong * clamp_unit(0.65f + 0.6f * crowd) * smooth_step(-0.20f, 0.45f, dash) * (1.0f - smooth_step(0.5f, 1.6f, aside / wide)));
 			}
 			pores *= 1.0f - knot_core;
 			fibers = staggered_noise(v, bent, 7, 120, 3, seed + 31u);
@@ -8099,7 +8101,7 @@ static bool make_carved_oak(const texture_settings_t *settings, field_t *field)
 			smudge = tiling_fractal(u, v, 5, 4, 0.55f, seed + 35u);
 			grit = tiling_fractal(u, v, 260, 3, 0.9f, seed + 36u);
 			value = 1.0f + 0.17f * bands + 0.11f * smudge + 0.17f * fibers + 0.22f * threads + 0.16f * grit - 0.13f * (late - 0.3f);
-			value *= 1.0f - 0.52f * pores;
+			value *= 1.0f - 0.40f * pores;
 			for (int k = 0; k < 3; k++)
 			{
 				static const float golden[3] = { 1.03f, 0.99f, 0.91f };
