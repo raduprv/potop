@@ -1966,14 +1966,15 @@ static void fire_weapon(wb_world_t *world, const fly_camera_t *camera, const flo
 }
 
 // The weapons of the simple way to play, down the left
-#define PLAY_WEAPONS 4
-static const int PLAY_WEAPON_IDS[PLAY_WEAPONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_FIRE, WEAPON_WATER };
-static const wb_icon_t PLAY_WEAPON_ICONS[PLAY_WEAPONS] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_FIRE, WB_ICON_WATER };
+#define PLAY_WEAPONS 5
+static const int PLAY_WEAPON_IDS[PLAY_WEAPONS] = { WEAPON_BALL, WEAPON_BOMB_BALL, WEAPON_CHARGE, WEAPON_FIRE, WEAPON_WATER };
+static const wb_icon_t PLAY_WEAPON_ICONS[PLAY_WEAPONS] = { WB_ICON_BALL, WB_ICON_BOMB_BALL, WB_ICON_CHARGE, WB_ICON_FIRE, WB_ICON_WATER };
 #define PLAY_POUR_SECONDS 0.3f         // what a tap pours
 #define PLAY_POUR_CUBIC_METERS_A_SECOND 400.0f
 
 // The simple way's buttons over the window, clear of its notch
-static void lay_out_play(const wb_play_t *play, wb_ui_t *ui, SDL_Window *window, int picture_width, int picture_height, float pixels_per_point)
+static void lay_out_play(const wb_play_t *play, wb_ui_t *ui, SDL_Window *window, int picture_width, int picture_height, float pixels_per_point,
+	bool charges_set)
 {
 	SDL_Rect safe;
 	int window_width;
@@ -1985,7 +1986,7 @@ static void lay_out_play(const wb_play_t *play, wb_ui_t *ui, SDL_Window *window,
 	{
 		inset = (float)SDL_max(safe.x, window_width - safe.x - safe.w) * pixels_per_point;
 	}
-	wb_play_layout(play, ui, picture_width, picture_height, SDL_max(inset, 0.0f), PLAY_WEAPON_IDS, PLAY_WEAPON_ICONS, PLAY_WEAPONS);
+	wb_play_layout(play, ui, picture_width, picture_height, SDL_max(inset, 0.0f), PLAY_WEAPON_IDS, PLAY_WEAPON_ICONS, PLAY_WEAPONS, charges_set);
 }
 
 static int run_window(const options_t *options)
@@ -2170,7 +2171,7 @@ static int run_window(const options_t *options)
 			pixels_per_point = (float)picture_width / (float)SDL_max(window_width, 1);
 			if (options->play)
 			{
-				lay_out_play(&play, &ui, window, picture_width, picture_height, pixels_per_point);
+				lay_out_play(&play, &ui, window, picture_width, picture_height, pixels_per_point, wb_world_charge_count(world) > 0);
 			}
 			else
 			{
@@ -2233,6 +2234,10 @@ static int run_window(const options_t *options)
 				{
 					play_again = true;
 				}
+				else if (action == WB_PLAY_PRESS && play.action_id == WB_PLAY_BUTTON_DETONATE)
+				{
+					wb_world_detonate_charges(world);
+				}
 				else if (action == WB_PLAY_PRESS)
 				{
 					weapon = (weapon_t)play.action_id;
@@ -2245,6 +2250,10 @@ static int run_window(const options_t *options)
 						play_pour_left = PLAY_POUR_SECONDS;
 						play_pour_point[0] = play.action_x;
 						play_pour_point[1] = play.action_y;
+					}
+					else if (weapon == WEAPON_CHARGE)
+					{
+						wb_world_place_charge(world, camera.position, aim_direction);
 					}
 					else
 					{

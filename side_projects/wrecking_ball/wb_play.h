@@ -32,7 +32,8 @@ typedef enum
 	WB_PLAY_BUTTON_NEXT,
 	WB_PLAY_BUTTON_START,
 	WB_PLAY_BUTTON_AGAIN,              // the building whole again
-	WB_PLAY_BUTTON_MENU                // back to choosing
+	WB_PLAY_BUTTON_MENU,               // back to choosing
+	WB_PLAY_BUTTON_DETONATE            // the cutting charges set off (only there while some are stuck)
 } wb_play_button_t;
 
 typedef enum
@@ -89,9 +90,10 @@ void wb_play_camera(const wb_play_t *play, float eye[3], float target[3]);
 void wb_play_update(wb_play_t *play, float seconds);
 
 // The buttons laid out for a picture's size; inset: how much of its left
-// and right the screen's notch and corners take (pixels)
+// and right the screen's notch and corners take (pixels); charges_set:
+// there are charges to set off
 void wb_play_layout(const wb_play_t *play, wb_ui_t *ui, int width, int height, float inset, const int *weapon_ids, const wb_icon_t *weapon_icons,
-	int weapon_count);
+	int weapon_count, bool charges_set);
 // An event taken (true: it is not for anything else), and what it came to
 bool wb_play_event(wb_play_t *play, const wb_ui_t *ui, SDL_Window *window, float pixels_per_point, const SDL_Event *event, wb_play_action_t *action);
 // Whether one finger is held still on the world (then it may wander

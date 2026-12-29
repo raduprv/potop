@@ -113,7 +113,7 @@ static void put_button(wb_ui_button_t *buttons, int *count, float x, float y, fl
 }
 
 void wb_play_layout(const wb_play_t *play, wb_ui_t *ui, int width, int height, float inset, const int *weapon_ids, const wb_icon_t *weapon_icons,
-	int weapon_count)
+	int weapon_count, bool charges_set)
 {
 	wb_ui_button_t buttons[WB_UI_BUTTONS_MAX];
 	int count = 0;
@@ -141,6 +141,13 @@ void wb_play_layout(const wb_play_t *play, wb_ui_t *ui, int width, int height, f
 		}
 		put_button(buttons, &count, right, gap, size, WB_ICON_AGAIN, WB_PLAY_BUTTON_AGAIN);
 		put_button(buttons, &count, right, gap + size + gap, size, WB_ICON_MODULES, WB_PLAY_BUTTON_MENU);
+		if (charges_set)
+		{
+			float detonate_size = size * 1.3f;
+
+			put_button(buttons, &count, (float)width - margin - detonate_size, (float)height - gap - detonate_size, detonate_size, WB_ICON_DETONATE,
+				WB_PLAY_BUTTON_DETONATE);
+		}
 	}
 	wb_ui_place(ui, buttons, count);
 }
