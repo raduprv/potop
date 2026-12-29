@@ -157,5 +157,7 @@ make_texture --house board_wall house_board_wall
 make_texture --house ceiling_boards board_ceiling
 # Old floors' planks
 make_texture --house planks porch_floor_oak
+# Roofs of stone slabs
+make_texture --house lauze house_roof_lauze
 
 echo "Done: $data/textures"

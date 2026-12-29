@@ -166,6 +166,9 @@
 //   ceiling_boards  a ceiling's sawn boards, close together, brown and gray
 //           ones mixed: the saw's arcs across them, butt joints, small round
 //           nails (2 m; --house ceiling_boards board_ceiling)
+//   lauze   a roof of split stone slabs, rows of them down the picture, each
+//           row over the next one's heads: their broken edges, steps and
+//           creases in their faces (3.5 m; --house lauze house_roof_lauze)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -11398,6 +11401,185 @@ static bool make_log_bark(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// A roof of lauze (3.5 m): slabs of schist split by hand, in rows down the
+// slope, each row lying over the heads of the next; no two alike: their
+// lower edges broken, corners gone, leaning; their faces stepped where a
+// layer came off, creased, the broken edge showing the layers; blue gray,
+// gray, brown gray, a rusty one now and then. After a photograph
+
+// Noise of a slab's own (it need not repeat): octaves over a lattice
+static float slab_fractal(float x, float y, int octaves, float gain, uint32_t seed)
+{
+	float sum = 0.0f;
+	float amplitude = 1.0f;
+	float total = 0.0f;
+
+	for (int o = 0; o < octaves; o++)
+	{
+		float scale = (float)(1 << o);
+
+		sum += amplitude * cell_noise(x * scale + 512.0f + 0.37f * (float)o, y * scale + 512.0f + 0.61f * (float)o, 65536, seed + (uint32_t)o * 31u);
+		total += amplitude;
+		amplitude *= gain;
+	}
+	return sum / total;
+}
+
+static bark_point_t lauze_sample(float meters, uint32_t seed, float x, float y)
+{
+	int rows = (int)fmaxf(roundf(meters / 0.27f), 3.0f);
+	float row_height = meters / (float)rows;
+	int first = (int)floorf(y / row_height) - 1;
+	float shadow = 0.0f;
+	bark_point_t point = { -0.02f, { 0.06f, 0.06f, 0.065f }, 0.95f };
+
+	for (int row = first; row < first + 4; row++)
+	{
+		int wrapped_row = wrap_index(row, rows);
+		int count = (int)fmaxf(roundf(meters / 0.74f), 2.0f) + (hash_unit(wrapped_row, 1, seed) < 0.4f ? -1 : 0);
+		float width = meters / (float)count;
+		float offset = hash_unit(wrapped_row, 2, seed);
+		int guess = (int)floorf(x / width - offset);
+
+		for (int number = guess - 1; number <= guess + 1; number++)
+		{
+			int slab = wrap_index(number, count);
+			int next = wrap_index(number + 1, count);
+			uint32_t own = hash_u32(seed + 4001u * (uint32_t)wrapped_row + 97u * (uint32_t)slab + 1u);
+			float left = ((float)number + offset + 0.52f * (hash_unit(slab, wrapped_row, seed + 3u) - 0.5f)) * width;
+			float right = ((float)(number + 1) + offset + 0.52f * (hash_unit(next, wrapped_row, seed + 3u) - 0.5f)) * width;
+			// (the side two slabs share leans one way for both)
+			float left_lean = 0.9f * (hash_unit(slab, wrapped_row, seed + 4u) - 0.5f);
+			float right_lean = 0.9f * (hash_unit(next, wrapped_row, seed + 4u) - 0.5f);
+			float level = (float)(row + 1) * row_height;
+			float local_x = x - left;
+			float local_y = y - level;
+			float ragged = 0.034f * slab_fractal(local_x * 7.0f, local_y * 7.0f, 5, 0.60f, own + 1u);
+			float gap = -0.001f + 0.008f * powf(hash_unit(1, 0, own), 2.0f);
+			float from_left = x - (left + left_lean * local_y) - gap + ragged;
+			float from_right = (right + right_lean * local_y) - x - gap + ragged;
+			float length = right - left;
+			float left_cut = 0.05f + 0.20f * hash_unit(2, 0, own);
+			float right_cut = 0.05f + 0.20f * hash_unit(3, 0, own);
+			float cut = 0.0f;
+			float bottom;
+			float in_bottom;
+			float in_side;
+			float in;
+
+			if (from_left < left_cut)
+			{
+				cut += (0.008f + 0.085f * powf(hash_unit(4, 0, own), 2.5f)) * powf(1.0f - fmaxf(from_left, 0.0f) / left_cut, 1.3f);
+			}
+			if (from_right < right_cut)
+			{
+				cut += (0.008f + 0.085f * powf(hash_unit(5, 0, own), 2.5f)) * powf(1.0f - fmaxf(from_right, 0.0f) / right_cut, 1.3f);
+			}
+			bottom = level + 0.035f * (hash_unit(6, 0, own) - 0.3f) + 0.05f * (hash_unit(7, 0, own) - 0.5f) * (local_x / length - 0.5f) - cut
+				+ 0.030f * slab_fractal(local_x * 3.4f, 0.5f, 3, 0.55f, own + 2u) + 0.012f * slab_fractal(local_x * 20.0f, local_y * 5.0f, 4, 0.65f, own + 3u);
+			in_bottom = bottom - y;
+			in_side = fminf(from_left, from_right);
+			in = fminf(in_bottom, in_side);
+			if (in <= 0.0f)
+			{
+				// (its shadow on what lies under it: right below its edge,
+				// and in the slit beside it)
+				if (in_bottom <= 0.0f && in_side > -0.012f)
+				{
+					shadow = fmaxf(shadow, 0.34f * expf(in_bottom / 0.012f) + 0.50f * expf(in_bottom / 0.042f));
+				}
+				else if (in_bottom > 0.0f && in_side > -0.05f)
+				{
+					shadow = fmaxf(shadow, 0.42f * expf(in_side / 0.010f));
+				}
+				continue;
+			}
+			{
+				// The slab's face, on its own axes: the schist's grain at a
+				// slant across it
+				float angle = -0.40f + 0.62f * hash_unit(8, 0, own);
+				float along = local_x * cosf(angle) + local_y * sinf(angle);
+				float over = -local_x * sinf(angle) + local_y * cosf(angle);
+				float bend = 0.03f * slab_fractal(along * 4.0f, over * 4.0f, 3, 0.55f, own + 10u);
+				float swell = slab_fractal(along * 2.6f, (over + bend) * 8.0f, 3, 0.5f, own + 11u);
+				// (layers broken off: levels, a step at each)
+				float layers = 2.3f * slab_fractal(along * 1.5f, (over + 0.6f * bend) * 8.0f, 2, 0.35f, own + 12u) + 0.15f * slab_fractal(local_x * 26.0f, local_y * 26.0f, 3, 0.6f, own + 22u) + 0.5f;
+				float step_level = floorf(layers);
+				float into = layers - step_level;
+				float step_edge = smooth_step(0.0f, 0.07f, into);
+				float crease_noise = fabsf(slab_fractal(along * 1.8f, (over + 0.7f * bend) * 17.0f, 2, 0.40f, own + 13u) + 0.05f * slab_fractal(local_x * 40.0f, local_y * 40.0f, 3, 0.6f, own + 23u));
+				float crease = (1.0f - smooth_step(0.004f, 0.050f, crease_noise)) * smooth_step(0.05f, 0.42f, slab_fractal(along * 5.0f, over * 9.0f, 2, 0.5f, own + 14u));
+				float ribs = slab_fractal(along * 16.0f, (over + bend) * 75.0f, 3, 0.62f, own + 15u);
+				float rough = slab_fractal(local_x * 52.0f + 6.0f * bend, local_y * 80.0f, 5, 0.86f, own + 16u);
+				// (chipped all over in small flakes, a lit and a dark side to each)
+				float flakes = slab_fractal(along * 26.0f, (over + bend) * 58.0f, 4, 0.66f, own + 24u);
+				float flakes_over = slab_fractal(along * 26.0f - 0.10f, (over + bend) * 58.0f - 0.22f, 4, 0.66f, own + 24u);
+				float chips = fminf(fmaxf((flakes - flakes_over) * 3.2f, -1.0f), 1.0f);
+				// (a step shows in stretches only, then runs out in the face)
+				float step_shown = smooth_step(-0.05f, 0.32f, slab_fractal(along * 5.5f, over * 7.0f, 3, 0.55f, own + 25u));
+				float vein_noise = slab_fractal(along * 34.0f, (over + bend) * 90.0f, 3, 0.70f, own + 17u) + 0.35f * ribs;
+				float vein = smooth_step(0.20f, 0.52f, vein_noise) * smooth_step(-0.20f, 0.35f, slab_fractal(local_x * 7.0f, local_y * 7.0f, 3, 0.5f, own + 18u));
+				float clouds = slab_fractal(local_x * 4.5f, local_y * 6.0f, 4, 0.58f, own + 19u);
+				// The broken lower edge: a band of layers one on another,
+				// here a finger high, there hardly any
+				float band = 0.010f + 0.040f * smooth_step(-0.15f, 0.40f, slab_fractal(local_x * 5.0f, 3.5f, 3, 0.55f, own + 20u)) * (0.25f + 0.75f * hash_unit(9, 0, own));
+				float edge_share = 1.0f - smooth_step(0.0f, band, in_bottom + 0.006f * rough);
+				float leaves = slab_fractal(local_x * 7.0f, (in_bottom + 0.4f * bend) * 115.0f, 3, 0.65f, own + 21u);
+				float side_worn = expf(-in / 0.006f);
+				float pick = hash_unit(10, 0, own);
+				float mixed = hash_unit(11, 0, own);
+				float tone = 0.86f + 0.26f * hash_unit(12, 0, own);
+				float rust = smooth_step(0.10f, 0.55f, clouds + 0.25f * rough + 1.1f * (hash_unit(13, 0, own) - 0.86f));
+				float value = tone * (1.0f + 0.30f * swell + 0.24f * ribs + 0.50f * rough + 0.24f * chips + 0.22f * clouds);
+
+				// (its lower part, lifted, in the light)
+				value *= 1.0f + 0.12f * (1.0f - 2.0f * fminf(in_bottom / row_height, 1.0f));
+				value *= 1.0f - 0.34f * crease;
+				value *= 1.0f + step_shown * (0.22f * step_edge * (1.0f - smooth_step(0.07f, 0.22f, into)) - 0.34f * (1.0f - step_edge));
+				value *= 1.0f + edge_share * (0.06f + 0.70f * leaves);
+				value *= 1.0f + 0.14f * side_worn;
+				for (int k = 0; k < 3; k++)
+				{
+					static const float blue[3] = { 0.428f, 0.442f, 0.462f };
+					static const float plain[3] = { 0.452f, 0.450f, 0.448f };
+					static const float brown[3] = { 0.490f, 0.460f, 0.428f };
+					static const float dark[3] = { 0.352f, 0.350f, 0.360f };
+					static const float pale[3] = { 0.640f, 0.625f, 0.600f };
+					static const float rusty[3] = { 0.530f, 0.410f, 0.325f };
+					float color = pick < 0.36f ? mix_float(blue[k], plain[k], mixed) : (pick < 0.62f ? mix_float(plain[k], brown[k], mixed)
+						: (pick < 0.84f ? mix_float(plain[k], dark[k], mixed) : brown[k]));
+
+					color = mix_float(color, brown[k], 0.45f * smooth_step(0.0f, 0.5f, -clouds) * mixed);
+					color = mix_float(color, rusty[k], 0.40f * rust) * fmaxf(value, 0.3f);
+					color = mix_float(color, pale[k], 0.40f * vein);
+					point.color[k] = color * (1.0f - shadow);
+				}
+				// (it lies on the one below, so it rises toward its edge)
+				point.height = 0.030f * (1.0f - fminf(in_bottom / row_height, 1.5f)) + 0.012f * hash_unit(14, 0, own) + 0.0085f * swell
+					+ 0.0030f * (step_level + step_edge) * (0.4f + 0.6f * step_shown) + 0.0010f * flakes + 0.0016f * ribs + 0.0017f * rough - 0.0028f * crease - 0.010f * edge_share * (1.0f - fminf(in_bottom / band, 1.0f))
+					+ 0.0022f * edge_share * leaves - 0.004f * side_worn;
+				point.roughness = clamp_unit(0.80f + 0.06f * rough + 0.06f * crease - 0.04f * vein);
+				return point;
+			}
+		}
+	}
+	return point;
+}
+
+static bool make_lauze(const texture_settings_t *settings, field_t *field)
+{
+	texture_settings_t softer = *settings;
+
+	softer.baked_light *= 0.45f;
+	if (!make_bark_sampled(&softer, field, lauze_sample, 0.008f, 0.15f))
+	{
+		return false;
+	}
+	match_average(field, settings->color);
+	return true;
+}
+
 // Wood gone to brown rot: the fibers up the picture, split along them into
 // long strips; the strips broken across into small blocks, the rot's cubes
 // (each its own brown, a little tilted, their edges dried paler, rounded),
@@ -13356,6 +13538,7 @@ int main(int argument_count, char **arguments)
 			{ "earth_floor", 2.0f, { 0.515f, 0.387f, 0.268f } },
 			{ "board_wall", 1.2f, { 0.572f, 0.522f, 0.456f } },
 			{ "ceiling_boards", 2.0f, { 0.439f, 0.350f, 0.272f } },
+			{ "lauze", 3.5f, { 0.445f, 0.441f, 0.438f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -13396,7 +13579,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze)\n", kind);
 			return 1;
 		}
 	}
@@ -13670,6 +13853,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_ceiling_boards(&settings, &field);
 	}
+	else if (strcmp(kind, "lauze") == 0)
+	{
+		ok = make_lauze(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -13701,7 +13888,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
