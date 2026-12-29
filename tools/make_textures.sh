@@ -153,5 +153,7 @@ make_texture --house earth_floor smithy_floor
 make_texture --house batten porch_frieze_boards
 # A barn's upright boards, gone gray
 make_texture --house board_wall house_board_wall
+# Ceilings of sawn boards
+make_texture --house ceiling_boards board_ceiling
 
 echo "Done: $data/textures"

@@ -163,6 +163,9 @@
 //   board_wall  a barn's upright boards gone gray, a dark gap between each two,
 //           two rows of nails, their rust running up the picture (a wall has
 //           it upside down) (1.2 m; --house board_wall house_board_wall)
+//   ceiling_boards  a ceiling's sawn boards, close together, brown and gray
+//           ones mixed: the saw's arcs across them, butt joints, small round
+//           nails (2 m; --house ceiling_boards board_ceiling)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -8477,6 +8480,237 @@ static bool make_board_wall(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// A ceiling's boards (2 m): sawn, never planed, laid close, their widths
+// not quite alike; indoors, so dry and smoked, not weathered: some brown,
+// some gone gray; the saw's arcs across them, plain on some and hardly
+// there on others; a butt joint here and there, small round headed nails;
+// a few knots. After a photograph
+
+#define CEILING_BOARDS 10
+
+typedef struct
+{
+	uint32_t seed;
+	float left;                        // its left edge (meters)
+	float width;                       // meters
+	float gray;                        // 0 brown .. 1 gray
+	float tone;
+	float joint;                       // where its butt joint is, up the picture (meters; below 0: none)
+	float sawn;                        // how plain the saw's marks are (0..1)
+	float saw_tilt;                    // how far they lean (meters over its width)
+	float saw_bow;                     // and bow (meters)
+	float knot_x;                      // a knot, from its left edge, and up the picture (meters)
+	float knot_y;
+	float knot_radius;                 // meters (0: none)
+	float nail_x;                      // a lone nail (meters, as the knot)
+	float nail_y;
+} ceiling_board_t;
+
+static bool make_ceiling_boards(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	float pixel = meters / (float)size;
+	uint32_t seed = settings->seed * 2909u + 41u;
+	uint32_t draw = seed + 3u;
+	ceiling_board_t boards[CEILING_BOARDS];
+	float total = 0.0f;
+
+	for (int b = 0; b < CEILING_BOARDS; b++)
+	{
+		ceiling_board_t *board = &boards[b];
+		float pick = drystone_next(&draw);
+
+		board->seed = seed + 500u + (uint32_t)b * 100u;
+		board->width = 0.86f + 0.28f * drystone_next(&draw);
+		total += board->width;
+		// (brown and gray in turns, but not strictly)
+		board->gray = (b & 1) == (pick < 0.78f ? 1 : 0) ? 0.72f + 0.28f * drystone_next(&draw) : 0.30f * drystone_next(&draw);
+		board->tone = 0.92f + 0.16f * drystone_next(&draw);
+		// (a joint on four in ten, never on two neighbors)
+		board->joint = b % 5 == 1 || b % 5 == 3 ? ((float)((b * 3) % CEILING_BOARDS) + 0.2f + 0.6f * drystone_next(&draw)) / (float)CEILING_BOARDS * meters : -1.0f;
+		board->sawn = drystone_next(&draw);
+		board->sawn = 0.18f + 0.82f * board->sawn * sqrtf(board->sawn);
+		board->saw_tilt = (drystone_next(&draw) - 0.5f) * 0.050f;
+		board->saw_bow = (0.006f + 0.022f * drystone_next(&draw)) * (b % 3 == 0 ? -1.0f : 1.0f);
+		board->knot_radius = drystone_next(&draw) < 0.5f ? 0.015f + 0.010f * drystone_next(&draw) : 0.0f;
+		board->knot_x = 0.28f + 0.44f * drystone_next(&draw);
+		board->knot_y = drystone_next(&draw) * meters;
+		board->nail_x = 0.18f + 0.64f * drystone_next(&draw);
+		board->nail_y = drystone_next(&draw) * meters;
+	}
+	{
+		float at = 0.0f;
+
+		for (int b = 0; b < CEILING_BOARDS; b++)
+		{
+			boards[b].width *= meters / total;
+			boards[b].left = at;
+			at += boards[b].width;
+			boards[b].knot_x *= boards[b].width;
+			boards[b].nail_x *= boards[b].width;
+		}
+	}
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float px = u * meters;
+			float py = v * meters;
+			int number = 0;
+			const ceiling_board_t *board;
+			float across;
+			float board_v;
+			float half_gap;
+			float in;
+			float face;
+			float edge;
+			float grain_at;
+			float rings;
+			float ring_wave;
+			float ridge;
+			float fibers;
+			float threads;
+			float bands;
+			float clouds;
+			float mottle;
+			float grit;
+			float saw_at;
+			float saw_wave;
+			float saw_line;
+			float saw_shown;
+			float knot_core = 0.0f;
+			float knot_ring = 0.0f;
+			float knot_near = 0.0f;
+			float knot_split = 0.0f;
+			float nail = 0.0f;
+			float nail_lit = 0.0f;
+			float nail_dome = 0.0f;
+			float nail_shade = 0.0f;
+			float value;
+
+			while (number < CEILING_BOARDS - 1 && px >= boards[number + 1].left)
+			{
+				number++;
+			}
+			board = &boards[number];
+			across = px - board->left;
+			// (each its own stretch of wood)
+			board_v = v + hash_unit(number, 1, seed + 2u);
+			board_v -= floorf(board_v);
+			half_gap = 0.0011f + 0.0005f * tiling_fractal(0.5f, v, 9, 3, 0.55f, board->seed + 1u);
+			in = fminf(across, board->width - across) - half_gap;
+			if (board->joint >= 0.0f)
+			{
+				float to_joint = wrap_difference(board->joint, py, meters) + 0.0007f * tiling_fractal(u, 0.5f, 60, 3, 0.6f, board->seed + 2u);
+
+				in = fminf(in, fabsf(to_joint) - 0.0009f);
+			}
+			face = smooth_step(-0.6f * pixel, 0.6f * pixel, in);
+			edge = smooth_step(0.0f, 0.0045f, in);
+			grain_at = across + 0.010f * stretched_noise(u, board_v, 4, 2, 3, board->seed + 3u) + 0.0012f * stretched_noise(u, board_v, 40, 12, 2, board->seed + 4u);
+			if (board->knot_radius > 0.0f)
+			{
+				float radius = board->knot_radius;
+				float off_x = across - board->knot_x;
+				float off_y = wrap_difference(board->knot_y, py, meters);
+				float wobble = tiling_fractal(u, v, 50, 3, 0.55f, board->seed + 5u);
+				float out = sqrtf(off_x * off_x + off_y * off_y * 0.70f) / radius * (1.0f + 0.35f * wobble);
+
+				grain_at -= 0.80f * off_x * expf(-(off_x * off_x) / (9.0f * radius * radius) - (off_y * off_y) / (28.0f * radius * radius));
+				knot_near = expf(-out * out * 0.14f);
+				if (out < 3.4f)
+				{
+					float around = 0.5f + 0.5f * cosf(out * radius / 0.0034f * 2.0f * PI_F + 2.5f * wobble);
+					float angle = atan2f(off_y, off_x) + 0.6f * wobble;
+					float star = fabsf(sinf(1.5f * angle)) * out * radius + 0.0010f * smooth_step(0.2f, 1.0f, out);
+
+					knot_core = 1.0f - smooth_step(0.65f, 1.05f, out);
+					knot_ring = 0.75f * around * around * smooth_step(0.5f, 1.0f, out) * (1.0f - smooth_step(1.3f, 3.4f, out)) * smooth_step(-0.35f, 0.3f, tiling_fractal(u, v, 70, 3, 0.6f, board->seed + 6u));
+					knot_split = (1.0f - smooth_step(0.0005f, 0.0013f + pixel, star)) * (1.0f - smooth_step(0.7f, 1.2f, out));
+				}
+			}
+			rings = grain_at / 0.0082f + 6.0f * stretched_noise(u, board_v, 16, 2, 3, board->seed + 7u) + 0.8f * stretched_noise(u, board_v, 60, 7, 2, board->seed + 8u);
+			ring_wave = rings - floorf(rings);
+			ridge = expf(-(ring_wave - 0.5f) * (ring_wave - 0.5f) * 18.0f) - 0.8f * expf(-(ring_wave - 0.88f) * (ring_wave - 0.88f) * 90.0f);
+			fibers = staggered_noise(board_v, u + 0.6f * (grain_at - across) / meters, 12, 240, 3, board->seed + 9u);
+			threads = staggered_noise(board_v, u + 0.6f * (grain_at - across) / meters, 50, 640, 2, board->seed + 10u);
+			bands = stretched_noise(u, board_v, 34, 3, 3, board->seed + 11u);
+			clouds = tiling_fractal(u, board_v, 9, 5, 0.60f, board->seed + 12u);
+			mottle = tiling_fractal(u, v, 44, 4, 0.62f, seed + 13u);
+			grit = tiling_fractal(u, v, 480, 2, 0.9f, seed + 14u);
+			// The saw's arcs: its teeth's scores across the board, one feed
+			// apart, not all as deep; torn fibers stand pale along them
+			{
+				float t = across / board->width - 0.5f;
+
+				saw_at = (py + board->saw_tilt * t + board->saw_bow * (4.0f * t * t) + 0.0012f * tiling_fractal(u, v, 24, 3, 0.55f, board->seed + 15u)) / meters * 124.0f;
+				saw_wave = saw_at - floorf(saw_at);
+				saw_line = hash_unit(wrap_index((int)floorf(saw_at), 124), 1, board->seed + 16u);
+				saw_shown = board->sawn * smooth_step(-0.30f, 0.40f, clouds + 0.5f * bands) * (0.25f + 0.75f * saw_line) * smooth_step(-0.50f, 0.25f, staggered_noise(u, v, 60, 124, 2, board->seed + 17u));
+				saw_wave = expf(-(saw_wave - 0.35f) * (saw_wave - 0.35f) * 60.0f) - 0.9f * expf(-(saw_wave - 0.62f) * (saw_wave - 0.62f) * 90.0f);
+			}
+			// The nails: two by a joint, on its one side; a lone one
+			for (int n = 0; n < 3; n++)
+			{
+				float radius = 0.0052f + 0.0010f * hash_unit(number, n, seed + 18u);
+				float at_x = n == 2 ? board->nail_x : board->width * (n == 0 ? 0.15f : 0.85f) + 0.004f * (hash_unit(number, n, seed + 19u) - 0.5f);
+				float at_y = n == 2 ? board->nail_y : board->joint - 0.026f + 0.006f * (hash_unit(number, n, seed + 20u) - 0.5f);
+				float off_x = across - at_x;
+				float off_y = wrap_difference(at_y, py, meters);
+				float out = sqrtf(off_x * off_x + off_y * off_y) / radius;
+
+				if (n < 2 && board->joint < 0.0f)
+				{
+					continue;
+				}
+				if (out < 2.2f)
+				{
+					float head = 1.0f - smooth_step(1.0f - pixel / radius, 1.0f + 0.5f * pixel / radius, out);
+
+					nail_shade = fmaxf(nail_shade, 1.0f - smooth_step(0.9f, 1.9f, out));
+					if (head > nail)
+					{
+						nail = head;
+						nail_dome = sqrtf(fmaxf(1.0f - out * out, 0.0f));
+						nail_lit = -(off_x + off_y) / radius;
+					}
+				}
+			}
+			value = board->tone * (1.0f + 0.075f * ridge * (0.35f + 0.9f * smooth_step(-0.3f, 0.4f, stretched_noise(u, board_v, 30, 5, 3, board->seed + 21u))) * (1.0f - knot_core) + 0.14f * fibers + 0.17f * threads + 0.09f * bands + 0.17f * clouds + 0.10f * mottle + 0.13f * grit
+				+ 0.32f * saw_wave * saw_shown);
+			for (int k = 0; k < 3; k++)
+			{
+				static const float brown[3] = { 0.505f, 0.372f, 0.258f };
+				static const float gray[3] = { 0.420f, 0.360f, 0.305f };
+				static const float core[3] = { 0.84f, 0.80f, 0.75f };
+				static const float iron[3] = { 0.340f, 0.245f, 0.205f };
+				float hue = clamp_unit(board->gray + 0.55f * clouds + 0.20f * bands);
+				float color = mix_float(brown[k], gray[k], hue) * fmaxf(value, 0.3f);
+
+				color *= mix_float(1.0f, 0.91f, knot_near) * mix_float(1.0f, core[k], knot_core);
+				color *= (1.0f - 0.32f * knot_ring) * (1.0f - 0.50f * knot_split);
+				color *= 1.0f - 0.35f * nail_shade * (1.0f - nail);
+				color = mix_float(color, iron[k] * (0.85f + 0.22f * nail_lit + 0.20f * nail_dome + 0.25f * grit), nail);
+				color *= 0.66f + 0.34f * edge;
+				field->color[index * 3 + k] = color * mix_float(0.30f, 1.0f, face);
+			}
+			field->height[index] = face * (0.0060f + 0.0014f * edge) + 0.00022f * ridge + 0.00014f * fibers + 0.00008f * threads + 0.00055f * saw_wave * saw_shown
+				- 0.0006f * knot_split - 0.0002f * knot_ring + 0.0018f * nail * nail_dome + 0.0008f * clouds;
+			field->roughness[index] = clamp_unit(0.80f + 0.06f * grit - 0.04f * ridge - 0.18f * nail);
+		}
+	}
+	bake_light(field, settings->baked_light * 0.12f);
+	sharpen_color(field, 1, 1.0f);
+	match_average(field, settings->color);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -13115,6 +13349,7 @@ int main(int argument_count, char **arguments)
 			{ "log_bark", 1.5f, { 0.470f, 0.400f, 0.335f } },
 			{ "earth_floor", 2.0f, { 0.515f, 0.387f, 0.268f } },
 			{ "board_wall", 1.2f, { 0.572f, 0.522f, 0.456f } },
+			{ "ceiling_boards", 2.0f, { 0.439f, 0.350f, 0.272f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -13155,7 +13390,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards)\n", kind);
 			return 1;
 		}
 	}
@@ -13425,6 +13660,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_board_wall(&settings, &field);
 	}
+	else if (strcmp(kind, "ceiling_boards") == 0)
+	{
+		ok = make_ceiling_boards(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -13456,7 +13695,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
