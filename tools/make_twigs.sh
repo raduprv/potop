@@ -146,6 +146,10 @@ tools/potop_twig --width 192 sedge_spikes plant_plans/twigs/sedge_spikes.png
 tools/potop_twig --width 512 dandelion_flower plant_plans/twigs/dandelion_flower.png
 tools/potop_twig --width 512 dandelion_under plant_plans/twigs/dandelion_flower_under.png
 tools/potop_twig --width 512 dandelion_leaf plant_plans/twigs/dandelion_leaf.png
+# A mugwort's leaf, its flowering top, its leafy top
+tools/potop_twig --width 512 mugwort_leaf plant_plans/twigs/mugwort_leaf.png
+tools/potop_twig --width 512 mugwort_flowers plant_plans/twigs/mugwort_flowers.png
+tools/potop_twig --width 512 mugwort plant_plans/twigs/mugwort.png
 # A sunflower's head (from above, from below beside it) and its leaf
 tools/potop_twig --width 512 sunflower_head plant_plans/twigs/sunflower_head.png
 tools/potop_twig --width 512 sunflower_under plant_plans/twigs/sunflower_head_under.png
