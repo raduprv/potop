@@ -172,6 +172,9 @@
 //   field_stone  one worn field stone's face: fine grained, dented, hairline
 //           cracks, pits, lichen's rosettes (--moss: how many) (0.8 m;
 //           --house field_stone field_stone)
+//   rusty_iron  iron left out in the rain: crusts of rust, orange to dark
+//           brown, blistered and flaking, the last of the dark iron between
+//           (0.5 m; --house rusty_iron rusty_iron)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -8880,6 +8883,91 @@ static bool make_field_stone(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// Rusty iron (0.5 m; hoops, brackets, an old lid): iron rained on for years.
+// Rust over nearly all of it, in crusts: orange powder, brown, dark brown
+// where it is oldest; thin flakes of it lifted, their edges broken, the
+// layer under them; blisters, pits; the last of the smooth dark iron in
+// patches, eaten from their edges
+
+static bool make_rusty_iron(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	uint32_t seed = settings->seed * 2707u + 71u;
+
+	field->metal = malloc((size_t)size * (size_t)size * sizeof(float));
+	if (field->metal == NULL)
+	{
+		return false;
+	}
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float broad = tiling_fractal(u, v, 4, 5, 0.58f, seed + 1u);
+			float age = tiling_fractal(u, v, 6, 5, 0.62f, seed + 2u);
+			float mottle = tiling_fractal(u, v, 24, 5, 0.66f, seed + 3u);
+			float crumbs = tiling_fractal(u, v, 95, 4, 0.72f, seed + 4u);
+			float grit = tiling_fractal(u, v, 420, 2, 0.9f, seed + 5u);
+			float warp = tiling_fractal(u, v, 30, 4, 0.62f, seed + 6u);
+			// The last of the iron: where the rust came latest
+			float left = broad + 0.38f * mottle + 0.16f * crumbs - 0.22f;
+			float iron = smooth_step(-0.01f, 0.15f, left + 0.16f * grit + 0.10f * crumbs);
+			// Two layers of flakes over the rest: each gone in patches, its
+			// edge a small step
+			float flake_low = tiling_fractal(u + 0.010f * warp, v + 0.010f * mottle, 13, 5, 0.60f, seed + 7u) + 0.10f;
+			float flake_high = tiling_fractal(u + 0.012f * mottle, v + 0.012f * warp, 18, 5, 0.62f, seed + 8u) - 0.10f;
+			float low = smooth_step(0.0f, 0.030f, flake_low);
+			float high = smooth_step(0.0f, 0.030f, flake_high) * low;
+			// (a flake's lip pale and lifted, its foot in shade)
+			float lip = fmaxf(low * (1.0f - smooth_step(0.030f, 0.085f, flake_low)), high * (1.0f - smooth_step(0.030f, 0.085f, flake_high)));
+			float foot = fmaxf((1.0f - low) * smooth_step(-0.070f, 0.0f, flake_low), low * (1.0f - high) * smooth_step(-0.060f, 0.0f, flake_high));
+			// Blisters, a few millimeters, some broken open
+			cells_t bubble = tiling_cells(u + 0.003f * warp, v + 0.003f * mottle, 74, 0.95f, seed + 9u);
+			float bubble_size = 0.16f + 0.26f * hash_unit(bubble.cell_x, bubble.cell_y, seed + 10u);
+			float bubble_out = bubble.nearest / bubble_size * (1.0f + 0.35f * crumbs);
+			bool bubble_there = hash_unit(bubble.cell_x, bubble.cell_y, seed + 11u) < 0.20f + 0.5f * age;
+			bool bubble_open = hash_unit(bubble.cell_x, bubble.cell_y, seed + 12u) < 0.35f;
+			float blister = bubble_there && !bubble_open ? sqrtf(fmaxf(1.0f - bubble_out * bubble_out, 0.0f)) : 0.0f;
+			float pit = bubble_there && bubble_open ? 1.0f - smooth_step(0.45f, 0.95f, bubble_out) : 0.0f;
+			float fine_pit = smooth_step(0.38f, 0.56f, tiling_fractal(u, v, 120, 2, 0.6f, seed + 13u));
+			float dark = smooth_step(-0.30f, 0.45f, age + 0.45f * mottle);
+			float powder = smooth_step(0.05f, 0.50f, tiling_fractal(u, v, 9, 5, 0.62f, seed + 14u) + 0.35f * crumbs);
+			float rust_value = 1.0f + 0.22f * mottle + 0.44f * crumbs + 0.30f * grit + 0.30f * lip - 0.42f * foot + 0.14f * blister - 0.50f * pit - 0.22f * fine_pit;
+			float iron_value = 1.0f + 0.14f * mottle + 0.18f * crumbs + 0.26f * grit - 0.30f * fine_pit;
+
+			for (int k = 0; k < 3; k++)
+			{
+				static const float orange[3] = { 0.475f, 0.280f, 0.150f };
+				static const float brown[3] = { 0.335f, 0.200f, 0.125f };
+				static const float deep[3] = { 0.240f, 0.155f, 0.115f };
+				static const float dust[3] = { 0.590f, 0.375f, 0.200f };
+				static const float metal[3] = { 0.228f, 0.180f, 0.142f };
+				float rust = dark < 0.5f ? mix_float(orange[k], brown[k], 2.0f * dark) : mix_float(brown[k], deep[k], 2.0f * dark - 1.0f);
+
+				// (the layer under a flake is fresher)
+				rust = mix_float(rust, orange[k], 0.40f * (1.0f - low));
+				rust = mix_float(rust, dust[k], 0.38f * powder);
+				rust *= fmaxf(rust_value, 0.25f);
+				field->color[index * 3 + k] = mix_float(rust, mix_float(metal[k], brown[k], 0.18f + 0.55f * smooth_step(-0.1f, 0.35f, mottle + 0.6f * crumbs)) * fmaxf(iron_value, 0.3f), iron);
+			}
+			field->height[index] = (1.0f - iron) * (0.00070f * low + 0.00060f * high + 0.00025f * lip + 0.00110f * blister - 0.00090f * pit + 0.00045f * crumbs + 0.00016f * grit)
+				+ 0.0012f * age + 0.00035f * mottle - 0.00030f * fine_pit;
+			field->roughness[index] = mix_float(clamp_unit(0.90f + 0.05f * grit), clamp_unit(0.60f + 0.18f * crumbs + 0.12f * grit), iron);
+			// (rust is no metal; what iron is left is, dulled)
+			field->metal[index] = clamp_unit(0.6f * iron * (1.0f - 0.7f * fine_pit));
+		}
+	}
+	bake_light(field, settings->baked_light * 0.30f);
+	sharpen_color(field, 1, 1.1f);
+	match_average(field, settings->color);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -13700,6 +13788,7 @@ int main(int argument_count, char **arguments)
 			{ "ceiling_boards", 2.0f, { 0.439f, 0.350f, 0.272f } },
 			{ "lauze", 3.5f, { 0.445f, 0.441f, 0.438f } },
 			{ "field_stone", 0.8f, { 0.630f, 0.587f, 0.516f } },
+			{ "rusty_iron", 0.5f, { 0.349f, 0.218f, 0.130f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -13740,7 +13829,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron)\n", kind);
 			return 1;
 		}
 	}
@@ -14022,6 +14111,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_field_stone(&settings, &field);
 	}
+	else if (strcmp(kind, "rusty_iron") == 0)
+	{
+		ok = make_rusty_iron(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -14053,7 +14146,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);

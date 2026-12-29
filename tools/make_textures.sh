@@ -161,5 +161,7 @@ make_texture --house planks porch_floor_oak
 make_texture --house lauze house_roof_lauze
 # Field stones, one worn face
 make_texture --house field_stone field_stone
+# Rusty iron: hoops, brackets
+make_texture --house rusty_iron rusty_iron
 
 echo "Done: $data/textures"
