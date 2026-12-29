@@ -137,6 +137,8 @@ make_texture --house roof_shingle_dark house_roof_shingle_dark
 make_texture --house roof_shingle house_roof_shingle
 # Clay daub over woven rods (their hearths' hoods)
 make_texture --house clay_daub clay_daub
+# Coursed limestone: the houses' stone bases
+make_texture --meters 4 --house coursed coursed_limestone
 # Hewn logs and beams, dark
 make_texture --house hewn_log_dark hewn_log_dark
 

@@ -2457,12 +2457,23 @@ static float crumpled(float u, float v, int cells_x, int cells_y, float tilt, fl
 	return lowest * meters / (float)cells_y;
 }
 
+static float stretched_noise(float u, float v, int across, int down, int octaves, uint32_t seed);
+static float staggered_noise(float u, float v, int across, int down, int octaves, uint32_t seed);
+static void sharpen_color(field_t *field, int passes, float amount);
+
 static bool make_coursed(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
 	float meters = field->meters;
 	coursed_wall_t *wall = malloc(sizeof(coursed_wall_t));
 	float joint = 0.011f;
+	// The stones' own colors: pale limestone, cream, buff, a cool gray, a
+	// weathered gray brown (each stone between two of them)
+	static const float beds[6][3] =
+	{
+		{ 0.88f, 0.85f, 0.785f }, { 0.85f, 0.80f, 0.70f }, { 0.80f, 0.725f, 0.60f },
+		{ 0.785f, 0.76f, 0.70f }, { 0.715f, 0.68f, 0.61f }, { 0.87f, 0.835f, 0.76f }
+	};
 
 	if (wall == NULL)
 	{
@@ -2497,22 +2508,30 @@ static bool make_coursed(const texture_settings_t *settings, field_t *field)
 			float pebble_dome = pebble_there < 0.65f ? sqrtf(fmaxf(1.0f - (pebble.nearest / pebble_size) * (pebble.nearest / pebble_size), 0.0f)) : 0.0f;
 			float pebble_tone = hash_unit(pebble.cell_x, pebble.cell_y, settings->seed + 16u);
 			float mortar_height = -0.0055f + 0.001f * grit_noise + 0.0006f * grain_dome + 0.0012f * pebble_dome * pebble_size * 2.0f;
-			float color[3] = { 0.93f, 0.89f, 0.81f };
+			float color[3] = { 0.80f, 0.745f, 0.645f };
 			float height = mortar_height;
 			float roughness = 0.95f;
 			int c = 0;
+			// (the wall's weather over all of it: broad stains, and rain's
+			// faint streaks down it)
+			float weather = tiling_fractal(u, v, 4, 4, 0.55f, settings->seed + 41u);
+			float rain = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.10f), 8.0f), (int)fmaxf(roundf(meters / 0.9f), 2.0f), 3, settings->seed + 43u);
+			float lime = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.13f), 8.0f), 4, 0.6f, settings->seed + 45u);
+			float dust = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.004f), 64.0f), 2, 0.6f, settings->seed + 47u);
 
 			for (int k = 0; k < 3; k++)
 			{
 				// (lime: pale, its sand faint; a few gravel stones in it,
 				// some dark)
-				color[k] *= (0.96f + 0.05f * grain_tone) * (0.98f + 0.03f * grain_dome);
+				color[k] *= (0.90f + 0.13f * grain_tone) * (0.95f + 0.06f * grain_dome);
+				// (patches of it dirtier, others washed pale)
+				color[k] *= 1.0f + (0.20f + 0.04f * (float)k) * lime + 0.12f * dust;
 				// (the pebbles: limestone mostly, a few gray)
 				if (pebble_dome > 0.0f)
 				{
-					float pebble_color = pebble_tone < 0.12f ? 0.6f : (0.9f + 0.1f * pebble_tone);
+					float pebble_color = pebble_tone < 0.10f ? 0.50f : (0.62f + 0.25f * pebble_tone);
 
-					color[k] = mix_float(color[k], pebble_color * (k == 2 ? 0.95f : 1.0f), 0.85f * smooth_step(0.0f, 0.25f, pebble_dome));
+					color[k] = mix_float(color[k], pebble_color * (k == 2 ? 0.90f : 1.0f), 0.65f * smooth_step(0.0f, 0.25f, pebble_dome));
 					// (its rim in the lime, a hair darker)
 					color[k] *= 1.0f - 0.12f * smooth_step(0.25f, 0.0f, pebble_dome) * (pebble_dome > 0.0f ? 1.0f : 0.0f);
 				}
@@ -2634,7 +2653,7 @@ static bool make_coursed(const texture_settings_t *settings, field_t *field)
 					{
 						// (and here and there a void: the mortar not filled up
 						// to the stone, a dark gap in its shadow)
-						float gap = smooth_step(0.05f, 0.35f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 3, 0.55f, settings->seed + 31u))
+						float gap = smooth_step(-0.05f, 0.55f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.16f), 8.0f), 3, 0.5f, settings->seed + 31u))
 							* smooth_step(0.009f, 0.002f, distance);
 						float shade = (1.0f - 0.12f * fmaxf(1.0f - distance / 0.006f, 0.0f) * fmaxf(1.0f - distance / 0.006f, 0.0f)) * (1.0f - 0.32f * gap);
 
@@ -2746,7 +2765,9 @@ static bool make_coursed(const texture_settings_t *settings, field_t *field)
 									face_tone = 0.0f;
 								}
 							}
-							broad *= fminf(half_x, half_y) * 0.13f;
+							// (a big stone no more domed than the others, or its rim
+							// would sink under the mortar)
+							broad *= fminf(fminf(half_x, half_y), 0.075f) * 0.13f;
 						}
 						float stone_height = broad + 0.0005f * ridges + 0.32f * crumple + 0.005f * pitched - 0.0035f + tilt * 0.5f + facets * 0.15f + 0.0004f * hammered - 0.002f * pits
 							- 0.0012f * scoop;
@@ -2759,7 +2780,19 @@ static bool make_coursed(const texture_settings_t *settings, field_t *field)
 							+ 0.5f * smooth_step(0.0f, -0.0015f, 0.32f * crumple) * smooth_step(0.1f, 0.5f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 3, 0.55f, stone_seed + 16u));
 						float gray = smooth_step(0.2f, 0.6f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), 3, 0.6f, stone_seed + 17u));
 						float speck = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0025f), 64.0f), 3, 0.65f, stone_seed + 19u);
-						float base[3] = { 1.0f, 0.99f, 0.965f };
+						float base[3];
+						// (its bed's faint layers, along it; its patina, gray and
+						// brown, in blotches; black lichen's specks on some)
+						float mix_bed = hash_unit((int)(stone_seed & 1023u), 50, stone_seed);
+						int bed_a = (int)(hash_unit((int)(stone_seed & 1023u), 51, stone_seed) * 5.999f);
+						int bed_b = (int)(hash_unit((int)(stone_seed & 1023u), 52, stone_seed) * 5.999f);
+						float aged = hash_unit((int)(stone_seed & 1023u), 53, stone_seed);
+						float layered = hash_unit((int)(stone_seed & 1023u), 54, stone_seed);
+						float layers = staggered_noise(u, v + 0.004f / meters * tiling_noise(u, v, (int)fmaxf(roundf(meters / 0.07f), 8.0f), 0, stone_seed + 101u),
+							(int)fmaxf(roundf(meters / 0.22f), 4.0f), (int)fmaxf(roundf(meters / 0.016f), 16.0f), 3, stone_seed + 103u);
+						float patina = smooth_step(-0.15f, 0.55f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.075f), 8.0f), 5, 0.62f, stone_seed + 105u) + 0.35f * (aged - 0.5f));
+						float lichen = smooth_step(0.40f, 0.62f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.011f), 32.0f), 3, 0.6f, stone_seed + 107u)
+							+ 0.35f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.10f), 8.0f), 2, 0.5f, stone_seed + 109u) + 0.45f * (aged - 0.80f));
 						// (the spall's creases: thin dark lines winding over its
 						// face where its little planes meet, some of them)
 						float crease = 0.0f;
@@ -2775,20 +2808,29 @@ static bool make_coursed(const texture_settings_t *settings, field_t *field)
 
 							crease = some * smooth_step(0.0012f, 0.0002f, edge);
 						}
-						float stain[3] = { 1.0f, 0.86f, 0.68f };
+						float stain[3] = { 0.80f, 0.60f, 0.36f };
 
 						(void)small;
+						for (int k = 0; k < 3; k++)
+						{
+							base[k] = mix_float(beds[bed_a][k], beds[bed_b][k], mix_bed);
+						}
 						// (down to the mortar over its last few millimeters, not a
 						// step a pixel wide)
 						height = mix_float(mortar_height, fmaxf(stone_height, mortar_height + 0.0005f), smooth_step(0.0f, 0.006f, in));
 						for (int k = 0; k < 3; k++)
 						{
-							float value = mix_float(base[k], stain[k], ochre * 0.6f) * tone;
+							float value = mix_float(base[k], stain[k], ochre * 0.45f) * tone;
 
 							value *= 1.0f - 0.03f * gray;
-							value *= 1.0f + 0.1f * speck + 0.08f * hammered;
+							value *= 1.0f + 0.16f * speck + 0.12f * hammered;
 							value *= 1.0f - 0.35f * pits;
-							value *= 1.0f - 0.0f * crease;
+							value *= 1.0f - 0.05f * crease;
+							value *= 1.0f + (0.04f + 0.11f * layered) * layers;
+							value *= 1.0f - (0.17f + 0.025f * (float)k) * patina;
+							value *= 1.0f - 0.34f * lichen;
+							// (dirt in its hollows, its ridges rubbed clean)
+							value *= 1.0f + 0.13f * fminf(fmaxf(0.32f * crumple / 0.0020f, -1.0f), 1.0f);
 							value *= 1.0f + 0.03f * fminf(fmaxf(face_light, -1.0f), 1.0f) + 0.03f * face_tone;
 							value *= 1.0f + 0.05f * scoop;
 							value *= 1.0f - 0.03f * (1.0f - t) * (1.0f - t);
@@ -2801,6 +2843,10 @@ static bool make_coursed(const texture_settings_t *settings, field_t *field)
 					}
 				}
 			}
+			for (int k = 0; k < 3; k++)
+			{
+				color[k] *= 1.0f + (0.16f + 0.02f * (float)k) * weather + 0.10f * rain;
+			}
 			field->height[index] = height;
 			field->roughness[index] = roughness;
 			for (int k = 0; k < 3; k++)
@@ -2811,7 +2857,9 @@ static bool make_coursed(const texture_settings_t *settings, field_t *field)
 	}
 	free(wall);
 	shade_hollows(field, 2, 0.003f, 0.12f);
-	bake_light(field, settings->baked_light);
+	bake_light(field, settings->baked_light * 0.65f);
+	sharpen_color(field, (int)fminf(fmaxf(0.008f / (meters / (float)size), 3.0f), 16.0f), 0.35f);
+	sharpen_color(field, 1, 1.2f);
 	match_average(field, settings->color);
 	return true;
 }
@@ -12184,7 +12232,7 @@ int main(int argument_count, char **arguments)
 			{ "road_dirt", 4.0f, { 0.48f, 0.405f, 0.31f } },
 			{ "snow", 4.0f, { 0.90f, 0.93f, 0.97f } },
 			{ "drystone", 3.0f, { 0.49f, 0.446f, 0.384f } },
-			{ "coursed", 3.0f, { 0.87f, 0.845f, 0.81f } },
+			{ "coursed", 3.0f, { 0.74f, 0.70f, 0.63f } },
 			{ "weatherboard", 1.8f, { 0.30f, 0.245f, 0.20f } },
 			{ "timber", 2.0f, { 0.464f, 0.304f, 0.168f } },
 			{ "planks", 2.0f, { 0.503f, 0.438f, 0.376f } },
