@@ -1914,64 +1914,115 @@ static SDL_GPUTexture *make_rgba_texture(wb_render_t *render, const void *pixels
 	return texture;
 }
 
-// A picture with all its mipmaps, made from RGBA8 (waits for it)
+// The next smaller level of an RGBA8 picture: each texel the mean of the
+// four it covers (of two, where a side is down to one already)
+static void halve_picture(const uint8_t *from, int width, int height, uint8_t *to, int next_width, int next_height)
+{
+	for (int y = 0; y < next_height; y++)
+	{
+		const uint8_t *row_0 = &from[(size_t)(y * 2) * (size_t)width * 4];
+		const uint8_t *row_1 = y * 2 + 1 < height ? &row_0[(size_t)width * 4] : row_0;
+
+		for (int x = 0; x < next_width; x++)
+		{
+			int left = x * 2 * 4;
+			int right = x * 2 + 1 < width ? left + 4 : left;
+
+			for (int k = 0; k < 4; k++)
+			{
+				*to = (uint8_t)((row_0[left + k] + row_0[right + k] + row_1[left + k] + row_1[right + k] + 2) / 4);
+				to++;
+			}
+		}
+	}
+}
+
+// A picture (RGBA8) on the GPU with its smaller levels, made here and not
+// by SDL_GenerateMipmapsForGPUTexture: for a picture not square (the wreck
+// atlas, 4096 x 1024) that asks for copies of no height at the last
+// levels, which Vulkan does not allow (suspected of the bits of blue seen
+// in it on an Adreno 640)
 static SDL_GPUTexture *make_mipmapped_texture(wb_render_t *render, const uint8_t *pixels, int width, int height)
 {
 	SDL_GPUTextureCreateInfo info;
-	SDL_GPUTexture *texture;
 	SDL_GPUTransferBufferCreateInfo transfer_info;
+	SDL_GPUTexture *texture;
 	SDL_GPUTransferBuffer *transfer;
 	SDL_GPUCommandBuffer *command_buffer;
 	SDL_GPUCopyPass *copy_pass;
-	SDL_GPUTextureTransferInfo source;
-	SDL_GPUTextureRegion destination;
-	uint32_t levels = 1;
+	uint32_t offsets[16];
+	uint32_t levels = 0;
+	uint32_t total_bytes = 0;
+	uint8_t *all_levels;
 	void *mapped;
 
-	while ((width >> levels) > 0 || (height >> levels) > 0)
+	if (width < 1 || height < 1)
 	{
+		return NULL;
+	}
+	while (levels < SDL_arraysize(offsets) && ((width >> levels) > 0 || (height >> levels) > 0))
+	{
+		offsets[levels] = total_bytes;
+		total_bytes += (uint32_t)SDL_max(width >> levels, 1) * (uint32_t)SDL_max(height >> levels, 1) * 4;
 		levels++;
+	}
+	all_levels = SDL_malloc(total_bytes);
+	if (all_levels == NULL)
+	{
+		return NULL;
+	}
+	SDL_memcpy(all_levels, pixels, (size_t)width * (size_t)height * 4);
+	for (uint32_t level = 1; level < levels; level++)
+	{
+		halve_picture(&all_levels[offsets[level - 1]], SDL_max(width >> (level - 1), 1), SDL_max(height >> (level - 1), 1), &all_levels[offsets[level]],
+			SDL_max(width >> level, 1), SDL_max(height >> level, 1));
 	}
 	SDL_zero(info);
 	info.type = SDL_GPU_TEXTURETYPE_2D;
 	info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-	info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+	info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
 	info.width = (uint32_t)width;
 	info.height = (uint32_t)height;
 	info.layer_count_or_depth = 1;
 	info.num_levels = levels;
 	texture = SDL_CreateGPUTexture(render->device, &info);
-	if (texture == NULL)
-	{
-		SDL_Log("Render: a picture: %s", SDL_GetError());
-		return NULL;
-	}
 	SDL_zero(transfer_info);
 	transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-	transfer_info.size = (uint32_t)(width * height * 4);
+	transfer_info.size = total_bytes;
 	transfer = SDL_CreateGPUTransferBuffer(render->device, &transfer_info);
-	if (transfer == NULL)
+	mapped = transfer != NULL ? SDL_MapGPUTransferBuffer(render->device, transfer, false) : NULL;
+	if (texture == NULL || mapped == NULL)
 	{
+		SDL_Log("Render: a picture: %s", SDL_GetError());
 		SDL_ReleaseGPUTexture(render->device, texture);
+		SDL_ReleaseGPUTransferBuffer(render->device, transfer);
+		SDL_free(all_levels);
 		return NULL;
 	}
-	mapped = SDL_MapGPUTransferBuffer(render->device, transfer, false);
-	SDL_memcpy(mapped, pixels, transfer_info.size);
+	SDL_memcpy(mapped, all_levels, total_bytes);
 	SDL_UnmapGPUTransferBuffer(render->device, transfer);
+	SDL_free(all_levels);
 	command_buffer = SDL_AcquireGPUCommandBuffer(render->device);
 	copy_pass = SDL_BeginGPUCopyPass(command_buffer);
-	SDL_zero(source);
-	source.transfer_buffer = transfer;
-	source.pixels_per_row = (uint32_t)width;
-	source.rows_per_layer = (uint32_t)height;
-	SDL_zero(destination);
-	destination.texture = texture;
-	destination.w = (uint32_t)width;
-	destination.h = (uint32_t)height;
-	destination.d = 1;
-	SDL_UploadToGPUTexture(copy_pass, &source, &destination, false);
+	for (uint32_t level = 0; level < levels; level++)
+	{
+		SDL_GPUTextureTransferInfo source;
+		SDL_GPUTextureRegion destination;
+
+		SDL_zero(source);
+		source.transfer_buffer = transfer;
+		source.offset = offsets[level];
+		SDL_zero(destination);
+		destination.texture = texture;
+		destination.mip_level = level;
+		destination.w = (uint32_t)SDL_max(width >> level, 1);
+		destination.h = (uint32_t)SDL_max(height >> level, 1);
+		destination.d = 1;
+		source.pixels_per_row = destination.w;
+		source.rows_per_layer = destination.h;
+		SDL_UploadToGPUTexture(copy_pass, &source, &destination, false);
+	}
 	SDL_EndGPUCopyPass(copy_pass);
-	SDL_GenerateMipmapsForGPUTexture(command_buffer, texture);
 	SDL_SubmitGPUCommandBuffer(command_buffer);
 	SDL_WaitForGPUIdle(render->device);
 	SDL_ReleaseGPUTransferBuffer(render->device, transfer);
