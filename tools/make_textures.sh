@@ -163,5 +163,7 @@ make_texture --house lauze house_roof_lauze
 make_texture --house field_stone field_stone
 # Rusty iron: hoops, brackets
 make_texture --house rusty_iron rusty_iron
+# A mill sails' canvas
+make_texture --house sailcloth mill_sail_canvas
 
 echo "Done: $data/textures"

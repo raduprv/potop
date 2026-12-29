@@ -175,6 +175,9 @@
 //   rusty_iron  iron left out in the rain: crusts of rust, orange to dark
 //           brown, blistered and flaking, the last of the dark iron between
 //           (0.5 m; --house rusty_iron rusty_iron)
+//   sailcloth  a mill sail's old canvas: woven thread by thread, lengths of it
+//           sewn together, patched, stained, worn, thin in places (1.68 m;
+//           --house sailcloth mill_sail_canvas)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -8968,6 +8971,320 @@ static bool make_rusty_iron(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// Sailcloth (1.68 m; a mill's sails): coarse linen, woven thread over
+// thread, lengths of it sewn together side by side, patched with older,
+// browner cloth; creased, stained by rain and rust, rubbed pale, a few
+// threads pulled. After a photograph
+
+#define SAIL_THREADS 232
+#define SAIL_SEAMS 4
+#define SAIL_PATCHES 3
+#define SAIL_TEARS 9
+#define SAIL_STAINS 18
+
+typedef struct
+{
+	float height;                      // 0 between the threads .. 1 a thread's crown
+	float tone;                        // about 1
+	float gap;                         // 0..1: the hole where four threads meet
+} weave_t;
+
+// A plain weave at a, b (in threads across and down): one thread over, the
+// next under; each with its own tone, thicker and thinner along itself
+static weave_t weave_sample(float a, float b, int period, uint32_t seed)
+{
+	weave_t weave;
+	int i = (int)floorf(a);
+	int j = (int)floorf(b);
+	float fa = a - (float)i - 0.5f;
+	float fb = b - (float)j - 0.5f;
+	int warp = wrap_index(i, period);
+	int weft = wrap_index(j, period);
+	bool warp_over = ((warp + weft) & 1) == 0;
+	float across = warp_over ? fa : fb;
+	float along = warp_over ? fb : fa;
+	float slub = cell_noise(((float)(warp_over ? warp : weft) + 0.5f) * 1.0f, (warp_over ? b : a) / 9.0f, 65536, seed + (warp_over ? 1u : 2u));
+	float half = 0.44f + 0.07f * slub;
+	float crown = fmaxf(1.0f - (across / half) * (across / half), 0.0f);
+	float arch = cosf(along * PI_F);
+	float own = hash_unit(warp_over ? warp : weft, warp_over ? 1 : 2, seed + 3u);
+	// (twisted from strands: fine slanting lines on it)
+	float twist = sinf((along * 2.2f + across * 3.4f) * 2.0f * PI_F);
+
+	weave.height = powf(crown, 0.7f) * (0.72f + 0.28f * arch);
+	weave.gap = smooth_step(0.24f, 0.46f, fabsf(fa)) * smooth_step(0.24f, 0.46f, fabsf(fb));
+	weave.tone = (0.94f + 0.12f * own) * (1.0f + 0.09f * twist * crown + 0.08f * slub) * (warp_over ? 0.965f : 1.035f);
+	return weave;
+}
+
+// A stitch: a thread from end to end, at dx, dy from its middle (meters):
+// how much of the point it covers, and how high it stands (0..1)
+static float stitch_cover(float dx, float dy, float angle, float half_length, float half_width, float pixel, float *crown_out)
+{
+	float along = dx * cosf(angle) + dy * sinf(angle);
+	float across = -dx * sinf(angle) + dy * cosf(angle);
+	float beyond = fmaxf(fabsf(along) - (half_length - half_width), 0.0f);
+	float from = sqrtf(across * across + beyond * beyond);
+
+	*crown_out = sqrtf(fmaxf(1.0f - (from / half_width) * (from / half_width), 0.0f));
+	return 1.0f - smooth_step(half_width - 0.5f * pixel, half_width + 0.5f * pixel, from);
+}
+
+static bool make_sailcloth(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	float pixel = meters / (float)size;
+	uint32_t seed = settings->seed * 2503u + 83u;
+	uint32_t draw = seed + 13u;
+	float patches[SAIL_PATCHES][6];
+	float tears[SAIL_TEARS][4];
+	float stains[SAIL_STAINS][5];
+
+	// (a patch: its middle in shares of the picture, half its size in
+	// meters, its turn, how brown it is)
+	for (int k = 0; k < SAIL_PATCHES; k++)
+	{
+		patches[k][0] = ((float)((k * 2 + 1) % SAIL_PATCHES) + 0.25f + 0.5f * drystone_next(&draw)) / (float)SAIL_PATCHES;
+		patches[k][1] = ((float)k + 0.2f + 0.6f * drystone_next(&draw)) / (float)SAIL_PATCHES;
+		patches[k][2] = (k == 1 ? 0.060f : 0.105f) + 0.080f * drystone_next(&draw);
+		patches[k][3] = (k == 1 ? 0.055f : 0.080f) + 0.050f * drystone_next(&draw);
+		patches[k][4] = (drystone_next(&draw) - 0.5f) * 0.26f;
+		patches[k][5] = drystone_next(&draw);
+	}
+	for (int k = 0; k < SAIL_TEARS; k++)
+	{
+		tears[k][0] = drystone_next(&draw);
+		tears[k][1] = ((float)k + drystone_next(&draw)) / (float)SAIL_TEARS;
+		tears[k][2] = 0.018f + 0.050f * drystone_next(&draw);
+		tears[k][3] = (drystone_next(&draw) - 0.5f) * 0.5f;
+	}
+	// (a stain: its middle, how wide, how long it ran, what of)
+	for (int k = 0; k < SAIL_STAINS; k++)
+	{
+		stains[k][0] = drystone_next(&draw);
+		stains[k][1] = drystone_next(&draw);
+		stains[k][2] = 0.030f + 0.080f * drystone_next(&draw);
+		stains[k][3] = 0.050f + 0.200f * drystone_next(&draw);
+		stains[k][4] = drystone_next(&draw);
+	}
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			// Its folds: long and low, across it mostly; which side of
+			// each faces the light
+			float folds = stretched_noise(u, v, 4, 7, 4, seed + 1u);
+			float folds_lit = stretched_noise(u - 0.006f, v - 0.012f, 4, 7, 4, seed + 1u);
+			float fold_light = fminf(fmaxf((folds - folds_lit) * 3.6f, -1.0f), 1.0f);
+			float clouds = tiling_fractal(u, v, 6, 5, 0.60f, seed + 2u);
+			float mottle = tiling_fractal(u, v, 26, 4, 0.62f, seed + 3u);
+			float fuzz = tiling_fractal(u, v, 380, 2, 0.9f, seed + 4u);
+			// The threads not quite straight
+			float pull_u = 0.0022f * tiling_fractal(u, v, 7, 3, 0.5f, seed + 5u);
+			float pull_v = 0.0030f * tiling_fractal(u, v, 6, 3, 0.5f, seed + 6u);
+			weave_t weave = weave_sample((u + pull_u) * (float)SAIL_THREADS, (v + pull_v) * (float)SAIL_THREADS, SAIL_THREADS, seed + 7u);
+			float rubbed = smooth_step(0.14f, 0.66f, tiling_fractal(u, v, 4, 3, 0.50f, seed + 8u) + 0.22f * mottle + 0.34f * fuzz);
+			float dirt = smooth_step(0.05f, 0.60f, tiling_fractal(u, v, 7, 5, 0.62f, seed + 9u));
+			float drips = stretched_noise(u, v, 70, 5, 3, seed + 10u);
+			float rust = 0.0f;
+			float gray = 0.0f;
+			float tear = 0.0f;
+			float shade = 0.0f;
+			float brown = 0.0f;
+			float patch_there = 0.0f;
+			float stitch = 0.0f;
+			float stitch_crown = 0.0f;
+			float stitch_tone = 1.0f;
+			float height;
+			float value;
+
+			for (int k = 0; k < SAIL_STAINS; k++)
+			{
+				float off_x = wrap_difference(stains[k][0], u, 1.0f) * meters + 0.030f * mottle;
+				float off_y = wrap_difference(stains[k][1], v, 1.0f) * meters + 0.040f * mottle;
+				float wide = stains[k][2] * (1.0f + 0.7f * mottle);
+				float down = off_y < 0.0f ? -off_y / (0.35f * stains[k][2]) : off_y / stains[k][3] * (1.0f - 0.9f * drips);
+				float there = expf(-(off_x * off_x) / (wide * wide) * 1.6f - down * down * 1.6f) * smooth_step(-0.60f, 0.15f, drips + 0.4f * mottle + 0.35f * expf(-off_y * off_y / 0.0025f));
+
+				if (stains[k][4] < 0.58f)
+				{
+					rust = fmaxf(rust, there);
+				}
+				else
+				{
+					gray = fmaxf(gray, there);
+				}
+			}
+			for (int k = 0; k < SAIL_TEARS; k++)
+			{
+				float off_x = wrap_difference(tears[k][0], u, 1.0f) * meters;
+				float off_y = wrap_difference(tears[k][1], v, 1.0f) * meters;
+				float along = off_x * cosf(tears[k][3]) + off_y * sinf(tears[k][3]);
+				float aside = -off_x * sinf(tears[k][3]) + off_y * cosf(tears[k][3]);
+				float share = along / tears[k][2];
+
+				if (fabsf(share) < 1.0f)
+				{
+					float open = 0.0040f * (1.0f - share * share) * (0.55f + 0.9f * cell_noise(along / 0.011f + 64.0f, 0.5f, 4096, seed + 40u + (uint32_t)k));
+					float crown;
+					float cover;
+
+					tear = fmaxf(tear, 1.0f - smooth_step(0.35f * open, open + pixel, fabsf(aside)));
+					shade = fmaxf(shade, 0.40f * expf(-fabsf(aside) / 0.007f) * (1.0f - share * share));
+					// (two threads of it hanging over the hole)
+					for (int n = 0; n < 2; n++)
+					{
+						cover = stitch_cover(along - tears[k][2] * (n == 0 ? -0.3f : 0.35f), aside + (n == 0 ? -0.004f : 0.003f) - 0.10f * along, 0.25f - 0.6f * (float)n, 0.55f * tears[k][2], 0.0017f, pixel, &crown);
+						if (cover > stitch)
+						{
+							stitch = cover;
+							stitch_crown = crown;
+							stitch_tone = 1.10f;
+						}
+					}
+				}
+			}
+			height = 0.0011f * weave.height;
+			// The seams: one length lapped over the next, sewn down it with
+			// a waxed thread, stitch into stitch
+			for (int k = 0; k < SAIL_SEAMS; k++)
+			{
+				float middle = ((float)k + 0.48f) / (float)SAIL_SEAMS + 0.0022f * tiling_noise(0.37f, v, 5, 0, seed + 20u + (uint32_t)k);
+				float off = wrap_difference(middle, u, 1.0f) * meters;
+
+				if (fabsf(off) < 0.035f)
+				{
+					float count = 66.0f;
+					float at = v * count + 0.25f * tiling_noise(0.61f, v, 33, 0, seed + 25u + (uint32_t)k);
+
+					shade = fmaxf(shade, 0.48f * expf(-fabsf(off - 0.0045f) / 0.0045f));
+					height += 0.0010f * (1.0f - smooth_step(-0.010f, 0.004f, off)) * smooth_step(-0.030f, -0.018f, off) + 0.0009f * expf(-(off * off) / (0.006f * 0.006f));
+					for (int n = -1; n <= 1; n++)
+					{
+						float number = floorf(at) + (float)n;
+						float own = hash_unit(wrap_index((int)number, 66), k, seed + 30u);
+						float dy = (at - number - 0.5f) / count * meters;
+						float crown;
+						float cover = stitch_cover(off - 0.0012f * (own - 0.5f), dy, 1.5707963f - 0.20f - 0.16f * own, 0.62f * meters / count, 0.0036f + 0.0007f * own, pixel, &crown);
+
+						if (cover * (0.5f + crown) > stitch * (0.5f + stitch_crown))
+						{
+							stitch = cover;
+							stitch_crown = crown * (0.75f + 0.25f * cosf((at - number - 0.5f) * PI_F));
+							stitch_tone = 0.92f + 0.20f * own;
+						}
+					}
+				}
+			}
+			// The patches: their edges cut by eye and fraying, sewn over
+			// all of it, a stitch every finger or two
+			for (int k = 0; k < SAIL_PATCHES; k++)
+			{
+				float off_x = wrap_difference(patches[k][0], u, 1.0f) * meters;
+				float off_y = wrap_difference(patches[k][1], v, 1.0f) * meters;
+				float px = off_x * cosf(patches[k][4]) + off_y * sinf(patches[k][4]);
+				float py = -off_x * sinf(patches[k][4]) + off_y * cosf(patches[k][4]);
+				float ragged = 0.0065f * cell_noise(px / 0.024f + 64.0f, py / 0.020f + 64.0f, 4096, seed + 50u + (uint32_t)k)
+					+ 0.0036f * cell_noise(px / 0.005f + 128.0f, py / 0.005f + 128.0f, 4096, seed + 55u + (uint32_t)k);
+				// (no true rectangle: one side longer than the other)
+				float half_y = patches[k][3] * (1.0f + 0.30f * px / patches[k][2] * (patches[k][5] - 0.4f));
+				float in_x = patches[k][2] - fabsf(px);
+				float in_y = half_y - fabsf(py);
+				float in = fminf(in_x, in_y) + ragged;
+
+				if (in > -0.03f)
+				{
+					float cover = smooth_step(-0.5f * pixel, 0.5f * pixel, in);
+
+					if (cover > patch_there)
+					{
+						weave_t own = weave_sample(px / meters * 292.0f + 1000.0f, py / meters * 292.0f + 1000.0f, 65536, seed + 60u + (uint32_t)k);
+
+						patch_there = cover;
+						brown = patches[k][5];
+						weave = own;
+						height = 0.0009f * own.height + 0.0016f * smooth_step(0.0f, 0.004f, in) + 0.0006f * expf(-in / 0.003f);
+						tear = 0.0f;
+						shade = 0.42f * expf(-in / 0.0045f);
+						stitch = 0.0f;
+						rust *= 0.4f;
+					}
+					else if (cover < 0.5f)
+					{
+						shade = fmaxf(shade, 0.52f * expf(in / 0.0055f));
+					}
+					for (int side = 0; side < 4; side++)
+					{
+						bool upright = side < 2;                 // a side up the picture
+						float sign = (side & 1) != 0 ? 1.0f : -1.0f;
+						float long_way = upright ? py : px;
+						float from_side = upright ? px - sign * patches[k][2] : py - sign * half_y;
+						float reach = upright ? half_y : patches[k][2];
+						float count = roundf(reach * 2.0f / 0.034f);
+						float at = (long_way + reach) / (2.0f * reach) * count;
+						float number = floorf(at);
+
+						if (fabsf(from_side) < 0.03f && number >= 0.0f && number < count)
+						{
+							float own = hash_unit((int)number + side * 40, k, seed + 65u);
+							float dl = (at - number - 0.5f - 0.35f * (own - 0.5f)) / count * 2.0f * reach;
+							float crown;
+							float half_length = 0.0115f + 0.0065f * hash_unit((int)number + side * 40, k, seed + 66u);
+							float thread = upright ? stitch_cover(from_side, dl, 0.5f * (own - 0.5f), half_length, 0.0027f, pixel, &crown)
+								: stitch_cover(dl, from_side, 1.5707963f + 0.5f * (own - 0.5f), half_length, 0.0027f, pixel, &crown);
+
+							if (thread > stitch)
+							{
+								stitch = thread;
+								stitch_crown = crown;
+								stitch_tone = 0.95f + 0.20f * own;
+							}
+						}
+					}
+				}
+			}
+			value = weave.tone * (0.80f + 0.28f * weave.height) * (1.0f - 0.52f * weave.gap * (1.0f - 0.80f * rubbed)) * (1.0f + 0.20f * fold_light + 0.12f * clouds + 0.14f * mottle + 0.09f * fuzz);
+			value *= 1.0f + 0.05f * rubbed;
+			for (int k = 0; k < 3; k++)
+			{
+				static const float linen[3] = { 0.795f, 0.725f, 0.630f };
+				static const float dirty[3] = { 0.650f, 0.575f, 0.465f };
+				static const float worn[3] = { 0.890f, 0.850f, 0.800f };
+				static const float gray_dirt[3] = { 0.590f, 0.545f, 0.490f };
+				static const float rusty[3] = { 0.620f, 0.475f, 0.310f };
+				static const float old_cloth[3] = { 0.555f, 0.470f, 0.375f };
+				static const float older_cloth[3] = { 0.480f, 0.420f, 0.355f };
+				static const float thread[3] = { 0.800f, 0.700f, 0.550f };
+				static const float hole[3] = { 0.215f, 0.175f, 0.130f };
+				float cloth = mix_float(linen[k], dirty[k], 0.70f * dirt);
+				float color;
+
+				cloth = mix_float(cloth, worn[k], 0.42f * rubbed);
+				cloth = mix_float(cloth, mix_float(old_cloth[k], older_cloth[k], brown), patch_there);
+				cloth = mix_float(cloth, gray_dirt[k], 0.70f * gray * (1.0f - 0.6f * patch_there));
+				cloth = mix_float(cloth, rusty[k], 0.62f * rust);
+				color = cloth * fmaxf(value, 0.25f);
+				color *= 1.0f - shade;
+				color = mix_float(color, hole[k] * (1.0f + 0.4f * fuzz), 0.86f * tear);
+				color = mix_float(color, mix_float(thread[k], cloth, 0.30f) * stitch_tone * (0.52f + 0.52f * stitch_crown) * (1.0f + 0.12f * fuzz), stitch);
+				field->color[index * 3 + k] = color;
+			}
+			field->height[index] = height + 0.0085f * folds + 0.0010f * mottle - 0.0016f * tear + stitch * (0.0010f + 0.0020f * stitch_crown);
+			field->roughness[index] = clamp_unit(0.90f + 0.04f * fuzz - 0.04f * rubbed);
+		}
+	}
+	bake_light(field, settings->baked_light * 0.10f);
+	sharpen_color(field, 1, 0.7f);
+	match_average(field, settings->color);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -13789,6 +14106,7 @@ int main(int argument_count, char **arguments)
 			{ "lauze", 3.5f, { 0.445f, 0.441f, 0.438f } },
 			{ "field_stone", 0.8f, { 0.630f, 0.587f, 0.516f } },
 			{ "rusty_iron", 0.5f, { 0.349f, 0.218f, 0.130f } },
+			{ "sailcloth", 1.68f, { 0.714f, 0.644f, 0.551f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -13829,7 +14147,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron, sailcloth)\n", kind);
 			return 1;
 		}
 	}
@@ -14115,6 +14433,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_rusty_iron(&settings, &field);
 	}
+	else if (strcmp(kind, "sailcloth") == 0)
+	{
+		ok = make_sailcloth(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -14146,7 +14468,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || strcmp(kind, "sailcloth") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
