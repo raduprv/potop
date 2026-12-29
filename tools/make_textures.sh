@@ -132,5 +132,7 @@ for plaster in plaster plaster_salmon plaster_sage plaster_ochre plaster_blue pl
 do
 	make_texture --house $plaster house_$plaster
 done
+# Their roofs: old split shingles, near black
+make_texture --house roof_shingle_dark house_roof_shingle_dark
 
 echo "Done: $data/textures"
