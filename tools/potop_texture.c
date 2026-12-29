@@ -130,7 +130,7 @@
 //           fungus here and there, moss in patches (--moss) (and
 //           NAME_height.png, NAME_arm.png)
 //   batten  board and batten: wide hewn boards down the picture (the
-//           adze's scoops across them), a batten nailed over each joint,
+//           adze's scoops across them), battens nailed over some joints,
 //           round headed nails; old dark wood (--boards: a board's width)
 //   plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue,
 //   plaster_cream, plaster_pink  a house's plastered wall, limewashed: each
@@ -179,7 +179,7 @@
 //   --plates M         clay: the big plates' size (meters; 0.35)
 //   --boards M         weatherboard: what shows of each board (meters; 0.2);
 //                      planks: a plank's width (meters; 0.33); batten: a
-//                      board's, batten to batten (meters; 0.3)
+//                      board's, joint to joint (meters; 0.24)
 //   --splinters A      old_timber: how much its flakes stand up (0..1; 0.5)
 //   --soot A           smithy: how much soot (0..1; 1)
 //   --stones A         smithy: the share of field stones among the bricks
@@ -11068,7 +11068,8 @@ static bool make_rotten_wood(const texture_settings_t *settings, field_t *field)
 
 // ---------------------------------------------------------------------------
 // Board and batten: a wall of wide boards down the picture, a narrow
-// batten nailed over each joint (round headed nails). The boards hewn,
+// batten nailed over one joint in two or three (round headed nails), the
+// others left open: a dark gap between two waney edges. The boards hewn,
 // not sawn: the adze left a row of shallow scoops down each one, a low
 // edge between two scoops running across the board (crooked), the light
 // on the edge's lip. Old dark wood (the timber's, turned): knots, checks.
@@ -11080,6 +11081,12 @@ typedef struct
 	float joint;                       // where its left joint (and the batten over it) is (meters)
 	float batten_half;                 // half the batten's width (meters)
 	uint32_t seed;
+	bool bare;                         // no batten over its joint: batten_half is half the gap's width
+	float tilt;                        // how far the adze's edges run downhill across the board (scoops)
+	int knot;                          // which of the wood's knots it shows (-1: none on purpose)
+	float knot_x;                      // and where (meters)
+	float knot_y;
+	float gray;                        // how weathered the board is, against its neighbors (-1..1)
 	int scoops;                        // how many of the adze's scoops down the picture
 	float board_shift[2];              // which wood the board is (where in the timber's face)
 	float batten_shift[2];
@@ -11099,24 +11106,28 @@ typedef struct
 
 static void batten_lay(batten_wall_t *wall, const texture_settings_t *settings, float meters)
 {
-	float width = settings->board_meters > 0.0f ? settings->board_meters : 0.3f;
+	float width = settings->board_meters > 0.0f ? settings->board_meters : 0.24f;
 
 	wall->meters = meters;
 	wall->seed = settings->seed;
 	wall->count = (int)fminf(fmaxf(roundf(meters / width), 1.0f), (float)BATTEN_COLUMNS);
 	timber_lay(&wall->wood, settings, meters, 1.6f, 42.0f, 0.6f, 0.6f, 0.12f, 0.0f);
 	wall->wood.worm_holes = 0.03f;
-	wall->wood.knot_strength = 0.5f;
-	wall->wood.knot_swirl = 1.35f;
+	wall->wood.knot_strength = 0.3f;
+	wall->wood.knot_swirl = 1.8f;
 	for (int k = 0; k < wall->wood.check_count; k++)
 	{
-		wall->wood.checks[k].width = fminf(wall->wood.checks[k].width * 0.5f, 0.0016f);
+		wall->wood.checks[k].width = fminf(wall->wood.checks[k].width * 0.35f, 0.0011f);
 		// (many, of every length up to a forearm's, none the board's
 		// length; most of them hair thin)
 		wall->wood.checks[k].half_length = fminf(wall->wood.checks[k].half_length * 0.75f, 0.17f);
 		wall->wood.checks[k].width *= 0.5f + 0.9f * hash_unit(k, 60, settings->seed + 9u);
-		wall->wood.checks[k].bend *= 0.25f;
-		wall->wood.checks[k].sway *= 0.4f;
+		wall->wood.checks[k].bend *= 0.10f;
+		wall->wood.checks[k].sway *= 0.2f;
+	}
+	for (int k = 0; k < wall->wood.knot_count; k++)
+	{
+		wall->wood.knots[k].radius = 0.017f + 0.007f * hash_unit(k, 61, settings->seed + 9u);
 	}
 	wall->batten_wood = wall->wood;
 	wall->batten_wood.knot_count = 0;
@@ -11127,14 +11138,36 @@ static void batten_lay(batten_wall_t *wall, const texture_settings_t *settings, 
 
 		column->seed = seed;
 		column->joint = ((float)c + 0.5f + (hash_unit(0, 0, seed) - 0.5f) * 0.3f) / (float)wall->count * meters;
-		column->batten_half = 0.024f + 0.01f * hash_unit(1, 0, seed);
+		column->bare = c % 3 != 1 && wall->count > 2;
+		column->batten_half = column->bare ? 0.0016f + 0.0016f * hash_unit(1, 0, seed) : 0.030f + 0.008f * hash_unit(1, 0, seed);
+		column->tilt = (hash_unit(10, 0, seed) - 0.5f) * 1.1f;
+		column->gray = 2.0f * hash_unit(11, 0, seed) - 1.0f;
 		column->scoops = (int)fmaxf(roundf(meters / (0.065f + 0.05f * hash_unit(2, 0, seed))), 2.0f);
 		column->board_shift[0] = hash_unit(3, 0, seed) * meters;
 		column->board_shift[1] = hash_unit(4, 0, seed) * meters;
 		column->batten_shift[0] = hash_unit(5, 0, seed) * meters;
 		column->batten_shift[1] = hash_unit(6, 0, seed) * meters;
-		column->board_tone = 0.82f + 0.2f * hash_unit(7, 0, seed);
-		column->batten_tone = 1.22f + 0.25f * hash_unit(8, 0, seed);
+		column->board_tone = 0.88f + 0.22f * hash_unit(7, 0, seed);
+		column->batten_tone = 1.08f + 0.18f * hash_unit(8, 0, seed);
+	}
+	// (most boards cut where one of the wood's knots comes inside them,
+	// not under a batten or across a joint)
+	for (int c = 0; c < wall->count; c++)
+	{
+		batten_column_t *column = &wall->columns[c];
+		float width_here = wall->columns[(c + 1) % wall->count].joint + (c + 1 == wall->count ? meters : 0.0f) - column->joint;
+
+		column->knot = -1;
+		if (wall->wood.knot_count > 0 && hash_unit(12, 0, column->seed) < 0.7f)
+		{
+			const timber_knot_t *knot = &wall->wood.knots[c % wall->wood.knot_count];
+
+			column->knot = c % wall->wood.knot_count;
+			column->knot_x = column->joint + width_here * (0.38f + 0.24f * hash_unit(13, 0, column->seed));
+			column->knot_y = ((float)((c * 3) % wall->count) + 0.2f + 0.6f * hash_unit(14, 0, column->seed)) / (float)wall->count * meters;
+			column->board_shift[0] = knot->x - column->knot_y;
+			column->board_shift[1] = knot->y - column->knot_x;
+		}
 	}
 }
 
@@ -11149,6 +11182,15 @@ static float batten_middle(const batten_wall_t *wall, int number, float y, float
 	int edge_period = (int)fmaxf(roundf(wall->meters / 0.12f), 4.0f);
 	float lap = floorf((float)number / (float)wall->count);
 
+	if (column->bare)
+	{
+		// (a gap between two boards' own edges: closed here, a finger
+		// wide there, wandering as the tree did)
+		*half_out = column->batten_half * fmaxf(1.0f + 1.1f * cell_noise(0.3f, v * (float)bow_period * 2.0f, bow_period * 2, column->seed + 11u)
+			+ 0.5f * cell_noise(0.7f, v * (float)edge_period, edge_period, column->seed + 12u), 0.25f);
+		return column->joint + lap * wall->meters + 0.018f * cell_noise(0.5f, v * (float)bow_period, bow_period, column->seed + 13u)
+			+ 0.005f * cell_noise(0.9f, v * (float)edge_period, edge_period, column->seed + 14u);
+	}
 	*half_out = column->batten_half * (1.0f + 0.22f * cell_noise(0.3f, v * (float)bow_period * 2.0f, bow_period * 2, column->seed + 11u)
 		+ 0.1f * cell_noise(0.7f, v * (float)edge_period, edge_period, column->seed + 12u));
 	return column->joint + lap * wall->meters + 0.008f * cell_noise(0.5f, v * (float)bow_period, bow_period, column->seed + 13u);
@@ -11186,7 +11228,17 @@ static void batten_sample(const batten_wall_t *wall, const float wood[3], float 
 	column = &wall->columns[wrap_index(number, wall->count)];
 	to_left = x - left - left_half;
 	to_right = right - right_half - x;
-	if (to_left < 0.0f || to_right < 0.0f)
+	if ((to_left < 0.0f && column->bare) || (to_right < 0.0f && wall->columns[wrap_index(number + 1, wall->count)].bare))
+	{
+		// An open joint: the dark behind the boards
+		for (int c = 0; c < 3; c++)
+		{
+			color[c] = 0.20f * wood[c];
+		}
+		height = -0.012f;
+		roughness = 0.95f;
+	}
+	else if (to_left < 0.0f || to_right < 0.0f)
 	{
 		// The batten: its own wood, standing a finger proud of the
 		// boards, its edges worn round; nails down its middle
@@ -11209,13 +11261,13 @@ static void batten_sample(const batten_wall_t *wall, const float wood[3], float 
 			float nail_y = ((float)n + 0.2f + 0.6f * hash_unit(n, 30, owner->seed)) / (float)nail_count * meters;
 			float dx = x - middle - (hash_unit(n, 31, owner->seed) - 0.5f) * half * 0.5f;
 			float dy = wrap_difference(nail_y, y, meters);
-			float radius = 0.0075f + 0.002f * hash_unit(n, 32, owner->seed);
+			float radius = 0.0115f + 0.0025f * hash_unit(n, 32, owner->seed);
 			float from = sqrtf(dx * dx + dy * dy) / radius;
 			float head;
 			float stain;
 			float dents;
 			float lit;
-			float metal[3] = { 0.36f, 0.27f, 0.2f };
+			float metal[3] = { 0.40f, 0.325f, 0.255f };
 
 			if (from > 3.0f)
 			{
@@ -11251,8 +11303,8 @@ static void batten_sample(const batten_wall_t *wall, const float wood[3], float 
 		// edge tilted, bowed, a little ragged along the fibers)
 		float level = v * (float)column->scoops + hash_unit(9, 0, column->seed)
 			+ 0.7f * cell_noise(0.5f, v * (float)spacing_period, spacing_period, column->seed + 50u)
-			+ 0.55f * cell_noise(across * 2.5f + 3.0f, v * (float)wobble_period, wobble_period, column->seed + 51u)
-			+ 0.16f * cell_noise(across * 9.0f + 3.0f, v * (float)wobble_period * 2.0f, wobble_period * 2, column->seed + 52u)
+			+ column->tilt * (across - 0.5f) + 0.20f * cell_noise(across * 2.5f + 3.0f, v * (float)wobble_period, wobble_period, column->seed + 51u)
+			+ 0.06f * cell_noise(across * 9.0f + 3.0f, v * (float)wobble_period * 2.0f, wobble_period * 2, column->seed + 52u)
 			+ 0.06f * staggered_noise(v, u, (int)fmaxf(roundf(meters / 0.05f), 4.0f), (int)fmaxf(roundf(meters / 0.004f), 16.0f), 2, column->seed + 54u);
 		float scoop = floorf(level);
 		float part = level - scoop;
@@ -11265,16 +11317,53 @@ static void batten_sample(const batten_wall_t *wall, const float wood[3], float 
 		int stretch_period = (int)fmaxf(roundf(meters / 0.35f), 1.0f);
 		float worked = smooth_step(-0.35f, 0.3f, cell_noise(across * 1.2f + 5.0f, v * (float)stretch_period, stretch_period, column->seed + 55u));
 		float depth = (0.1f + 0.9f * powf(hash_unit(wrap_index((int)scoop, column->scoops), 53, column->seed), 1.3f))
-			* (0.15f + 0.85f * worked) * 1.25f;
+			* (0.15f + 0.85f * worked) * 0.95f;
 		float lip = powf(fmaxf(1.0f - part / 0.86f, 0.0f), 2.0f);
 		float over = smooth_step(0.45f, 0.86f, part) * (1.0f - smooth_step(0.9f, 1.0f, part));
-		float shade = 1.0f - 0.65f * expf(-fminf(to_left, to_right) / 0.012f);
+		float shade = 1.0f;
+		bool left_bare = column->bare;
+		bool right_bare = wall->columns[wrap_index(number + 1, wall->count)].bare;
+		// (by a batten its shade; by an open joint the board's own waney
+		// edge, worn round and pale just before it falls away)
+		float rim = fmaxf(left_bare ? expf(-powf((to_left - 0.008f) / 0.006f, 2.0f)) : 0.0f, right_bare ? expf(-powf((to_right - 0.008f) / 0.006f, 2.0f)) : 0.0f);
+		float fall = fminf(left_bare ? to_left : 1.0f, right_bare ? to_right : 1.0f);
+
+		shade *= 1.0f - (left_bare ? 0.55f * expf(-to_left / 0.004f) : 0.50f * expf(-to_left / 0.011f));
+		shade *= 1.0f - (right_bare ? 0.55f * expf(-to_right / 0.004f) : 0.50f * expf(-to_right / 0.011f));
+		shade *= 1.0f + 0.16f * rim;
 
 		timber_sample(&wall->wood, wood, y + column->board_shift[0], x + column->board_shift[1], &height, color, &roughness);
+		height -= 0.006f * expf(-fall / 0.005f);
 		height += -0.003f * depth * profile - 0.002f * (2.0f * across - 1.0f) * (2.0f * across - 1.0f);
 		for (int c = 0; c < 3; c++)
 		{
-			color[c] *= column->board_tone * (1.0f + 0.45f * depth * lip) * (1.0f - 0.26f * depth * over) * shade;
+			color[c] *= column->board_tone * (1.0f + 0.30f * depth * lip) * (1.0f - 0.24f * depth * over) * shade;
+		}
+		color[0] *= 1.0f - 0.03f * column->gray;
+		color[2] *= 1.0f + 0.05f * column->gray;
+		// (round its knot the year rings, drawn out along the grain, many
+		// and fine, fading into it)
+		if (column->knot >= 0)
+		{
+			float radius = wall->wood.knots[column->knot].radius;
+			float off_x = wrap_difference(column->knot_x, x, meters);
+			float off_y = wrap_difference(column->knot_y, y, meters) / 1.35f;
+			float out = sqrtf(off_x * off_x + off_y * off_y) / radius;
+
+			if (out < 6.0f)
+			{
+				float wobble = 0.75f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.045f), 4.0f), 3, 0.55f, column->seed + 60u);
+				// (worn away here, plain there)
+				float shown = smooth_step(-0.25f, 0.45f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.02f), 4.0f), 3, 0.6f, column->seed + 61u));
+				float ring = 0.5f + 0.5f * cosf((out + wobble) * radius / (0.0042f + 0.0006f * out) * 2.0f * PI_F);
+
+				ring = shown * ring * ring * smooth_step(0.7f, 1.2f, out) * (1.0f - smooth_step(1.3f, 4.0f, out + 1.5f * wobble));
+				height -= 0.0004f * ring;
+				for (int c = 0; c < 3; c++)
+				{
+					color[c] *= 1.0f - 0.34f * ring;
+				}
+			}
 		}
 		// (the lip worn pale and gray: the weather's side of each edge)
 		{
@@ -11317,9 +11406,9 @@ static void batten_sample(const batten_wall_t *wall, const float wood[3], float 
 			* smooth_step(-0.2f, 0.4f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.15f), 2.0f), 3, 0.55f, wall->seed + 37u));
 		float flecks = smooth_step(0.45f, 0.6f, staggered_noise(v, u, (int)fmaxf(roundf(meters / 0.006f), 16.0f), (int)fmaxf(roundf(meters / 0.002f), 16.0f), 2,
 			wall->seed + 36u));
-		float fine = (1.0f + 0.2f * threads) * (1.0f - 0.3f * dashes) * (1.0f + 0.14f * flecks);
-		float skin = fine * (1.0f + 0.08f * fibers) * (1.0f - 0.5f * hairlines) * (1.0f - 0.12f * pits) * (1.0f + 0.3f * streaks) * (1.0f + 0.2f * mottle)
-			* (1.0f + 0.22f * pale_fibers);
+		float fine = (1.0f + 0.16f * threads) * (1.0f - 0.20f * dashes) * (1.0f + 0.10f * flecks);
+		float skin = fine * (1.0f + 0.08f * fibers) * (1.0f - 0.35f * hairlines) * (1.0f - 0.12f * pits) * (1.0f + 0.18f * streaks) * (1.0f + 0.2f * mottle)
+			* (1.0f + 0.15f * pale_fibers);
 
 		luminance = color[0] * 0.3f + color[1] * 0.59f + color[2] * 0.11f;
 		for (int c = 0; c < 3; c++)
@@ -11328,7 +11417,7 @@ static void batten_sample(const batten_wall_t *wall, const float wood[3], float 
 		}
 		height += 0.0005f * fibers - 0.0012f * hairlines - 0.0004f * pits + 0.0008f * streaks;
 		color[0] *= (1.0f + 0.16f * streak_hue) * (1.0f - 0.05f * pale_fibers);
-		color[2] *= (1.0f - 0.22f * streak_hue) * (1.0f + 0.1f * pale_fibers);
+		color[2] *= (1.0f - 0.15f * streak_hue) * (1.0f + 0.1f * pale_fibers);
 		height += 0.0006f * mottle + 0.0003f * threads - 0.0005f * dashes + 0.0002f * flecks;
 	}
 	// (rusty brown in patches: where the wood is less weathered)
@@ -11391,9 +11480,9 @@ static bool make_batten(const texture_settings_t *settings, field_t *field)
 	}
 	free(wall);
 	shade_hollows(field, (int)fminf(fmaxf(0.004f / pixel_meters, 2.0f), 8.0f), 0.004f, 0.5f);
-	bake_light(field, settings->baked_light);
-	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.75f);
-	sharpen_color(field, 1, 1.7f);
+	bake_light(field, settings->baked_light * 0.8f);
+	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.5f);
+	sharpen_color(field, 1, 1.2f);
 	match_average(field, settings->color);
 	return true;
 }

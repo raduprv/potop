@@ -149,5 +149,7 @@ make_texture --house carved_oak carved_oak
 make_texture --house log_bark house_log_bark
 # Beaten earth floors, indoors
 make_texture --house earth_floor smithy_floor
+# Hewn boards, battens over some of the joints
+make_texture --house batten porch_frieze_boards
 
 echo "Done: $data/textures"
