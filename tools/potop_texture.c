@@ -6184,7 +6184,7 @@ static bark_point_t cypress_bark_sample(float meters, uint32_t seed, float liche
 // Plaster on a house's walls (2.6 m): lime laid by hand and limewashed in
 // a color, each of the colors a wall of its own, not one wall tinted: its
 // own cracks, stains, trowel marks, what fell off it. After photographs
-// (white, salmon, pink)
+// (white, salmon, pink); the other colors the houses' tints (house_textures.c)
 
 #define PLASTER_CRACK_POINTS 64
 
@@ -6224,18 +6224,18 @@ static const plaster_style_t plaster_styles[] =
 		4, { 0.80f, 0.83f, 0.85f }, 5, 4, 5, 0, { 0.735f, 0.685f, 0.63f }, 3, 1, 0.30f },
 	// Sage: brushed on thick, green come through in damp streaks, a few
 	// long cracks
-	{ "plaster_sage", { 0.690f, 0.715f, 0.590f }, 0.024f, { 0.012f, 0.0f, -0.014f }, 0.00020f, 0.00024f, 0.00080f, 0.0f, 4, 0.95f, 0.45f, 0.75f,
+	{ "plaster_sage", { 0.702f, 0.716f, 0.572f }, 0.024f, { 0.012f, 0.0f, -0.014f }, 0.00020f, 0.00024f, 0.00080f, 0.0f, 4, 0.95f, 0.45f, 0.75f,
 		3, { 0.84f, 0.90f, 0.82f }, 9, 3, 8, 3, { 0.76f, 0.73f, 0.66f }, 2, 2, 0.26f },
 	// Ochre: an earth color laid with the trowel, worn pale on its ridges
-	{ "plaster_ochre", { 0.835f, 0.700f, 0.470f }, 0.030f, { 0.010f, 0.016f, 0.030f }, 0.00026f, 0.00006f, 0.00080f, 0.0008f, 5, 0.40f, 0.6f, 0.65f,
+	{ "plaster_ochre", { 0.809f, 0.716f, 0.529f }, 0.030f, { 0.010f, 0.016f, 0.030f }, 0.00026f, 0.00006f, 0.00080f, 0.0008f, 5, 0.40f, 0.6f, 0.65f,
 		3, { 0.90f, 0.88f, 0.84f }, 2, 9, 12, 2, { 0.84f, 0.79f, 0.70f }, 2, 1, 0.48f },
 	// Blue: limewash with blue in it, coat over coat, flaked to the white
 	// one under
-	{ "plaster_blue", { 0.620f, 0.695f, 0.755f }, 0.030f, { 0.022f, 0.014f, 0.004f }, 0.00018f, 0.00020f, 0.00090f, 0.0004f, 5, 0.45f, 0.65f, 0.55f,
+	{ "plaster_blue", { 0.667f, 0.691f, 0.680f }, 0.030f, { 0.022f, 0.014f, 0.004f }, 0.00018f, 0.00020f, 0.00090f, 0.0004f, 5, 0.45f, 0.65f, 0.55f,
 		2, { 0.88f, 0.90f, 0.90f }, 4, 5, 6, 12, { 0.85f, 0.855f, 0.84f }, 1, 2, 0.36f },
 	// Cream: coarse sand, floated flat, cracked fine like a net, a little
 	// yellowed
-	{ "plaster_cream", { 0.880f, 0.835f, 0.725f }, 0.016f, { 0.0f, -0.004f, -0.022f }, 0.00040f, 0.00004f, 0.00045f, 0.0003f, 15, 0.42f, 0.8f, 0.45f,
+	{ "plaster_cream", { 0.809f, 0.759f, 0.641f }, 0.016f, { 0.0f, -0.004f, -0.022f }, 0.00040f, 0.00004f, 0.00045f, 0.0003f, 15, 0.42f, 0.8f, 0.45f,
 		2, { 0.93f, 0.91f, 0.87f }, 3, 2, 16, 1, { 0.78f, 0.74f, 0.66f }, 2, 1, 0.28f },
 };
 
