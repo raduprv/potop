@@ -145,6 +145,9 @@
 //   clay_daub  clay and straw smeared by hand over woven rods: the fingers'
 //           sweeps, dry cracks, straw, the last of a limewash, holes down
 //           to the rods (2 m; --house clay_daub clay_daub)
+//   hewn_log_dark  a hewn log's face, the grain across the picture: the ax's
+//           long scoops, dark, their crests rubbed gray (2.7 m; --house
+//           hewn_log_dark hewn_log_dark)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -7612,6 +7615,127 @@ static bool make_daub(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// A hewn log's face (2.7 m), the grain across the picture: the ax's long
+// shallow scoops along it, meeting in crests; dark with age, the crests
+// rubbed gray. After a photograph
+
+#define HEWN_KNOTS 3
+#define HEWN_CHECKS 4
+
+static bool make_hewn(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	uint32_t seed = settings->seed * 7919u + 3u;
+	uint32_t draw = seed + 77u;
+	float knots[HEWN_KNOTS][3];
+	float checks[HEWN_CHECKS][4];
+
+	// (all in shares of the picture)
+	for (int k = 0; k < HEWN_KNOTS; k++)
+	{
+		knots[k][0] = drystone_next(&draw);
+		knots[k][1] = ((float)k + 0.15f + 0.7f * drystone_next(&draw)) / (float)HEWN_KNOTS;
+		knots[k][2] = 0.007f + 0.004f * drystone_next(&draw);
+	}
+	for (int k = 0; k < HEWN_CHECKS; k++)
+	{
+		checks[k][0] = drystone_next(&draw);
+		checks[k][1] = ((float)k + 0.15f + 0.7f * drystone_next(&draw)) / (float)HEWN_CHECKS;
+		checks[k][2] = 0.12f + 0.20f * drystone_next(&draw);
+		checks[k][3] = 0.0008f + 0.0014f * drystone_next(&draw);
+	}
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float bent = v + 0.006f * stretched_noise(u, v, 3, 5, 2, seed + 1u);
+			float knot_dark = 0.0f;
+			float knot_ring = 0.0f;
+			float check = 0.0f;
+			float scoops;
+			float fibers;
+			float threads;
+			float streaks;
+			float broad;
+			float grit;
+			float worn;
+			float slope;
+			float value;
+
+			for (int k = 0; k < HEWN_KNOTS; k++)
+			{
+				float off_x = wrap_difference(knots[k][0], u, 1.0f);
+				float off_y = wrap_difference(knots[k][1], v, 1.0f);
+				float out = sqrtf(off_x * off_x * 0.8f + off_y * off_y) / knots[k][2];
+
+				// (the grain parts round it)
+				bent -= 0.75f * off_y * expf(-(off_x * off_x) / (16.0f * knots[k][2] * knots[k][2]) - (off_y * off_y) / (6.0f * knots[k][2] * knots[k][2]));
+				knot_dark = fmaxf(knot_dark, 1.0f - smooth_step(0.75f, 1.25f, out));
+				knot_ring = fmaxf(knot_ring, expf(-(out - 1.0f) * (out - 1.0f) * 22.0f) + 0.5f * expf(-(out - 0.5f) * (out - 0.5f) * 40.0f));
+			}
+			for (int k = 0; k < HEWN_CHECKS; k++)
+			{
+				float along = wrap_difference(checks[k][0], u, 1.0f) / checks[k][2];
+				float line = checks[k][1] + 0.007f * tiling_fractal(u, 0.5f, 5, 4, 0.55f, seed + 300u + (uint32_t)k);
+				float open = checks[k][3] * powf(fmaxf(1.0f - along * along, 0.0f), 0.8f) * (0.55f + 0.9f * fabsf(tiling_noise(u, 0.31f, 23, 0, seed + 320u + (uint32_t)k)));
+				float shown = fmaxf(open, 0.55f / (float)size);
+
+				if (fabsf(along) < 1.0f)
+				{
+					check = fmaxf(check, fminf(open / shown, 1.0f) * (1.0f - smooth_step(0.6f, 1.5f, fabsf(wrap_difference(line, v, 1.0f)) / shown)));
+				}
+			}
+			// Row under row of them: each rises slowly down the picture to its
+			// crest and drops off it into the next one's shade; where a stroke
+			// was light there is hardly any
+			scoops = 0.0f;
+			slope = 0.0f;
+			for (int k = 0; k < 2; k++)
+			{
+				int rows = k == 0 ? 21 : 33;
+				uint32_t own = seed + 400u + (uint32_t)k * 50u;
+				float at = bent * (float)rows + 0.95f * stretched_noise(u, bent, 3, 6, 3, own) + 0.12f * staggered_noise(u, bent, 11, 70, 2, own + 9u);
+				float into = at - floorf(at);
+				float deep = (0.30f + 0.70f * smooth_step(-0.25f, 0.35f, staggered_noise(u, bent, 4, k == 0 ? 15 : 24, 2, own + 17u))) * (k == 0 ? 1.0f : 0.60f);
+				float drop = smooth_step(0.86f, 1.0f, into);
+
+				scoops += deep * into * into * (1.0f - drop);
+				slope += deep * (into * into * into * (1.0f - drop) * 1.25f - 0.50f * smooth_step(0.90f, 1.0f, into) - 0.50f * expf(-into / 0.16f));
+			}
+			fibers = staggered_noise(u, bent, 9, 150, 2, seed + 4u);
+			threads = staggered_noise(u, bent + 0.0012f * tiling_noise(u, v, 40, 0, seed + 9u), 20, 360, 3, seed + 5u);
+			streaks = staggered_noise(u, bent, 5, 46, 3, seed + 6u);
+			broad = tiling_fractal(u, v, 3, 3, 0.5f, seed + 7u);
+			grit = stretched_noise(u, bent, 150, 400, 2, seed + 8u);
+			worn = smooth_step(0.20f, 1.75f, 1.35f * slope + 0.50f * streaks + 0.45f * fibers + 0.60f * threads + 0.45f * grit + 0.15f * broad);
+			value = 1.0f + 0.33f * slope + 0.16f * fibers + 0.40f * threads + 0.32f * grit + 0.14f * streaks + 0.08f * broad;
+			for (int k = 0; k < 3; k++)
+			{
+				static const float gray[3] = { 0.400f, 0.370f, 0.345f };
+				static const float brown[3] = { 0.300f, 0.225f, 0.165f };
+				// (brown shows at the edge of what is rubbed gray)
+				float edge = smooth_step(-0.10f, 0.35f, 0.7f * streaks + 0.6f * fibers + 0.4f * broad + 0.3f * slope) * (1.0f - 0.8f * worn);
+				float color = mix_float(settings->color[k], gray[k], 0.80f * worn);
+
+				color = mix_float(color, brown[k], 0.60f * edge) * fmaxf(value, 0.35f);
+				color *= (1.0f - 0.08f * knot_dark - 0.30f * fminf(knot_ring, 1.0f)) * (1.0f - 0.78f * check);
+				field->color[index * 3 + k] = color;
+			}
+			field->height[index] = meters * (0.0038f * scoops + 0.00035f * fibers + 0.00028f * threads + 0.00016f * grit - 0.0030f * check - 0.0004f * knot_ring);
+			field->roughness[index] = clamp_unit(0.84f - 0.07f * worn + 0.05f * threads + 0.08f * check);
+		}
+	}
+	bake_light(field, settings->baked_light * 0.3f);
+	match_average(field, settings->color);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -12071,6 +12195,7 @@ int main(int argument_count, char **arguments)
 			{ "deadwood", 0.4f, { 0.62f, 0.60f, 0.56f } },
 			{ "bark_beech", 1.0f, { 0.56f, 0.56f, 0.53f } },
 			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
+			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
 			{ "cactus_pad", 0.25f, { 0.40f, 0.52f, 0.26f } },
@@ -12110,7 +12235,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark)\n", kind);
 			return 1;
 		}
 	}
@@ -12360,6 +12485,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_bark_sampled(&settings, &field, cactus_pad_sample, 0.002f, 0.1f);
 	}
+	else if (strcmp(kind, "hewn_log_dark") == 0)
+	{
+		ok = make_hewn(&settings, &field);
+	}
 	else if (strcmp(kind, "clay_daub") == 0)
 	{
 		ok = make_daub(&settings, &field);
@@ -12387,7 +12516,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
