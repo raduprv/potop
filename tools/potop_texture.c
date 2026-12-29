@@ -140,6 +140,8 @@
 //   roof_shingle_dark  a roof of old split shingles, near black: rows of
 //           them, each row's ends over the next, splits, broken ends, lichen
 //           (3.5 m; --house roof_shingle_dark house_roof_shingle_dark)
+//   roof_shingle  the same of big shingles, silver gray and amber, their
+//           thick ends split and torn (1.95 m)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -6736,7 +6738,7 @@ static bool make_plaster(const texture_settings_t *settings, const plaster_style
 
 #define SHINGLES_A_ROW_MAX 128
 #define SHINGLE_ROWS_MAX 128
-#define SHINGLE_SPLITS_MAX 4
+#define SHINGLE_SPLITS_MAX 12
 
 typedef struct
 {
@@ -6749,12 +6751,24 @@ typedef struct
 	float tones;                       // how different from one another
 	float lichen;                      // the share of them with lichen on
 	float lichen_color[3];
+	float crooked;                     // how far their sides lean and their ends stray (1: the dark ones')
+	float gap;                         // between two (meters, the narrowest)
+	int splits;                        // the most a shingle has
+	float split_long;                  // up from its end (a share of what shows, about)
+	float ragged;                      // its end torn (meters)
+	float end_face;                    // how much of its end's own face shows, from below (meters; 0: none)
+	float amber[3];                    // weathered wood's two colors besides the one on the whole: where the
+	float silver[3];                   // resin still shows, and where the sun bleached it (0: all one color)
 } shingle_style_t;
 
 static const shingle_style_t shingle_styles[] =
 {
 	// Old, tarred by the weather nearly black
-	{ "roof_shingle_dark", 3.5f, { 0.257f, 0.248f, 0.226f }, 0.1094f, 0.078f, 0.008f, 0.09f, 0.20f, { 0.60f, 0.58f, 0.44f } },
+	{ "roof_shingle_dark", 3.5f, { 0.257f, 0.248f, 0.226f }, 0.1094f, 0.078f, 0.008f, 0.09f, 0.20f, { 0.60f, 0.58f, 0.44f },
+		1.0f, 0.0020f, 4, 1.0f, 0.0014f, 0.0f, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } },
+	// Big ones, silver gray and amber, their thick ends split and torn
+	{ "roof_shingle", 1.95f, { 0.531f, 0.444f, 0.346f }, 0.325f, 0.245f, 0.022f, 0.07f, 0.0f, { 0.60f, 0.58f, 0.44f },
+		0.22f, 0.0006f, 10, 0.42f, 0.0060f, 0.011f, { 0.74f, 0.515f, 0.285f }, { 0.74f, 0.675f, 0.595f } },
 };
 
 typedef struct
@@ -6835,7 +6849,7 @@ static void shingle_lay(shingle_roof_t *roof, const shingle_style_t *style, floa
 		for (int i = 0; i < count; i++)
 		{
 			shingle_t *shingle = &roof->shingles[r][i];
-			float gap = 0.0020f + 0.0032f * drystone_next(&draw) * drystone_next(&draw);
+			float gap = style->gap + 0.0032f * drystone_next(&draw) * drystone_next(&draw);
 			float wide;
 
 			// (now and then two stand well apart)
@@ -6843,20 +6857,22 @@ static void shingle_lay(shingle_roof_t *roof, const shingle_style_t *style, floa
 			shingle->left = start + joints[i] * scale + gap;
 			shingle->right = start + joints[i + 1] * scale - 0.0008f;
 			wide = shingle->right - shingle->left;
-			shingle->left_lean = (drystone_next(&draw) - 0.5f) * 0.13f;
-			shingle->right_lean = (drystone_next(&draw) - 0.5f) * 0.13f;
-			shingle->drop = (drystone_next(&draw) - 0.5f) * 0.013f;
-			shingle->drop_slope = (drystone_next(&draw) - 0.5f) * 0.12f;
+			shingle->left_lean = (drystone_next(&draw) - 0.5f) * 0.13f * style->crooked;
+			shingle->right_lean = (drystone_next(&draw) - 0.5f) * 0.13f * style->crooked;
+			shingle->drop = (drystone_next(&draw) - 0.5f) * 0.013f * (style->row / 0.1094f);
+			shingle->drop_slope = (drystone_next(&draw) - 0.5f) * 0.12f * style->crooked;
 			shingle->tone = 1.0f + style->tones * (drystone_next(&draw) + drystone_next(&draw) - 1.0f) * 1.6f;
 			shingle->warm = drystone_next(&draw) - 0.5f;
 			shingle->lift = 0.004f * drystone_next(&draw) * drystone_next(&draw);
 			shingle->lichen = drystone_next(&draw) < style->lichen ? 0.35f + 0.65f * drystone_next(&draw) : 0.0f;
-			shingle->splits = (int)(drystone_next(&draw) * drystone_next(&draw) * 5.0f);
-			shingle->splits = shingle->splits > SHINGLE_SPLITS_MAX ? SHINGLE_SPLITS_MAX : shingle->splits;
-			for (int k = 0; k < SHINGLE_SPLITS_MAX; k++)
+			// (few the dark ones; nearly all the big ones)
+			shingle->splits = style->splits > 4 ? (int)((0.35f + 0.65f * drystone_next(&draw)) * (float)style->splits * fminf(wide / style->width, 1.3f))
+				: (int)(drystone_next(&draw) * drystone_next(&draw) * 5.0f);
+			shingle->splits = shingle->splits > style->splits ? style->splits : shingle->splits;
+			for (int k = 0; k < style->splits; k++)
 			{
 				shingle->split_at[k] = (0.12f + 0.76f * drystone_next(&draw)) * wide;
-				shingle->split_long[k] = (0.25f + 1.1f * drystone_next(&draw)) * roof->row;
+				shingle->split_long[k] = (0.25f + 1.1f * drystone_next(&draw)) * roof->row * style->split_long * (style->splits > 4 && k % 4 == 0 ? 2.2f : 1.0f);
 				shingle->split_open[k] = 0.0003f + 0.0012f * drystone_next(&draw) * drystone_next(&draw);
 			}
 			shingle->notch_at = drystone_next(&draw) * wide;
@@ -6865,6 +6881,22 @@ static void shingle_lay(shingle_roof_t *roof, const shingle_style_t *style, floa
 			shingle->seed = seed + 40000u + (uint32_t)(r * SHINGLES_A_ROW_MAX + i) * 37u;
 		}
 	}
+}
+
+// A thick end broken off fiber bundle by fiber bundle: each a step of its
+// own, two or three fingers of them (-0.5..0.5)
+static float shingle_torn(float along, uint32_t seed)
+{
+	float at = along / 0.017f + 0.45f * cell_noise(along / 0.03f + 100.0f, 9.5f, 300, seed + 4u) + 50.0f;
+	int bundle = (int)floorf(at);
+	float into = at - (float)bundle;
+	float here = hash_unit(bundle, 1, seed + 5u);
+	float next = hash_unit(bundle + 1, 1, seed + 5u);
+
+	// (most of them even, some shorter)
+	here = here * here;
+	next = next * next;
+	return 0.5f - mix_float(here, next, smooth_step(0.86f, 1.0f, into));
 }
 
 // The shingle of a row at x, y (y down from the row's line, its ends'; so
@@ -6896,7 +6928,7 @@ static const shingle_t *shingle_at(const shingle_roof_t *roof, int row, float x,
 			continue;
 		}
 		end = shingle->drop + shingle->drop_slope * (along - 0.5f * wide)
-			+ 0.0014f * cell_noise(along / 0.009f + 200.0f, 0.5f, 400, shingle->seed + 1u) + 0.0010f * cell_noise(along / 0.0025f + 200.0f, 0.5f, 800, shingle->seed + 2u);
+			+ (roof->style->end_face > 0.0f ? roof->style->ragged * shingle_torn(along, shingle->seed) : roof->style->ragged * cell_noise(along / 0.009f + 200.0f, 0.5f, 400, shingle->seed + 1u)) + 0.0010f * cell_noise(along / 0.0025f + 200.0f, 0.5f, 800, shingle->seed + 2u);
 		if (shingle->notch_wide > 0.0f)
 		{
 			float off = fabsf(along - shingle->notch_at - 0.12f * y) / shingle->notch_wide;
@@ -6919,6 +6951,51 @@ static const shingle_t *shingle_at(const shingle_roof_t *roof, int row, float x,
 		return shingle;
 	}
 	return NULL;
+}
+
+// A big shingle's wood: gray brown, bleached to silver along some fibers,
+// amber where the rain has not washed the resin out; torn fibers with
+// their shades; its end's own face seen from below, in broken facets
+static void shingle_two_toned(const shingle_style_t *style, const shingle_t *shingle, float gx, float gy, float u, float v, float along, float end,
+	float light, float meters, uint32_t seed, float color_out[3], float *height)
+{
+	uint32_t own = shingle->seed & 63u;
+	float bend = 0.0030f * tiling_fractal(u, v, 9, 2, 0.5f, seed + 31u);
+	float gu = gx + bend;
+	float broad = stretched_noise(gu, gy, (int)roundf(meters / 0.045f), (int)roundf(meters / 0.40f), 2, 200u + own);
+	float strands = stretched_noise(gu, gy, (int)roundf(meters / 0.012f), (int)roundf(meters / 0.22f), 3, 300u + own);
+	float fine = stretched_noise(gu, gy, (int)roundf(meters / 0.0045f), (int)roundf(meters / 0.075f), 2, 400u + own);
+	float rough = tiling_fractal(u, v, (int)roundf(meters / 0.010f), 3, 0.75f, seed + 32u);
+	float stain = tiling_fractal(u, v, 7, 3, 0.6f, seed + 33u);
+	// (cracks between fibers: where a noise drawn out along them passes
+	// nought, long wandering lines; here and there, not everywhere)
+	float line_a = stretched_noise(gu, gy, (int)roundf(meters / 0.022f), (int)roundf(meters / 0.34f), 2, 500u + own);
+	float line_b = stretched_noise(gu, gy, (int)roundf(meters / 0.012f), (int)roundf(meters / 0.20f), 2, 600u + own);
+	float where = smooth_step(-0.10f, 0.30f, stretched_noise(gu, gy, (int)roundf(meters / 0.05f), (int)roundf(meters / 0.10f), 2, 700u + own));
+	float shade = fmaxf((1.0f - smooth_step(0.0f, 0.075f, fabsf(line_a))) * where, 0.65f * (1.0f - smooth_step(0.0f, 0.085f, fabsf(line_b))) * (1.0f - 0.6f * where));
+	// (and the edge beside each, lit)
+	float lit = smooth_step(0.05f, 0.11f, line_a) * (1.0f - smooth_step(0.11f, 0.22f, line_a)) * where;
+	float amber = smooth_step(-0.05f, 0.55f, 0.55f * broad + 0.65f * strands + 0.35f * stain + 0.35f * shingle->warm);
+	float silver = smooth_step(-0.05f, 0.50f, -0.45f * broad + 0.85f * strands + 0.4f * fine - 0.30f * stain - 0.25f * shingle->warm);
+	float value = shingle->tone * (1.0f + 0.20f * strands + 0.27f * fine + 0.26f * rough + 0.14f * stain + 0.12f * lit);
+	float chip = cell_noise(along / 0.014f + 200.0f, 3.5f, 400, shingle->seed + 21u);
+	float face_top = style->end_face * (0.85f + 0.4f * chip);
+	float face = 1.0f - smooth_step(face_top - 0.0012f, face_top + 0.0012f, end);
+
+	// (amber shows most along the end, where the wood drinks)
+	amber = clamp_unit(amber + 0.40f * expf(-fmaxf(end - face_top, 0.0f) / 0.025f) * smooth_step(-0.2f, 0.3f, broad + rough));
+	value *= 1.0f - 0.40f * shade;
+	for (int k = 0; k < 3; k++)
+	{
+		float color = mix_float(style->color[k] * 1.04f, style->silver[k], 0.62f * silver);
+
+		color = mix_float(color, style->amber[k], 0.62f * amber) * fmaxf(value, 0.25f);
+		// (the upper edge of the end catches the light, its face is in shade)
+		color *= 1.0f + 0.22f * expf(-fabsf(end - face_top - 0.003f) / 0.004f) * (1.0f - face);
+		color = mix_float(color, style->color[k] * (k == 0 ? 0.74f : (k == 1 ? 0.68f : 0.60f)) * (0.70f + 0.6f * chip + 0.5f * fine) * (0.55f + 0.45f * smooth_step(0.0f, 0.010f, end)), face);
+		color_out[k] = color * light;
+	}
+	*height += 0.0011f * strands + 0.0012f * fine + 0.0005f * rough - 0.0016f * shade - 0.35f * style->thick * face * (1.0f - end / fmaxf(face_top, 0.001f));
 }
 
 static void shingle_sample(const shingle_roof_t *roof, float x, float y, float *height_out, float color_out[3], float *roughness_out)
@@ -6975,6 +7052,7 @@ static void shingle_sample(const shingle_roof_t *roof, float x, float y, float *
 		float lichen = 0.0f;
 		float value;
 		float above;
+		bool in_gap = true;            // (between two of the row above)
 
 		for (int k = 0; k < shingle->splits; k++)
 		{
@@ -7011,17 +7089,28 @@ static void shingle_sample(const shingle_roof_t *roof, float x, float y, float *
 			if (shingle_at(roof, row - k, x, -0.02f, &off_along, &off_side, &off_end) != NULL)
 			{
 				above = fmaxf(to_line - (off_end - 0.02f), 0.0f);
+				in_gap = k > 1;
 				break;
 			}
 		}
 		if (under == 0)
 		{
-			light *= 1.0f - 0.80f * expf(-(above / 0.0045f) * (above / 0.0045f)) - 0.30f * expf(-above / 0.018f) * (1.0f - expf(-(above / 0.0045f) * (above / 0.0045f)));
+			float close = 0.0045f * style->thick / 0.008f;
+			float dark = expf(-(above / close) * (above / close));
+
+			light *= 1.0f - 0.80f * dark - 0.30f * expf(-above / (4.0f * close)) * (1.0f - dark);
 		}
 		else
 		{
 			// (down between two of them)
 			light *= under == 1 ? 0.16f : 0.07f;
+		}
+		if (style->end_face > 0.0f && under == 0)
+		{
+			// (thick ones: a deeper shade, and where the row above has a
+			// gap, in it)
+			light *= 1.0f - 0.34f * expf(-above / 0.045f);
+			light *= in_gap ? 1.0f - 0.65f * expf(-fmaxf(y - (float)row * roof->row, 0.0f) / 0.035f) : 1.0f;
 		}
 		light *= 1.0f - 0.80f * open;
 		light *= 1.0f - 0.55f * (1.0f - smooth_step(0.0f, 0.0030f, side));
@@ -7033,6 +7122,10 @@ static void shingle_sample(const shingle_roof_t *roof, float x, float y, float *
 			color_out[k] = mix_float(color_out[k], style->lichen_color[k] * (0.85f + 0.3f * dust), 0.42f * lichen);
 			// (and its pale crusts, few and small)
 			color_out[k] = mix_float(color_out[k], 0.66f - 0.05f * (float)k, 0.55f * smooth_step(1.12f, 1.30f, lichen + 0.60f * dust + 0.5f * weather)) * light;
+		}
+		if (style->end_face > 0.0f)
+		{
+			shingle_two_toned(style, shingle, gx, gy, u, v, along, end, light, meters, roof->seed, color_out, &height);
 		}
 		*roughness_out = clamp_unit(0.86f + 0.05f * fibers + 0.06f * lichen);
 	}
@@ -11578,7 +11671,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle)\n", kind);
 			return 1;
 		}
 	}
