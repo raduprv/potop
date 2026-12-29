@@ -148,6 +148,9 @@
 //   hewn_log_dark  a hewn log's face, the grain across the picture: the ax's
 //           long scoops, dark, their crests rubbed gray (2.7 m; --house
 //           hewn_log_dark hewn_log_dark)
+//   forged_iron  iron drawn out under the hammer: its dents, the black
+//           scale split along the bar, rust, gray where the scale is off
+//           (0.5 m; --house forged_iron forged_iron)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -226,6 +229,7 @@ typedef struct
 	float *color;
 	float *roughness;                  // 0 a mirror .. 1 matte
 	float *mask;                       // an overlay's (snow): in what order it shows (NAME_mask.png; NULL: none)
+	float *metal;                      // how much bare metal it is, 0..1 (the _arm's blue; NULL: none of it)
 } field_t;
 
 // ---------------------------------------------------------------------------
@@ -461,6 +465,7 @@ static bool field_create(field_t *field, int size, float meters)
 	field->color = calloc((size_t)size * (size_t)size * 3, sizeof(float));
 	field->roughness = calloc((size_t)size * (size_t)size, sizeof(float));
 	field->mask = NULL;
+	field->metal = NULL;
 	if (field->height == NULL || field->color == NULL || field->roughness == NULL)
 	{
 		free(field->height);
@@ -478,6 +483,7 @@ static void field_destroy(field_t *field)
 	free(field->color);
 	free(field->roughness);
 	free(field->mask);
+	free(field->metal);
 }
 
 // The whole field's roughness one value (each kind's ground, before its
@@ -820,7 +826,7 @@ static bool write_field(const field_t *field, const char *data_directory, const 
 
 				arm[i * 3 + 0] = to_byte(1.0f - 0.4f * (1.0f - expf(-under)));
 				arm[i * 3 + 1] = to_byte(field->roughness[i]);
-				arm[i * 3 + 2] = 0;
+				arm[i * 3 + 2] = field->metal != NULL ? to_byte(field->metal[i]) : 0;
 			}
 			snprintf(path, sizeof(path), "%s/%s/%s_arm.png", data_directory, folder, name);
 			ok = ok && write_png(path, size, 3, arm);
@@ -7802,6 +7808,171 @@ static bool make_hewn(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// Forged iron (0.5 m), the bar drawn out across the picture: the hammer's
+// dents overlapping, the black scale split and lifted in thin lines along
+// it, rust here and there, a few patches where the scale has come off.
+// After a photograph
+
+#define IRON_BARE_PATCHES 5
+
+// The hammer's dents: bowls longer along the bar than across it; the
+// deepest at each point is the surface, so they meet in sharp ridges. Its
+// height (0 a bowl's floor, about 1 its rim), where in its bowl the point is
+// (down it, -1..1) and the bowl's own number
+static float iron_dents(float u, float v, int across, int down, uint32_t seed, float *below, float *own)
+{
+	float cx = u * (float)across;
+	float cy = v * (float)down;
+	int ix = (int)floorf(cx);
+	int iy = (int)floorf(cy);
+	float lowest = 1e9f;
+
+	for (int dy = -2; dy <= 2; dy++)
+	{
+		for (int dx = -2; dx <= 2; dx++)
+		{
+			int gx = wrap_index(ix + dx, across);
+			int gy = wrap_index(iy + dy, down);
+			float ox = cx - ((float)(ix + dx) + 0.5f + (hash_unit(gx, gy, seed) - 0.5f) * 0.95f);
+			float oy = cy - ((float)(iy + dy) + 0.5f + (hash_unit(gx, gy, seed + 1u) - 0.5f) * 0.95f);
+			float wide = 0.8f + 0.7f * hash_unit(gx, gy, seed + 2u);
+			float bowl = (ox * ox + oy * oy) / (wide * wide) + 0.35f * hash_unit(gx, gy, seed + 3u);
+
+			if (bowl < lowest)
+			{
+				lowest = bowl;
+				*below = oy / wide;
+				*own = hash_unit(gx, gy, seed + 4u);
+			}
+		}
+	}
+	return lowest;
+}
+
+static bool make_forged_iron(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	uint32_t seed = settings->seed * 6151u + 11u;
+	uint32_t draw = seed + 31u;
+	float bare_patches[IRON_BARE_PATCHES][4];
+
+	field->metal = malloc((size_t)size * (size_t)size * sizeof(float));
+	if (field->metal == NULL)
+	{
+		return false;
+	}
+	// (in shares of the picture: where, half as long, half as high)
+	for (int k = 0; k < IRON_BARE_PATCHES; k++)
+	{
+		bare_patches[k][0] = drystone_next(&draw);
+		bare_patches[k][1] = ((float)k + 0.1f + 0.8f * drystone_next(&draw)) / (float)IRON_BARE_PATCHES;
+		bare_patches[k][2] = 0.026f + 0.050f * drystone_next(&draw) * drystone_next(&draw);
+		bare_patches[k][3] = bare_patches[k][2] * (0.35f + 0.2f * drystone_next(&draw));
+	}
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float u = ((float)x + 0.5f) / (float)size;
+			float v = ((float)y + 0.5f) / (float)size;
+			float wander = tiling_fractal(u, v, 22, 4, 0.6f, seed + 1u);
+			float warp_u = u + 0.022f * wander;
+			float warp_v = v + 0.016f * tiling_fractal(u, v, 14, 5, 0.6f, seed + 2u);
+			float below = 0.0f;
+			float own = 0.0f;
+			float small_below = 0.0f;
+			float small_own = 0.0f;
+			float dents = iron_dents(warp_u, warp_v, 7, 13, seed + 3u, &below, &own);
+			float small_dents = iron_dents(warp_u, warp_v, 13, 25, seed + 13u, &small_below, &small_own);
+			float mottle = tiling_fractal(u, v, 9, 5, 0.6f, seed + 21u);
+			float brown = tiling_fractal(u, v, 12, 5, 0.62f, seed + 22u);
+			float grit = tiling_fractal(u + 0.35f * (warp_u - u), v + 0.35f * (warp_v - v), 210, 3, 0.95f, seed + 23u);
+			float fibers = staggered_noise(u, v + 0.2f * (warp_v - v), 18, 130, 3, seed + 24u);
+			float crust = tiling_fractal(u, v, 60, 5, 0.72f, seed + 25u);
+			float pale_line = 0.0f;
+			float dark_line = 0.0f;
+			float lifted = 0.0f;
+			float bare = 0.0f;
+			float rust;
+			float pits;
+			float face;
+			float value;
+
+			// The scale's splits: lines along the bar, each only in
+			// stretches; a pale lip and the dark gap under it
+			for (int k = 0; k < 3; k++)
+			{
+				static const int row_counts[3] = { 23, 47, 90 };
+				static const float strengths[3] = { 1.0f, 0.75f, 0.5f };
+				uint32_t own_seed = seed + 60u + (uint32_t)k * 40u;
+				float rows = (float)row_counts[k];
+				float at = v * rows + 0.55f * stretched_noise(u, v, 5, 9, 4, own_seed) + 0.0045f * rows * tiling_fractal(u, v, 40, 4, 0.7f, own_seed + 5u);
+				float down = (at - floorf(at) - 0.5f) / rows * meters;   // meters under the line
+				int row = wrap_index((int)floorf(at), row_counts[k]);
+				float run = u * 5.0f + hash_unit(row, 3, own_seed) * 5.0f;
+				float shown = tiling_noise(run / 5.0f - floorf(run / 5.0f), ((float)row + 0.5f) / rows, 8, 0, own_seed + 7u)
+					+ 0.5f * tiling_noise(u, v, 34, 0, own_seed + 8u) + 0.60f * stretched_noise(u, v, 4, 9, 3, seed + 55u);
+				float there = smooth_step(0.10f, 0.50f, shown) * strengths[k] * clamp_unit(0.90f + 1.3f * grit + 1.3f * crust);
+				float thin = fmaxf(0.00028f, 0.75f * meters / (float)size);
+
+				pale_line = fmaxf(pale_line, there * expf(-(down + thin) * (down + thin) / (thin * thin)));
+				dark_line = fmaxf(dark_line, there * expf(-(down - 1.2f * thin) * (down - 1.2f * thin) / (2.2f * thin * thin)));
+				lifted += there * (down < 0.0f ? expf(down / 0.0035f) : 0.0f);
+			}
+			for (int k = 0; k < IRON_BARE_PATCHES; k++)
+			{
+				float off_x = wrap_difference(bare_patches[k][0], u, 1.0f) / bare_patches[k][2];
+				float off_y = wrap_difference(bare_patches[k][1], v, 1.0f) / bare_patches[k][3];
+				float out = sqrtf(off_x * off_x + off_y * off_y);
+
+				if (out < 2.5f)
+				{
+					bare = fmaxf(bare, 1.0f - smooth_step(0.75f, 1.05f, out + 1.6f * crust + 0.9f * wander + 0.9f * fibers + 0.7f * grit));
+				}
+			}
+			// (rust in crumbs, crowded in a few places)
+			rust = smooth_step(0.34f, 0.66f, 0.9f * tiling_fractal(u, v, 40, 5, 0.65f, seed + 31u) + 1.5f * (tiling_fractal(u, v, 6, 3, 0.55f, seed + 32u) - 0.12f)) * (1.0f - bare);
+			pits = smooth_step(0.42f, 0.58f, tiling_fractal(u, v, 38, 3, 0.55f, seed + 33u));
+			// A dent's lower side faces the light, its upper one lies in the
+			// ridge's shade
+			face = 0.75f * below * smooth_step(0.0f, 0.7f, dents) + 0.40f * small_below * smooth_step(0.0f, 0.8f, small_dents);
+			value = 1.0f + 0.42f * face + 0.18f * (own - 0.5f) + 0.14f * (small_own - 0.5f) + 0.22f * mottle + 0.62f * grit + 0.24f * fibers + 0.24f * crust;
+			value += 0.26f * fminf(lifted, 1.0f) * (0.6f + fibers);
+			value *= 1.0f - 0.25f * pits;
+			for (int k = 0; k < 3; k++)
+			{
+				static const float blue[3] = { 0.99f, 1.03f, 1.10f };
+				static const float umber[3] = { 1.03f, 0.98f, 0.94f };
+				static const float lip[3] = { 0.47f, 0.43f, 0.41f };
+				static const float bare_color[3] = { 0.445f, 0.405f, 0.375f };
+				static const float rust_color[3] = { 0.42f, 0.25f, 0.16f };
+				float cool = smooth_step(-0.35f, 0.40f, 0.5f * face + 0.4f * mottle - 0.5f * brown + 0.20f * crust + 0.2f * grit);
+				float color = settings->color[k] * mix_float(umber[k], blue[k], cool) * fmaxf(value, 0.3f);
+
+				color = mix_float(color, bare_color[k] * (1.0f + 0.8f * grit + 0.9f * crust), 0.68f * bare);
+				color = mix_float(color, rust_color[k] * (1.0f + 0.9f * grit + 1.1f * crust), 0.62f * rust);
+				color *= 1.0f - 0.38f * dark_line;
+				color = mix_float(color, lip[k], 0.72f * pale_line);
+				field->color[index * 3 + k] = color;
+			}
+			field->height[index] = meters * (0.0045f * dents + 0.0016f * small_dents) + 0.00035f * fminf(lifted, 1.5f) - 0.0006f * dark_line - 0.0004f * bare
+				+ 0.00016f * crust + 0.00009f * grit + 0.00025f * rust - 0.0004f * pits;
+			field->roughness[index] = clamp_unit(0.62f - 0.10f * bare + 0.28f * rust + 0.16f * grit + 0.10f * crust - 0.06f * pale_line - 0.08f * face);
+			// (the scale half a metal to the eye; rust none)
+			field->metal[index] = clamp_unit((0.5f + 0.3f * bare + 0.2f * pale_line) * (1.0f - rust));
+		}
+	}
+	bake_light(field, settings->baked_light * 0.25f);
+	sharpen_color(field, (int)fminf(fmaxf(0.0015f / (meters / (float)size), 3.0f), 16.0f), 0.35f);
+	sharpen_color(field, 1, 1.3f);
+	match_average(field, settings->color);
+	return true;
+}
+
 static bool make_bark_cypress(const texture_settings_t *settings, field_t *field)
 {
 	int size = field->size;
@@ -12261,6 +12432,7 @@ int main(int argument_count, char **arguments)
 			{ "deadwood", 0.4f, { 0.62f, 0.60f, 0.56f } },
 			{ "bark_beech", 1.0f, { 0.56f, 0.56f, 0.53f } },
 			{ "rotten_wood", 0.5f, { 0.42f, 0.25f, 0.14f } },
+			{ "forged_iron", 0.5f, { 0.212f, 0.207f, 0.211f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -12301,7 +12473,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron)\n", kind);
 			return 1;
 		}
 	}
@@ -12551,6 +12723,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_bark_sampled(&settings, &field, cactus_pad_sample, 0.002f, 0.1f);
 	}
+	else if (strcmp(kind, "forged_iron") == 0)
+	{
+		ok = make_forged_iron(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -12582,7 +12758,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
