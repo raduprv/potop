@@ -147,6 +147,7 @@ typedef enum
 {
 	CROWN_ROUND,                        // widest a little above the middle (oak, birch)
 	CROWN_CONE,                         // widest at the foot, to a point (spruce, fir)
+	CROWN_SPIRE,                        // a cone, fuller: soon wide under its top (an old spruce)
 	CROWN_COLUMN,                       // about as wide all the way, rounded at the top (thuja, juniper)
 	CROWN_DOME                          // a bare trunk, the crown high and wide (pine)
 } crown_t;
@@ -189,6 +190,16 @@ typedef struct
 	float twig_meters;                  // a finest branch longer than this has twigs one after the other along it (0: one)
 	bool twig_curved;                   // one card each, arched across, drooping, a little twisted (add_curved_twig) instead of two crossed
 	bool branch_cards;                  // the finest branches are whole boughs, each a picture of one seen from above, along it (add_branch_card)
+	// The finest branches a big spruce's boughs (add_hanging_twigs): the
+	// twig pictures (of whole boughs, not of a hand's length) out to both
+	// sides of them and bent down, and hanging under them all along, this
+	// many to a meter (0: no)
+	float hanging_twigs;
+	// The trunk's branches turned up by this many degrees at its top (less
+	// and less down it), and as long as they are by chance: this much more
+	// or less (0: as little as any tree's)
+	float rise_at_top;
+	float uneven;
 	// Each twig a small spray of real shoots (a pine's): a leader and shoots
 	// round it, each a thin bark tube with its needles in open cones round
 	// it, the shoot through their middles (the twig picture: needles
@@ -405,6 +416,23 @@ static const plant_kind_t kinds[] =
 		.fork_height = 0.4f, .extra_stem_chance = 0.02f, .gnarl = 0.03f, .kinks = 0.0f, .lean_length = 0.3f, .straighten = 0.8f,
 		.moss = 0.50f, .tips = 1.00f, .autumn_colors = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, .autumn = 0.0f, .falls = false,
 		.snow_sag = 0.060f,
+	},
+	{
+		// Molid, an old one: a tall narrow ragged cone down to the ground;
+		// its boughs bent down and up again at their tips, their twigs
+		// hanging from them in curtains; the top ones short and reaching up.
+		// Its twig pictures: potop_twig's spruce_bough
+		.name = "norway_spruce", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 20.0f, .stems = 1, .stem_lean_degrees = 1.0f,
+		.levels = 1, .trunk_radius_ratio = 0.0135f, .taper = 0.15f, .trunk_taper = 0.06f, .bend = 0.05f, .crown_start = 0.08f,
+		.children = { 160, 0, 0 }, .length_ratio = { 0.205f, 0.0f, 0.0f }, .down_degrees = { 96.0f, 0.0f, 0.0f },
+		.down_spread_degrees = 9.0f, .reach = { 0.0f, 0.0f, 0.0f }, .child_radius_ratio = 0.3f, .crown = CROWN_SPIRE,
+		.child_start = 0.05f, .leaves_per_branch = 5, .leaf_size = 0.45f,
+		.twig_scale = 1.0f, .side_twigs = 0.0f, .tip_twig = false, .twig_flat = 0.35f, .hanging_twigs = 6.0f, .rise_at_top = 45.0f, .uneven = 0.4f,
+		.fruit_hang = FRUIT_DOWN, .fruit_zone = FRUIT_TOP,
+		.droop = 0.075f, .tip_lift = 0.7f, .collar = 0.1f, .root_flare = 0.5f, .leaves_from = 0.0f, .trunk_upright = 1.0f,
+		.fork_height = 0.4f, .extra_stem_chance = 0.0f, .gnarl = 0.05f, .kinks = 0.0f, .lean_length = 0.3f, .straighten = 0.8f,
+		.moss = 0.50f, .tips = 1.00f, .autumn_colors = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } }, .autumn = 0.0f, .falls = false,
+		.snow_sag = 0.070f,
 	},
 	{
 		// Brad of whole boughs: the fir's tiers, each bough out of the trunk
@@ -2819,7 +2847,7 @@ static float smooth_step(float low, float high, float value)
 // How a branch is shaped besides its bend and reach (plant_kind_t: droop,
 // tip_lift; flare: its foot swelling, the collar or the trunk's roots;
 // gnarl, kinks; the trunk's lean and knob)
-#define MAX_KINKS 100
+#define MAX_KINKS 200
 #define THINNEST_BRANCH_RADIUS 0.002f
 
 typedef struct
@@ -4890,6 +4918,66 @@ static void bake_snow(plant_t *plant, const atlas_t *atlas)
 	free(boxes);
 }
 
+// A big spruce's bough's twigs (kind hanging_twigs): in turn one out to its
+// left, one to its right, both forward and bent down over their length, and
+// one hanging under it; the longer the bough and the nearer its foot the
+// longer, and one on at its tip. Each one card, a sideways one in two
+// pieces
+static void add_hanging_twigs(plant_t *plant, const branch_t *branch)
+{
+	float per_meter = plant->twig_density > 0.0f ? plant->twig_density : plant->kind->hanging_twigs;
+	int count = (int)(branch->length * per_meter + 0.5f);
+	const vec3 down = { 0.0f, -1.0f, 0.0f };
+
+	count = count < 7 ? 7 : (count > 60 ? 60 : count);
+	for (int i = 0; i <= count; i++)
+	{
+		bool last = i == count;
+		float t = last ? 0.93f : 0.08f + 0.88f * ((float)i + random_between(0.1f, 0.9f)) / (float)count;
+		const cell_place_t *place = &plant->twigs[random_index(plant->twig_count)];
+		float size = plant->twig_size > 0.0f ? plant->twig_size : fminf(0.45f + 0.25f * branch->length * (1.0f - 0.6f * t), 1.35f);
+		float length = size * random_between(0.75f, 1.2f) * plant->kind->twig_scale;
+		vec3 point;
+		vec3 heading;
+		float radius;
+		vec3 side;
+		vec3 normal;
+
+		branch_at(branch, t, &point, &heading, &radius);
+		if (!foliage_here(plant, point))
+		{
+			continue;
+		}
+		side = cross(v3(0.0f, 1.0f, 0.0f), heading);
+		side = dot(side, side) > 0.03f ? normalized(side) : rotated(perpendicular(heading), heading, random_between(0.0f, 2.0f * PI_F));
+		normal = crown_normal(plant, add(point, scale(heading, length * 0.3f)));
+		if (!last && i % 3 == 2)
+		{
+			// Hanging: its face any way round
+			vec3 way = normalized(add(add(down, scale(heading, random_between(0.1f, 0.6f))), scale(side, random_between(-0.45f, 0.45f))));
+			vec3 across = rotated(perpendicular(way), way, random_between(0.0f, PI_F));
+
+			add_picture(&plant->mesh, point, way, across, length * 0.9f, normal, place);
+		}
+		else
+		{
+			float turned = last ? random_between(-0.15f, 0.15f) : (i % 3 == 0 ? 1.0f : -1.0f) * random_between(0.6f, 1.25f);
+			vec3 out = normalized(add(add(heading, scale(side, turned)), scale(down, last ? 0.0f : random_between(0.05f, 0.45f))));
+			vec3 bent = normalized(add(out, scale(down, last ? 0.1f : random_between(0.35f, 0.8f))));
+			vec3 points[3];
+			vec3 across = cross(v3(0.0f, 1.0f, 0.0f), out);
+
+			across = dot(across, across) > 1e-3f ? normalized(across) : side;
+			across = rotated(across, out, random_between(-0.5f, 0.5f));
+			points[0] = point;
+			points[1] = add(point, scale(out, length * 0.5f));
+			points[2] = add(points[1], scale(bent, length * 0.5f));
+			add_strip(&plant->mesh, points, 3, across, length * place->aspect, normalized(add(normal, v3(0.0f, 0.35f, 0.0f))), place);
+		}
+	}
+	fruit_along(plant, branch->points[0], normalized(sub(branch->points[branch->count - 1], branch->points[0])), branch->length, 0.004f);
+}
+
 // Twigs for a finest branch as grown: one along it (from its foot to its
 // end), or, where it is longer than the kind's twig_meters (a willow's
 // whips), twigs one after the other along it, each the way it goes there
@@ -4908,7 +4996,7 @@ static void add_twigs_along(plant_t *plant, const branch_t *branch, int sides, f
 		return;
 	}
 
-	if (plant->twig_size > 0.0f || plant->twig_density > 0.0f)
+	if (plant->twig_size > 0.0f || plant->twig_density > 0.0f || plant->kind->hanging_twigs > 0.0f)
 	{
 		// (its own wood under them: a row of twigs is not one twig whose
 		// stem stands for the branch, they sit on it)
@@ -4944,6 +5032,11 @@ static void add_twigs_along(plant_t *plant, const branch_t *branch, int sides, f
 		// branches first, as their twigs stood for them; these hold twigs)
 		plant->mesh.bark_level = (uint8_t)(plant->kind->levels > 1 ? plant->kind->levels - 1 : 1);
 		add_tube(plant, &whip, 3, radius * 0.9f, MATERIAL_BARK);
+		if (plant->kind->hanging_twigs > 0.0f)
+		{
+			add_hanging_twigs(plant, branch);
+			return;
+		}
 		add_twig_row(plant, branch);
 		return;
 	}
@@ -5026,6 +5119,8 @@ static float crown_shape(const plant_t *plant, float t)
 	{
 		case CROWN_CONE:
 			return 0.2f + 1.0f * (1.0f - in_crown);
+		case CROWN_SPIRE:
+			return 0.18f + 0.95f * powf(1.0f - in_crown, 0.62f);
 		case CROWN_COLUMN:
 			// As wide all the way, rounded off in the top fifth
 			return in_crown < 0.8f ? 1.0f - 0.15f * in_crown : 0.88f * sqrtf(fmaxf(1.0f - (in_crown - 0.8f) / 0.2f, 0.0f)) + 0.1f;
@@ -5345,6 +5440,14 @@ static void grow_branch_and_children(plant_t *plant, int level, vec3 start, vec3
 			continue;
 		}
 		branch_at(&branch, t, &point, &heading, &parent_radius);
+		if (level == 0 && kind->uneven > 0.0f)
+		{
+			child_length *= random_between(1.0f - kind->uneven, 1.0f + 0.5f * kind->uneven);
+		}
+		if (level == 0 && kind->rise_at_top > 0.0f)
+		{
+			down -= kind->rise_at_top * t * t * t * PI_F / 180.0f;
+		}
 		child_length *= level == 0 ? crown_shape(plant, (plant->trunk_u0 + (plant->trunk_u1 - plant->trunk_u0) * t)) : 1.0f - 0.6f * t;
 		child_direction = rotated(heading, child_axis[i], down);
 		if (plant->branch_flat > 0.0f)
@@ -13951,7 +14054,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	}
 	for (int k = 0; k < recipe->branch_levels && k < kind.levels; k++)
 	{
-		kind.children[k] = recipe->branches[k] < 0 ? 0 : (recipe->branches[k] < 100 ? recipe->branches[k] : 100);
+		kind.children[k] = recipe->branches[k] < 0 ? 0 : (recipe->branches[k] < MAX_KINKS ? recipe->branches[k] : MAX_KINKS);
 	}
 	if (recipe->branch_length > 0.0f)
 	{

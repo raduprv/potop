@@ -200,6 +200,7 @@ static const listed_twig_t listed_twigs[] =
 	{ "mountain_pine_needles", "pine_needles", 128, 3, 0 },
 	{ "fir", "spruce", 512, 3, 0 },
 	{ "norway_spruce", "norway_spruce", 512, 3, 0 },
+	{ "spruce_bough", "spruce_bough", 512, 3, 0 },
 	{ "thuja_fan", "thuja_fan", 512, 3, 0 },
 	{ "willow", "willow", 512, 3, 0 },
 	{ "cherry_leaves", "cherry_leaves", 512, 3, 0 },
