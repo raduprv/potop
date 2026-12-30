@@ -67,7 +67,7 @@ typedef struct
 	const char *name;                      // as WHAT names it
 	int stage;                             // all of a stage is done before the next begins
 	int most_at_once;                      // of its kind (0: as many as there are threads)
-	bool own_threads;                      // the tool uses the whole CPU by itself (else it is told to use one thread)
+	bool own_threads;                      // the tool uses the whole CPU by itself (else it is told how many threads to use: its share)
 } kind_t;
 
 static const kind_t kinds[KIND_COUNT] =
@@ -127,7 +127,6 @@ typedef struct
 {
 	job_t *jobs;
 	int job_count;
-	SDL_Environment *one_thread;           // the environment of the tools told to use one thread
 	SDL_Mutex *mutex;
 	SDL_Condition *changed;
 	int running[KIND_COUNT];
@@ -773,10 +772,32 @@ static bool check_tools(void)
 // ---------------------------------------------------------------------------
 // Doing it
 
+// How many threads a tool begun now is to use: one with as many jobs as the
+// CPU has threads or more, its share of them where fewer are left to run
+// beside each other (a texture made alone: all of them)
+static int threads_for(const job_t *job)
+{
+	int beside = 0;
+
+	SDL_LockMutex(maker.mutex);
+	for (int i = 0; i < maker.job_count; i++)
+	{
+		const job_t *other = &maker.jobs[i];
+
+		if ((other->state == JOB_WAITS || other->state == JOB_RUNS) && kinds[other->kind].stage == kinds[job->kind].stage)
+		{
+			beside++;
+		}
+	}
+	SDL_UnlockMutex(maker.mutex);
+	return beside > 0 && beside < options.job_count ? options.job_count / beside : 1;
+}
+
 // The tool run to its end; what it printed in said (to be freed)
 static bool run_job(const job_t *job, char **said)
 {
 	SDL_PropertiesID properties = SDL_CreateProperties();
+	SDL_Environment *environment = NULL;
 	SDL_Process *process;
 	int exit_code = -1;
 
@@ -785,7 +806,12 @@ static bool run_job(const job_t *job, char **said)
 	SDL_SetBooleanProperty(properties, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
 	if (!kinds[job->kind].own_threads)
 	{
-		SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, maker.one_thread);
+		char count[16];
+
+		snprintf(count, sizeof(count), "%d", threads_for(job));
+		environment = SDL_CreateEnvironment(true);
+		SDL_SetEnvironmentVariable(environment, "OMP_NUM_THREADS", count, true);
+		SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, environment);
 	}
 	if (job->folder != NULL)
 	{
@@ -793,6 +819,7 @@ static bool run_job(const job_t *job, char **said)
 	}
 	process = SDL_CreateProcessWithProperties(properties);
 	SDL_DestroyProperties(properties);
+	SDL_DestroyEnvironment(environment);
 	if (process == NULL)
 	{
 		*said = SDL_strdup(SDL_GetError());
@@ -1175,8 +1202,6 @@ int main(int argument_count, char **arguments)
 		}
 	}
 
-	maker.one_thread = SDL_CreateEnvironment(true);
-	SDL_SetEnvironmentVariable(maker.one_thread, "OMP_NUM_THREADS", "1", true);
 	maker.mutex = SDL_CreateMutex();
 	maker.changed = SDL_CreateCondition();
 	for (int i = 0; i < options.job_count; i++)
