@@ -388,12 +388,4 @@ static const char *const listed_animals[] =
 	"fox", "hare", "wolf", "deer", "stag", "bear", "cow", "cow_brown"
 };
 
-// What nothing makes yet, and the game asks for by name in its code
-// (not the decals' atlas: without its pictures the engine draws it itself,
-// engine/decals.c)
-static const char *const listed_unmade[] =
-{
-	"textures/moon.png"
-};
-
 #endif

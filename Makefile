@@ -271,13 +271,13 @@ build/miniz_implementation.o: CFLAGS += -w
 
 # Desktop tools: not part of the game, never shipped with it
 TOOLS = tools/potop_convert tools/potop_plant tools/plant_editor tools/potop_prop tools/prop_editor tools/house_editor tools/cloud_bake tools/potop_texture \
-	tools/potop_house tools/house_view tools/potop_module tools/potop_twig tools/wreck_export tools/potop_rock tools/potop_animal tools/actor_stage tools/make_assets
+	tools/potop_house tools/house_view tools/potop_module tools/potop_twig tools/potop_moon tools/wreck_export tools/potop_rock tools/potop_animal tools/actor_stage tools/make_assets
 
 tools: $(TOOLS)
 
 # Every asset made from its sources, those that are missing (see the top of
 # tools/make_assets.c; its options: make assets ASSETS="--list")
-ASSET_TOOLS = tools/make_assets tools/potop_texture tools/potop_twig tools/potop_animal tools/potop_rock tools/potop_prop tools/potop_plant tools/potop_house
+ASSET_TOOLS = tools/make_assets tools/potop_texture tools/potop_twig tools/potop_moon tools/potop_animal tools/potop_rock tools/potop_prop tools/potop_plant tools/potop_house
 .PHONY: assets
 assets: $(ASSET_TOOLS)
 	$(MAKE) -C side_projects/wrecking_ball wrecking_ball
@@ -353,6 +353,10 @@ tools/wreck_export: tools/wreck_export.c $(WRECK_BENCH_SOURCES) engine/wreck.c e
 # Conifers' twig pictures drawn from nothing (tools/potop_twig.c)
 tools/potop_twig: tools/potop_twig.c build/stb_implementation.o
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -O2 -fopenmp -Wno-format-truncation -Itools -o $@ tools/potop_twig.c build/stb_implementation.o -lm
+
+# The moon's map for the sky (tools/potop_moon.c)
+tools/potop_moon: tools/potop_moon.c build/stb_implementation.o
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -O2 -fopenmp -Itools -o $@ tools/potop_moon.c build/stb_implementation.o -lm
 
 # The BC7 encoder (tools/potop_plant's atlases), third party C
 build/bc7enc.o: third_party/bc7enc/bc7enc.c third_party/bc7enc/bc7enc.h | build

@@ -112,8 +112,9 @@ quarter moon gives a quarter of a full one's) and with its height; when
 it is down, or new, the stars give a little light from overhead, and the
 night is dark but for the fires and the lanterns. On the sky it is a ball
 `moon_size_degrees` wide (1.5; the real one is half a degree) with the
-real moon's map on it (`data/textures/moon.png`: NASA's LRO color in rgb,
-its heights in alpha, 512 x 256, public domain), lit from the side its
+moon's map on it (`data/textures/moon.png`: color in rgb, heights in
+alpha, 512 x 256; `tools/potop_moon` makes it, the seas and the great
+craters where the real one's are), lit from the side its
 phase says (Lommel-Seeliger, as the dust lights: the full moon a flat
 disc), the craters along the line between day and night shaded from the
 heights, the dark part faintly lit by the earth near new moon; behind the

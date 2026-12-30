@@ -2,7 +2,7 @@
 // houses' textures, the plants' pictures, the animals, the rocks, the
 // props, the plants, the houses, the buildings that break. It makes
 // nothing itself: it runs the other tools (tools/potop_texture, potop_twig,
-// potop_animal, potop_rock, potop_prop, potop_plant, potop_house, and
+// potop_moon, potop_animal, potop_rock, potop_prop, potop_plant, potop_house, and
 // WreckingBall), several at once, in an order in which each finds what it
 // needs.
 //
@@ -246,6 +246,12 @@ static void add_textures(void)
 		add_argument(job, house_pictures[i]);
 		snprintf(path, sizeof(path), "data/props/textures/%s.png", house_files[i]);
 		add_made(job, path);
+	}
+	{
+		job_t *moon = add_job(KIND_TEXTURE, "moon", "potop_moon");
+
+		add_argument(moon, "data/textures/moon.png");
+		add_made(moon, "data/textures/moon.png");
 	}
 	{
 		static const char *const names[] = { "roof_tile", "base_stone", "wall_stone", "thatch", "daub", "rubble" };
@@ -944,8 +950,8 @@ static void print_name(const char *name, int *column)
 	*column += length;
 }
 
-// The models data/objects.ini and data/actors.ini ask for, and the pictures
-// the engine does, that are not there and that nothing here makes
+// The models data/objects.ini asks for that are not there and that nothing
+// here makes
 static void print_unmade(const char *ini)
 {
 	int column = 0;
@@ -992,16 +998,7 @@ static void print_unmade(const char *ini)
 	{
 		printf("\n");
 	}
-	for (int i = 0; i < (int)SDL_arraysize(listed_unmade); i++)
-	{
-		char path[PATH_LENGTH];
 
-		snprintf(path, sizeof(path), "data/%s", listed_unmade[i]);
-		if (!tool_file_exists(path))
-		{
-			printf("No tool makes %s yet\n", path);
-		}
-	}
 }
 
 // The pictures the plants' and the houses' recipes name that are not there
