@@ -173,5 +173,7 @@ make_texture --house dung dung
 make_texture --house corn tile_corn
 # The forge's chimney
 make_texture --house smithy smithy_chimney
+# Granite: steps, padstones, millstones, the props' boulders
+make_texture --house granite_stone granite
 
 echo "Done: $data/textures"

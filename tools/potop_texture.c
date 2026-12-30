@@ -186,6 +186,8 @@
 //           (1.3 m; --house dung dung)
 //   corn    a crib's corn: husked ears heaped every way, their kernels in
 //           rows, stalks, silk (2.2 m; --house corn tile_corn)
+//   granite_stone  granite in the hand: a split block's crystals (1 m;
+//           --house granite_stone granite)
 //   smithy  a forge's old chimney: field stones and thin bricks built in
 //           round them, a rough crust, smoke (2.5 m; --house smithy
 //           smithy_chimney)
@@ -13827,6 +13829,151 @@ static bool make_smithy(const texture_settings_t *settings, field_t *field)
 }
 
 // ---------------------------------------------------------------------------
+// Granite in the hand (1 m): a rough split block's skin, for steps,
+// padstones, millstones and boulders: its crystals grown into one another
+// (feldspar white and pinkish, a few of them big; quartz gray and glassy;
+// mica black, in flocks), each broken off at its own slant; the hollows a
+// little grimy, rust about the mica. No joints and nothing that stands out:
+// it repeats, and lies on small things from every side
+
+typedef struct
+{
+	float color[3];
+	float height;                      // meters
+	float roughness;
+} granite_point_t;
+
+static granite_point_t granite_stone_sample(float u, float v, float meters, uint32_t seed)
+{
+	static const float white[3] = { 0.750f, 0.730f, 0.690f };
+	static const float pink[3] = { 0.720f, 0.630f, 0.565f };
+	static const float quartz[3] = { 0.500f, 0.488f, 0.470f };
+	static const float mica[3] = { 0.150f, 0.145f, 0.145f };
+	granite_point_t point;
+	float push = 0.0032f / meters;
+	float fine_push = 0.0011f / meters;
+	float wander_u = push * tiling_fractal(u, v, smithy_period(meters, 0.007f), 2, 0.5f, seed + 1u) + fine_push * tiling_fractal(u, v, smithy_period(meters, 0.0018f), 2, 0.6f, seed + 2u);
+	float wander_v = push * tiling_fractal(u, v, smithy_period(meters, 0.007f), 2, 0.5f, seed + 3u) + fine_push * tiling_fractal(u, v, smithy_period(meters, 0.0018f), 2, 0.6f, seed + 4u);
+	cells_t crystal = tiling_cells(u + wander_u, v + wander_v, smithy_period(meters, 0.0052f), 0.95f, seed + 5u);
+	cells_t great = tiling_cells(u + 0.7f * wander_u, v + 0.7f * wander_v, smithy_period(meters, 0.021f), 0.90f, seed + 6u);
+	cells_t flake = tiling_cells(u + 0.6f * wander_v, v + 0.6f * wander_u, smithy_period(meters, 0.0046f), 0.95f, seed + 7u);
+	float flock = tiling_fractal(u, v, smithy_period(meters, 0.022f), 3, 0.55f, seed + 8u);
+	float broad = tiling_fractal(u, v, smithy_period(meters, 0.20f), 3, 0.5f, seed + 9u);
+	float pick = hash_unit(crystal.cell_x, crystal.cell_y, seed + 10u) + 0.10f * broad;
+	float shade = 0.86f + 0.28f * hash_unit(crystal.cell_x, crystal.cell_y, seed + 11u);
+	float slant_x = hash_unit(crystal.cell_x, crystal.cell_y, seed + 12u) - 0.5f;
+	float slant_y = hash_unit(crystal.cell_x, crystal.cell_y, seed + 13u) - 0.5f;
+	float slant = (crystal.from_x * slant_x + crystal.from_y * slant_y) * 0.0024f;
+	float cloudy = tiling_fractal(u, v, smithy_period(meters, 0.0030f), 3, 0.6f, seed + 14u);
+	float seam = 1.0f - smooth_step(0.0f, 0.14f, crystal.second - crystal.nearest);
+	const float *mineral = pick < 0.36f ? white : (pick < 0.68f ? quartz : pink);
+	bool glassy = mineral == quartz;
+	float lie = 2.0f * PI_F * hash_unit(great.cell_x, great.cell_y, seed + 15u);
+	float great_x = great.from_x * cosf(lie) + great.from_y * sinf(lie);
+	float great_y = -great.from_x * sinf(lie) + great.from_y * cosf(lie);
+	float great_in = 0.0f;
+	float flake_lie = 2.0f * PI_F * hash_unit(flake.cell_x, flake.cell_y, seed + 16u);
+	float flake_x = flake.from_x * cosf(flake_lie) + flake.from_y * sinf(flake_lie);
+	float flake_y = -flake.from_x * sinf(flake_lie) + flake.from_y * cosf(flake_lie);
+	float dark = 0.0f;
+	// The break: scallops a few centimeters over, crumbled at their edges
+	float swell = tiling_fractal(u, v, smithy_period(meters, 0.11f), 3, 0.5f, seed + 17u);
+	float scallop = fabsf(tiling_fractal(u, v, smithy_period(meters, 0.050f), 4, 0.55f, seed + 18u));
+	float hollow;
+	float rust;
+
+	for (int k = 0; k < 3; k++)
+	{
+		point.color[k] = mineral[k] * shade * (1.0f + (glassy ? 0.16f : 0.09f) * cloudy) * (1.0f - 0.14f * seam);
+	}
+	point.roughness = glassy ? 0.56f : 0.80f;
+	point.height = slant + (glassy ? -0.00012f : 0.00012f) - 0.00022f * seam;
+	// The great feldspars: blocky, with a paler rim
+	if (hash_unit(great.cell_x, great.cell_y, seed + 19u) < 0.20f)
+	{
+		float size = 0.24f + 0.17f * hash_unit(great.cell_x, great.cell_y, seed + 20u);
+		float out = fmaxf(fabsf(great_x) / size, fabsf(great_y) / (size * (0.50f + 0.35f * hash_unit(great.cell_x, great.cell_y, seed + 21u))));
+		float own = 0.92f + 0.16f * hash_unit(great.cell_x, great.cell_y, seed + 22u);
+		float rim = smooth_step(0.70f, 0.95f, out);
+
+		great_in = 1.0f - smooth_step(0.96f, 1.04f, out);
+		for (int k = 0; k < 3; k++)
+		{
+			float face = mix_float(pink[k], white[k], 0.35f + 0.5f * rim) * 1.04f * own * (1.0f + 0.07f * cloudy);
+
+			point.color[k] = mix_float(point.color[k], face, great_in);
+		}
+		point.height = mix_float(point.height, 0.00025f + 0.0011f * (great_x * (hash_unit(great.cell_x, great.cell_y, seed + 23u) - 0.5f)), great_in);
+		point.roughness = mix_float(point.roughness, 0.74f, great_in);
+	}
+	// The mica's flakes, many together or hardly any
+	if (hash_unit(flake.cell_x, flake.cell_y, seed + 24u) < 0.07f + 0.62f * smooth_step(0.02f, 0.45f, flock))
+	{
+		float size = 0.32f + 0.42f * hash_unit(flake.cell_x, flake.cell_y, seed + 25u);
+		float out = sqrtf(flake_x * flake_x + 2.6f * flake_y * flake_y) / size;
+
+		dark = (1.0f - smooth_step(0.80f, 1.05f, out)) * (1.0f - 0.80f * great_in);
+	}
+	for (int k = 0; k < 3; k++)
+	{
+		point.color[k] = mix_float(point.color[k], mica[k] * (0.80f + 0.7f * hash_unit(flake.cell_x, flake.cell_y, seed + 26u)), 0.93f * dark);
+	}
+	point.roughness = mix_float(point.roughness, 0.50f, dark);
+	point.height -= 0.00025f * dark;
+	// What the weather did: a dull gray skin, thicker in the hollows; rust
+	hollow = smooth_step(0.10f, -0.35f, swell + 1.4f * scallop - 0.35f);
+	rust = smooth_step(0.10f, 0.55f, tiling_fractal(u, v, smithy_period(meters, 0.13f), 4, 0.6f, seed + 27u) + 0.35f * flock);
+	for (int k = 0; k < 3; k++)
+	{
+		static const float skin[3] = { 0.470f, 0.455f, 0.425f };
+		static const float rusty[3] = { 1.00f, 0.86f, 0.70f };
+
+		point.color[k] = mix_float(point.color[k], skin[k], 0.24f + 0.12f * hollow);
+		point.color[k] *= mix_float(1.0f, rusty[k], 0.42f * rust) * (1.0f + 0.07f * broad) * (1.0f - 0.10f * hollow);
+	}
+	point.roughness = clamp_unit(point.roughness + 0.08f + 0.10f * hollow);
+	point.height += 0.0065f * swell + 0.0050f * scallop + 0.0003f * cloudy;
+	return point;
+}
+
+static bool make_granite_stone(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	uint32_t seed = settings->seed * 1361u + 71u;
+
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+
+			field->height[index] = 0.0f;
+			field->roughness[index] = 0.0f;
+			field->color[index * 3 + 0] = 0.0f;
+			field->color[index * 3 + 1] = 0.0f;
+			field->color[index * 3 + 2] = 0.0f;
+			for (int s = 0; s < 4; s++)
+			{
+				granite_point_t point = granite_stone_sample(((float)x + 0.25f + 0.5f * (float)(s & 1)) / (float)size,
+					((float)y + 0.25f + 0.5f * (float)(s >> 1)) / (float)size, field->meters, seed);
+
+				field->height[index] += 0.25f * point.height;
+				field->roughness[index] += 0.25f * point.roughness;
+				for (int k = 0; k < 3; k++)
+				{
+					field->color[index * 3 + k] += 0.25f * point.color[k];
+				}
+			}
+		}
+	}
+	shade_hollows(field, 4, 0.002f, 0.35f);
+	bake_light(field, settings->baked_light * 0.6f);
+	match_average(field, settings->color);
+	return true;
+}
+
+// ---------------------------------------------------------------------------
 // The scattered stones' own textures (the ones lying about, up to some
 // thirty centimeters: not a rock face's, whose relief is as big as they
 // are): one picture a kind of stone, each a stone's width of its surface,
@@ -14682,6 +14829,7 @@ int main(int argument_count, char **arguments)
 			{ "planks", 2.0f, { 0.503f, 0.438f, 0.376f } },
 			{ "old_timber", 2.4f, { 0.518f, 0.45f, 0.391f } },
 			{ "batten", 1.2f, { 0.366f, 0.297f, 0.241f } },
+			{ "granite_stone", 1.0f, { 0.500f, 0.482f, 0.460f } },
 			{ "smithy", 2.5f, { 0.369f, 0.304f, 0.232f } },
 			{ "terracotta", 0.6f, { 0.6f, 0.3f, 0.19f } },
 			{ "slate", 1.0f, { 0.3f, 0.315f, 0.335f } },
@@ -14758,7 +14906,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron, sailcloth, hay, dung, corn)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron, sailcloth, hay, dung, corn, granite_stone)\n", kind);
 			return 1;
 		}
 	}
@@ -14902,6 +15050,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "batten") == 0)
 	{
 		ok = make_batten(&settings, &field);
+	}
+	else if (strcmp(kind, "granite_stone") == 0)
+	{
+		ok = make_granite_stone(&settings, &field);
 	}
 	else if (strcmp(kind, "smithy") == 0)
 	{
@@ -15091,7 +15243,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || strcmp(kind, "sailcloth") == 0 || strcmp(kind, "hay") == 0 || strcmp(kind, "dung") == 0 || strcmp(kind, "corn") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || strcmp(kind, "sailcloth") == 0 || strcmp(kind, "hay") == 0 || strcmp(kind, "dung") == 0 || strcmp(kind, "corn") == 0 || strcmp(kind, "granite_stone") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
