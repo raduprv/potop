@@ -163,6 +163,11 @@ static const listed_texture_t listed_textures[] =
 	{ "mill_weatherboard", "weatherboard", "--house", NULL },
 	// The town houses' roofs
 	{ "house_roof_slate", "slate_roof", "--house", NULL },
+	// The breaking buildings' roof tiles, shingles and slates (each cuts its
+	// own piece out of one of these)
+	{ "terracotta", "terracotta", "", NULL },
+	{ "shingle_wood", "old_timber", "--meters 1", NULL },
+	{ "slate", "slate", "", NULL },
 	// Footings, the wells
 	// (its relief too: the footings' and wells' faces are pushed out by it)
 	{ "drystone", "drystone", "--house --height", "props/textures/drystone_height.png" },
