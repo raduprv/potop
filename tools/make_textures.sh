@@ -193,5 +193,10 @@ make_texture --house --height drystone drystone
 # 2048: its cells are where the houses look for them)
 echo "== details"
 "$house_tool" --data "$data" --texture details > /dev/null
+# The climbers on the walls
+for climber in ivy creeper; do
+	echo "== $climber"
+	"$house_tool" --data "$data" --texture "$climber" > /dev/null
+done
 
 echo "Done: $data/textures"

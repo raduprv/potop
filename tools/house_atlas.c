@@ -1883,16 +1883,34 @@ static float height_beside(const texel_t *painted, int width, int height, int x,
 	return texel->alpha > 0.0f ? texel->height : own;
 }
 
-// One cell painted, lit and brought down to its place in the four maps
-static bool paint_cell(int cell, uint8_t *const maps[4])
+// A tile of an atlas: what paints it (at a point, in meters), where it goes
+// (pixels), how much finer it is painted
+typedef struct
 {
-	const atlas_cell_t *c = &cells[cell];
-	int width = c->width * PAINT_SCALE;
-	int height = c->height * PAINT_SCALE;
+	void (*paint)(const void *context, int cell, float x, float y, float soft, texel_t *texel);
+	const void *context;
+	int cell;
+	int x;
+	int y;
+	int width;
+	int height;
+	int scale;
+	float meters_wide;
+	bool lit;                              // false: flat, as it is painted
+	const cell_tone_t *tone;               // what it comes to on the whole (NULL: as it is)
+} tile_t;
+
+// One tile painted, lit and brought down to its place in the atlas' maps
+// (color, normals, ARM, emissive; NULL: not wanted)
+static bool paint_tile(const tile_t *c, uint8_t *const maps[4], int atlas_size)
+{
+	const cell_tone_t *tone = c->tone;
+	int scale = c->scale;
+	int width = c->width * scale;
+	int height = c->height * scale;
 	float pixel = c->meters_wide / (float)width;
 	texel_t *painted = malloc(sizeof(texel_t) * (size_t)width * (size_t)height);
 	float *lit = malloc(sizeof(float) * (size_t)width * (size_t)height * 2);
-	const cell_tone_t *tone = NULL;
 	double sums[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
 	double weight = 0.0;
 	float gains[6] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
@@ -1908,14 +1926,7 @@ static bool paint_cell(int cell, uint8_t *const maps[4])
 	{
 		for (int x = 0; x < width; x++)
 		{
-			cell_texel(cell, ((float)x + 0.5f) * pixel, ((float)y + 0.5f) * pixel, 0.5f * pixel, &painted[(size_t)y * (size_t)width + (size_t)x]);
-		}
-	}
-	for (size_t i = 0; i < sizeof(cell_tones) / sizeof(cell_tones[0]); i++)
-	{
-		if (cell_tones[i].cell == cell)
-		{
-			tone = &cell_tones[i];
+			c->paint(c->context, c->cell, ((float)x + 0.5f) * pixel, ((float)y + 0.5f) * pixel, 0.5f * pixel, &painted[(size_t)y * (size_t)width + (size_t)x]);
 		}
 	}
 	// A photograph's soft light on it: leaning to it or away, the shadow of
@@ -1953,7 +1964,7 @@ static bool paint_cell(int cell, uint8_t *const maps[4])
 					closed += clampf(rise / ((float)steps[ring] * pixel), 0.0f, 1.0f) / 24.0f;
 				}
 			}
-			lit[here * 2] = tone == NULL ? 1.0f : clampf(1.0f + 0.55f * (lambert - 1.0f), 0.45f, 1.45f) * (1.0f - 0.46f * shadow) * (1.0f - 0.75f * closed);
+			lit[here * 2] = !c->lit ? 1.0f : clampf(1.0f + 0.55f * (lambert - 1.0f), 0.45f, 1.45f) * (1.0f - 0.46f * shadow) * (1.0f - 0.75f * closed);
 			lit[here * 2 + 1] = clampf(1.0f - 1.3f * closed, 0.25f, 1.0f);
 		}
 	}
@@ -1982,7 +1993,7 @@ static bool paint_cell(int cell, uint8_t *const maps[4])
 	{
 		for (int x = 0; x < c->width; x++)
 		{
-			size_t there = ((size_t)(c->y + y) * (size_t)ATLAS_SIZE + (size_t)(c->x + x)) * 4;
+			size_t there = ((size_t)(c->y + y) * (size_t)atlas_size + (size_t)(c->x + x)) * 4;
 			float color[3] = { 0.0f, 0.0f, 0.0f };
 			float glow[3] = { 0.0f, 0.0f, 0.0f };
 			float normal[3] = { 0.0f, 0.0f, 0.0f };
@@ -1990,13 +2001,13 @@ static bool paint_cell(int cell, uint8_t *const maps[4])
 			float occlusion = 0.0f;
 			float roughness = 0.0f;
 			float metal = 0.0f;
-			float share = 1.0f / (float)(PAINT_SCALE * PAINT_SCALE);
+			float share = 1.0f / (float)(scale * scale);
 			float length;
 
-			for (int sample = 0; sample < PAINT_SCALE * PAINT_SCALE; sample++)
+			for (int sample = 0; sample < scale * scale; sample++)
 			{
-				int px = x * PAINT_SCALE + sample % PAINT_SCALE;
-				int py = y * PAINT_SCALE + sample / PAINT_SCALE;
+				int px = x * scale + sample % scale;
+				int py = y * scale + sample / scale;
 				size_t here = (size_t)py * (size_t)width + (size_t)px;
 				const texel_t *texel = &painted[here];
 				float own = texel->height;
@@ -2022,21 +2033,50 @@ static bool paint_cell(int cell, uint8_t *const maps[4])
 			{
 				// (what is transparent the cell's own color: the mips bleed it)
 				maps[0][there + (size_t)k] = (uint8_t)to_byte_of(clampf(alpha > 0.0f ? color[k] / alpha : average[k], 0.0f, 1.0f));
-				maps[1][there + (size_t)k] = (uint8_t)to_byte_of(normal[k] / length * 0.5f + 0.5f);
-				maps[3][there + (size_t)k] = (uint8_t)to_byte_of(glow[k]);
+				if (maps[1] != NULL)
+				{
+					maps[1][there + (size_t)k] = (uint8_t)to_byte_of(normal[k] / length * 0.5f + 0.5f);
+					maps[3][there + (size_t)k] = (uint8_t)to_byte_of(glow[k]);
+				}
 			}
 			maps[0][there + 3] = (uint8_t)to_byte_of(alpha);
-			maps[1][there + 3] = 255;
-			maps[2][there] = (uint8_t)to_byte_of(occlusion);
-			maps[2][there + 1] = (uint8_t)to_byte_of(roughness);
-			maps[2][there + 2] = (uint8_t)to_byte_of(metal);
-			maps[2][there + 3] = 255;
-			maps[3][there + 3] = 255;
+			if (maps[1] != NULL)
+			{
+				maps[1][there + 3] = 255;
+				maps[2][there] = (uint8_t)to_byte_of(occlusion);
+				maps[2][there + 1] = (uint8_t)to_byte_of(roughness);
+				maps[2][there + 2] = (uint8_t)to_byte_of(metal);
+				maps[2][there + 3] = 255;
+				maps[3][there + 3] = 255;
+			}
 		}
 	}
 	free(painted);
 	free(lit);
 	return true;
+}
+
+static void details_texel(const void *context, int cell, float x, float y, float soft, texel_t *texel)
+{
+	(void)context;
+	cell_texel(cell, x, y, soft, texel);
+}
+
+// One of the details' cells
+static bool paint_cell(int cell, uint8_t *const maps[4])
+{
+	const atlas_cell_t *c = &cells[cell];
+	tile_t tile = { details_texel, NULL, cell, c->x, c->y, c->width, c->height, PAINT_SCALE, c->meters_wide, false, NULL };
+
+	for (size_t i = 0; i < sizeof(cell_tones) / sizeof(cell_tones[0]); i++)
+	{
+		if (cell_tones[i].cell == cell)
+		{
+			tile.tone = &cell_tones[i];
+			tile.lit = true;
+		}
+	}
+	return paint_tile(&tile, maps, ATLAS_SIZE);
 }
 
 bool house_atlas_stand_in(const char *data_directory, bool remake, char names_out[4][HOUSE_PATH_LENGTH])
@@ -2077,6 +2117,578 @@ bool house_atlas_stand_in(const char *data_directory, bool remake, char names_ou
 	{
 		free(maps[m]);
 	}
+	return ok;
+}
+
+// ---------------------------------------------------------------------------
+// The climbers' atlases (house_ivy_color.png, house_creeper_color.png): 4 by
+// 4 cells cut out by their alpha, as house_grow.c's ivy_card wants them: 1-4
+// dense clusters, 5-8 sparse ones, 9-10 long sprays, 11-12 shoot tips, 13-15
+// bare vines, 16 an old thick one. Each is laid out first (its stems and
+// twigs in short pieces, its leaves), then painted piece over piece. In the
+// cell's own units: x and y 0..1, y up.
+
+#define CLIMBER_SIZE 1024
+#define CLIMBER_CELL_METERS 0.4f
+#define CLIMBER_PIECES 700
+#define CLIMBER_LEAVES 48
+
+typedef struct
+{
+	float x0;
+	float y0;
+	float x1;
+	float y1;
+	float radius0;
+	float radius1;
+	float along;                           // how far along its stem it begins
+	bool twig;                             // thin and pale
+	bool petiole;                          // a leaf's stalk
+	int stem;                              // which stem it is of (0, 1; -1: none, a twig or a stalk)
+	uint32_t seed;
+} climber_piece_t;
+
+typedef struct
+{
+	float x;                               // where its stalk meets it
+	float y;
+	float angle;                           // which way its tip points (radians)
+	float size;                            // from there to its tip
+	float young;                           // 0 full grown and dark .. 1 just out: pale, reddish
+	float tone;
+	int leaflets;                          // the creeper's
+	uint32_t seed;
+} climber_leaf_t;
+
+typedef struct
+{
+	bool creeper;
+	bool trunk;
+	int piece_count;
+	climber_piece_t pieces[CLIMBER_PIECES];
+	int leaf_count;
+	climber_leaf_t leaves[CLIMBER_LEAVES];
+	uint32_t seed;
+	uint32_t drawn;                        // how many random numbers so far
+} climber_t;
+
+static float climber_random(climber_t *climber)
+{
+	climber->drawn++;
+	return hash_unit_of((int)climber->drawn, 17, climber->seed);
+}
+
+static void climber_piece(climber_t *climber, float x0, float y0, float x1, float y1, float radius0, float radius1, float along, bool twig, bool petiole, int stem)
+{
+	if (climber->piece_count < CLIMBER_PIECES)
+	{
+		climber_piece_t *piece = &climber->pieces[climber->piece_count++];
+
+		*piece = (climber_piece_t){ x0, y0, x1, y1, radius0, radius1, along, twig, petiole, stem, climber->seed + climber->drawn };
+	}
+}
+
+// A dry twig (a root that found no hold, last year's tendril): zigzagging,
+// forking, thinner at each fork
+static void climber_twig(climber_t *climber, float x, float y, float angle, float length, float radius, int depth)
+{
+	int steps = 3 + (int)(2.0f * climber_random(climber));
+	float along = 0.0f;
+
+	for (int i = 0; i < steps; i++)
+	{
+		float step = length / (float)steps * (0.7f + 0.6f * climber_random(climber));
+		float next_x;
+		float next_y;
+		float next_radius = radius * 0.84f;
+
+		angle += (i % 2 == 0 ? 1.0f : -1.0f) * (0.18f + 0.38f * climber_random(climber));
+		next_x = x + step * cosf(angle);
+		next_y = y + step * sinf(angle);
+		climber_piece(climber, x, y, next_x, next_y, radius, next_radius, along, true, false, -1);
+		if (depth > 0 && climber_random(climber) < 0.85f)
+		{
+			climber_twig(climber, next_x, next_y, angle + (climber_random(climber) < 0.5f ? 1.0f : -1.0f) * (0.6f + 0.5f * climber_random(climber)), length * (0.34f + 0.22f * climber_random(climber)),
+				next_radius * 0.8f, depth - 1);
+		}
+		along += step;
+		x = next_x;
+		y = next_y;
+		radius = next_radius;
+	}
+}
+
+// Where the cell's stem is (at 0..1 along it), and which way it runs
+static void climber_stem_at(const climber_t *climber, const float ends[4], float bend, float at, float point[2], float *angle_out)
+{
+	float dx = ends[2] - ends[0];
+	float dy = ends[3] - ends[1];
+	float length = sqrtf(dx * dx + dy * dy);
+	float places[2][2];
+
+	for (int k = 0; k < 2; k++)
+	{
+		float t = at + (float)k * 0.02f;
+		float off = bend * (sinf(PI_VALUE * t) * 0.8f * (hash_unit_of(1, 1, climber->seed) < 0.5f ? 1.0f : -1.0f) + 1.5f * ripple_of(t * 4.2f + 3.0f, 0.5f, 2, climber->seed + 3u));
+
+		off *= smoothstep_of(0.0f, 0.12f, t) * smoothstep_of(1.0f, 0.88f, t);
+		places[k][0] = ends[0] + dx * t - dy / length * off;
+		places[k][1] = ends[1] + dy * t + dx / length * off;
+	}
+	point[0] = places[0][0];
+	point[1] = places[0][1];
+	*angle_out = atan2f(places[1][1] - places[0][1], places[1][0] - places[0][0]);
+}
+
+static void climber_leaf(climber_t *climber, float from_x, float from_y, float x, float y, float angle, float size, float young)
+{
+	if (climber->leaf_count < CLIMBER_LEAVES)
+	{
+		climber_leaf_t *leaf = &climber->leaves[climber->leaf_count++];
+
+		leaf->x = x;
+		leaf->y = y;
+		leaf->angle = angle;
+		leaf->size = size;
+		leaf->young = young;
+		leaf->tone = 0.82f + 0.36f * climber_random(climber);
+		leaf->leaflets = young > 0.6f ? 3 : 5;
+		leaf->seed = climber->seed * 31u + (uint32_t)climber->leaf_count * 7u;
+		// Its stalk, bowed a little
+		{
+			float middle_x = 0.5f * (from_x + x) + 0.12f * (y - from_y);
+			float middle_y = 0.5f * (from_y + y) - 0.12f * (x - from_x);
+
+			climber_piece(climber, from_x, from_y, middle_x, middle_y, 0.0050f, 0.0040f, 0.0f, false, true, -1);
+			climber_piece(climber, middle_x, middle_y, x, y, 0.0040f, 0.0035f, 0.0f, false, true, -1);
+		}
+	}
+}
+
+// Cell (0..15) of the ivy's or the creeper's atlas laid out
+static void climber_lay(climber_t *climber, int cell, bool creeper)
+{
+	static const float cluster_ends[4] = { 0.14f, 0.03f, 0.84f, 0.84f };
+	static const float spray_ends[4] = { 0.03f, 0.25f, 0.87f, 0.66f };
+	static const float tip_ends[4] = { 0.53f, 0.02f, 0.52f, 0.86f };
+	static const float vine_ends[4] = { 0.17f, 0.01f, 0.76f, 0.99f };
+	static const float trunk_ends[4] = { 0.16f, -0.06f, 0.82f, 1.06f };
+	const float *ends = cell < 8 ? cluster_ends : (cell < 10 ? spray_ends : (cell < 12 ? tip_ends : (cell < 15 ? vine_ends : trunk_ends)));
+	float bend = cell < 8 ? 0.055f : (cell < 10 ? 0.030f : (cell < 12 ? 0.040f : 0.050f));
+	float radius0 = cell == 15 ? 0.082f : (cell < 8 ? 0.0135f : (cell < 10 ? 0.0085f : (cell < 12 ? 0.0095f : 0.0125f)));
+	float radius1 = cell == 15 ? 0.070f : (cell < 8 ? 0.0085f : (cell < 10 ? 0.0035f : (cell < 12 ? 0.0045f : 0.0100f)));
+	int leaves = cell < 4 ? (creeper ? 6 : 11) : (cell < 8 ? (creeper ? 4 : 6) : (cell < 10 ? (creeper ? 6 : 8) : (cell < 12 ? (creeper ? 5 : 6) : 0)));
+	int twigs = cell < 4 ? 1 : (cell < 8 ? 3 : (cell < 12 ? (creeper ? 1 : 0) : (cell < 15 ? 3 : 6)));
+	float size = creeper ? (cell < 4 ? 0.285f : (cell < 8 ? 0.265f : (cell < 10 ? 0.180f : 0.200f))) : (cell < 4 ? 0.185f : (cell < 8 ? 0.165f : (cell < 10 ? 0.130f : 0.140f)));
+	float before[2];
+	float angle;
+	int steps = 34;
+
+	memset(climber, 0, sizeof(*climber));
+	climber->creeper = creeper;
+	climber->trunk = cell == 15;
+	climber->seed = 401u + (uint32_t)cell * 13u + (creeper ? 1000u : 0u);
+	climber_stem_at(climber, ends, bend, 0.0f, before, &angle);
+	// The twigs first: under the stem
+	for (int k = 0; k < twigs; k++)
+	{
+		float at = cell < 8 ? (k == 0 ? 0.88f : 0.18f + 0.60f * climber_random(climber)) : (0.10f + 0.80f * ((float)k + climber_random(climber)) / (float)twigs);
+		float side = k % 2 == 0 ? 1.0f : -1.0f;
+		float point[2];
+
+		climber_stem_at(climber, ends, bend, at, point, &angle);
+		climber_twig(climber, point[0], point[1], angle + side * (0.65f + 0.45f * climber_random(climber)), (cell == 15 ? 0.27f : 0.17f) * (0.75f + 0.5f * climber_random(climber)),
+			cell == 15 ? 0.0125f : 0.0056f, 2);
+	}
+	for (int i = 1; i <= steps; i++)
+	{
+		float at = (float)i / (float)steps;
+		float point[2];
+
+		climber_stem_at(climber, ends, bend, at, point, &angle);
+		climber_piece(climber, before[0], before[1], point[0], point[1], mixf(radius0, radius1, at - 1.0f / (float)steps), mixf(radius0, radius1, at), (float)(i - 1) / (float)steps * 1.05f, false, false, 0);
+		before[0] = point[0];
+		before[1] = point[1];
+	}
+	// An old vine: a younger one wound round it
+	if (cell == 15)
+	{
+		climber_stem_at(climber, ends, bend, 0.0f, before, &angle);
+		for (int i = 1; i <= steps; i++)
+		{
+			float at = (float)i / (float)steps;
+			float point[2];
+			float off = 0.074f * sinf(at * 5.2f + 1.0f);
+
+			climber_stem_at(climber, ends, bend, at, point, &angle);
+			point[0] += -sinf(angle) * off;
+			point[1] += cosf(angle) * off;
+			climber_piece(climber, before[0], before[1], point[0], point[1], 0.022f, 0.021f, (float)(i - 1) / (float)steps * 1.05f, false, false, 1);
+			before[0] = point[0];
+			before[1] = point[1];
+		}
+	}
+	// The leaves: up the stem by turns to its two sides, hanging a little;
+	// the youngest at its end
+	for (int k = 0; k < leaves; k++)
+	{
+		float share = leaves > 1 ? (float)k / (float)(leaves - 1) : 0.5f;
+		float at = (cell < 4 ? 0.26f + 0.56f * share : (cell < 8 ? 0.22f + 0.66f * share : 0.10f + 0.88f * share)) + 0.05f * (climber_random(climber) - 0.5f);
+		float side = k % 2 == 0 ? 1.0f : -1.0f;
+		float young = cell < 8 ? (k == leaves - 1 && creeper ? 0.85f : 0.0f) : smoothstep_of(0.62f, 1.0f, share) * (creeper ? 1.0f : 0.45f);
+		float own = size * ((creeper ? 0.82f : 0.66f) + (creeper ? 0.30f : 0.52f) * climber_random(climber)) * (cell < 8 ? (young > 0.5f ? 0.52f : 1.0f) : 1.12f - 0.62f * share);
+		float reach = own * (cell < 4 ? 0.20f + 0.75f * climber_random(climber) : 0.30f + 0.45f * climber_random(climber));
+		float point[2];
+		float out;
+		float x;
+		float y;
+		float hang;
+
+		climber_stem_at(climber, ends, bend, clampf(at, 0.0f, 0.985f), point, &angle);
+		if (cell >= 8 && k == leaves - 1)
+		{
+			climber_leaf(climber, point[0], point[1], point[0] + 0.25f * own * cosf(angle), point[1] + 0.25f * own * sinf(angle), angle, own, young);
+			continue;
+		}
+		out = angle + side * (1.15f + 0.45f * (climber_random(climber) - 0.5f));
+		x = point[0] + reach * cosf(out);
+		y = point[1] + reach * sinf(out);
+		// (its tip outward, and down)
+		hang = atan2f(sinf(out) * 0.75f - (cell < 8 ? 0.75f : 0.45f), cosf(out) * 1.15f) + 0.7f * (climber_random(climber) - 0.5f);
+		// (all of it within the cell)
+		x = clampf(x, 0.02f + 1.08f * own, 0.98f - 1.08f * own);
+		y = clampf(y, 0.02f + own * (sinf(hang) < 0.0f || creeper ? 1.08f : 0.80f), 0.98f - own * (sinf(hang) > 0.0f || creeper ? 1.08f : 0.80f));
+		climber_leaf(climber, point[0], point[1], x, y, hang, own, young);
+	}
+}
+
+// An ivy leaf's outline: half of it, from its stalk round to its tip (the
+// tip up, its length 1), five lobed
+static const float ivy_outline[][2] =
+{
+	{ 0.000f, 0.020f }, { 0.090f, -0.105f }, { 0.210f, -0.190f }, { 0.340f, -0.215f }, { 0.450f, -0.205f }, { 0.470f, -0.080f }, { 0.420f, 0.050f }, { 0.420f, 0.120f },
+	{ 0.590f, 0.215f }, { 0.735f, 0.355f }, { 0.560f, 0.385f }, { 0.380f, 0.410f }, { 0.270f, 0.480f }, { 0.275f, 0.610f }, { 0.225f, 0.780f }, { 0.110f, 0.920f }, { 0.000f, 1.040f },
+};
+#define IVY_OUTLINE_COUNT ((int)(sizeof(ivy_outline) / sizeof(ivy_outline[0])))
+
+// How far out of the leaf a point is (its own units, below 0 within)
+static float ivy_leaf_distance(float x, float y, uint32_t seed)
+{
+	float nearest = 1e9f;
+	bool inside = false;
+	float before[2] = { 0.0f, 0.0f };
+
+	for (int i = 0; i <= 2 * IVY_OUTLINE_COUNT - 2; i++)
+	{
+		bool left = i >= IVY_OUTLINE_COUNT;
+		int k = left ? 2 * IVY_OUTLINE_COUNT - 2 - i : i;
+		float widen = 0.92f + 0.22f * hash_unit_of(k / 5, left ? 1 : 0, seed);
+		float at[2] = { (left ? -1.0f : 1.0f) * ivy_outline[k][0] * widen, ivy_outline[k][1] * (0.95f + 0.12f * hash_unit_of(k / 5, left ? 3 : 2, seed)) };
+
+		if (i > 0)
+		{
+			nearest = fminf(nearest, segment_distance(x, y, before[0], before[1], at[0], at[1], NULL));
+			if ((before[1] > y) != (at[1] > y) && x < (at[0] - before[0]) * (y - before[1]) / (at[1] - before[1]) + before[0])
+			{
+				inside = !inside;
+			}
+		}
+		before[0] = at[0];
+		before[1] = at[1];
+	}
+	return inside ? -nearest : nearest;
+}
+
+static void lay_ivy_leaf(texel_t *texel, const climber_leaf_t *leaf, int order, float x, float y, float soft)
+{
+	float dx = (x - leaf->x) / leaf->size;
+	float dy = (y - leaf->y) / leaf->size;
+	float across = dx * sinf(leaf->angle) - dy * cosf(leaf->angle);
+	float up = dx * cosf(leaf->angle) + dy * sinf(leaf->angle);
+	float size = leaf->size * CLIMBER_CELL_METERS;
+	float distance;
+	float cover;
+
+	if (fabsf(across) > 0.95f || up < -0.35f || up > 1.2f)
+	{
+		return;
+	}
+	distance = ivy_leaf_distance(across, up, leaf->seed) * size;
+	cover = cover_of(distance, soft);
+	if (cover > 0.0f)
+	{
+		static const float tips[5][2] = { { 0.0f, 1.0f }, { 0.70f, 0.35f }, { -0.70f, 0.35f }, { 0.42f, -0.18f }, { -0.42f, -0.18f } };
+		texel_t blade;
+		float vein = 0.0f;
+		float side_vein = 0.0f;
+		float nearest = 1e9f;
+		float mottle = ripple_of(across * 5.0f + (float)(leaf->seed % 97u), up * 5.0f, 4, 411u);
+		float fine = ripple_of(across * 34.0f + (float)(leaf->seed % 89u), up * 34.0f, 3, 412u);
+		float old[3] = { 0.225f, 0.375f, 0.140f };
+		float fresh[3] = { 0.375f, 0.485f, 0.190f };
+		float pale[3] = { 0.600f, 0.720f, 0.380f };
+
+		for (int k = 0; k < 5; k++)
+		{
+			float along;
+			float from = segment_distance(across, up, 0.0f, 0.0f, tips[k][0], tips[k][1], &along);
+			float beside = from / 0.16f + along * 6.5f;
+
+			vein = fmaxf(vein, (1.0f - smoothstep_of(0.010f, 0.030f, from)) * (1.0f - 0.55f * along));
+			if (from < nearest)
+			{
+				nearest = from;
+				side_vein = (1.0f - smoothstep_of(0.04f, 0.13f, fabsf(beside - floorf(beside + 0.5f)))) * smoothstep_of(0.22f, 0.05f, from);
+			}
+		}
+		clear_texel(&blade);
+		mix3(blade.color, old, fresh, leaf->young);
+		scale3(blade.color, leaf->tone * (1.0f + 0.22f * mottle + 0.12f * fine) * (1.0f - 0.16f * smoothstep_of(0.05f, 0.22f, nearest)) * (0.74f + 0.26f * smoothstep_of(0.0f, 0.0022f, -distance)));
+		mix3(blade.color, blade.color, pale, clampf(0.85f * vein + 0.30f * side_vein, 0.0f, 0.9f));
+		// (waxy: the sky on it where it turns up)
+		mix3(blade.color, blade.color, (const float[3]){ 0.52f, 0.60f, 0.52f }, 0.22f * smoothstep_of(0.10f, 0.75f, ripple_of(across * 2.6f + 4.0f + (float)(leaf->seed % 13u), up * 2.6f, 2, 413u)));
+		blade.height = 0.006f + 0.0022f * (float)order + size * (0.045f * smoothstep_of(0.0f, 0.16f, nearest) - 0.10f * (across * across + (up - 0.35f) * (up - 0.35f)) + 0.018f * mottle) - 0.0005f * vein
+			- 0.0002f * side_vein;
+		blade.roughness = 0.5f;
+		paint_over(texel, &blade, texel->alpha > 0.0f ? cover : 1.0f);
+		texel->alpha = fmaxf(texel->alpha, cover);
+	}
+}
+
+// The creeper's: three or five leaflets from one point, each pointed, its
+// upper half toothed
+static void lay_creeper_leaf(texel_t *texel, const climber_leaf_t *leaf, int order, float x, float y, float soft)
+{
+	static const float spread[5] = { 2.02f, -2.02f, 0.98f, -0.98f, 0.0f };
+	static const float lengths[5] = { 0.70f, 0.70f, 0.94f, 0.94f, 1.0f };
+	float dx = (x - leaf->x) / leaf->size;
+	float dy = (y - leaf->y) / leaf->size;
+
+	if (dx * dx + dy * dy > 1.3f)
+	{
+		return;
+	}
+	for (int k = 5 - leaf->leaflets; k < 5; k++)
+	{
+		float turn = leaf->angle + spread[k] * (leaf->leaflets == 3 ? 1.15f : 1.0f) + 0.26f * (hash_unit_of(k, 1, leaf->seed) - 0.5f);
+		float length = lengths[k] * (0.90f + 0.18f * hash_unit_of(k, 2, leaf->seed));
+		float up = (dx * cosf(turn) + dy * sinf(turn)) / length;
+		float across = (dx * sinf(turn) - dy * cosf(turn)) / length;
+		float size = leaf->size * length * CLIMBER_CELL_METERS;
+		float t = clampf((up - 0.07f) / 0.95f, 0.0f, 1.0f);
+		float bow = 0.05f * (hash_unit_of(k, 3, leaf->seed) - 0.5f) * 4.0f * t * t;
+		float half;
+		float tooth;
+		float distance;
+		float cover;
+
+		if (up < 0.0f || up > 1.06f || fabsf(across) > 0.45f)
+		{
+			continue;
+		}
+		across -= bow;
+		half = 0.258f * powf(sinf(PI_VALUE * powf(t, 0.92f)), 0.90f) * (1.0f - 0.55f * smoothstep_of(0.70f, 1.0f, t));
+		tooth = t * 11.0f + 0.35f * (across > 0.0f ? 1.0f : 0.0f);
+		tooth = tooth - floorf(tooth);
+		half -= 0.022f * smoothstep_of(0.25f, 0.45f, t) * tooth * sinf(PI_VALUE * t);
+		half = fmaxf(half, up < 0.10f ? 0.012f : 0.0f);
+		distance = (fabsf(across) - half) * size * 0.88f;
+		if (t >= 1.0f)
+		{
+			distance = fmaxf(distance, (up - 1.02f) * size);
+		}
+		cover = cover_of(distance, soft);
+		if (cover > 0.0f)
+		{
+			texel_t blade;
+			float ribs = up * 6.5f - 1.35f * fabsf(across) * 6.5f;
+			float rib = (1.0f - smoothstep_of(0.05f, 0.16f, fabsf(ribs - floorf(ribs + 0.5f)))) * smoothstep_of(0.0f, 0.05f, half - fabsf(across));
+			float middle = 1.0f - smoothstep_of(0.007f, 0.020f, fabsf(across));
+			float mottle = ripple_of(across * 6.0f + (float)(leaf->seed % 97u) + (float)k * 5.0f, up * 5.0f, 4, 421u);
+			float fine = ripple_of(across * 42.0f + (float)k * 9.0f, up * 42.0f, 3, 422u);
+			float puff = fabsf(ribs - floorf(ribs) - 0.5f) * 2.0f;
+			float old[3] = { 0.285f, 0.425f, 0.125f };
+			float fresh[3] = { 0.545f, 0.480f, 0.200f };
+			float pale[3] = { 0.500f, 0.600f, 0.300f };
+
+			clear_texel(&blade);
+			mix3(blade.color, old, fresh, leaf->young * (0.6f + 0.4f * hash_unit_of(k, 4, leaf->seed)));
+			scale3(blade.color, leaf->tone * (0.92f + 0.16f * hash_unit_of(k, 5, leaf->seed)) * (1.0f + 0.20f * mottle + 0.10f * fine) * (0.76f + 0.24f * smoothstep_of(0.0f, 0.0020f, -distance)));
+			mix3(blade.color, blade.color, pale, 0.20f * rib);
+			mix3(blade.color, blade.color, (const float[3]){ 0.62f, 0.50f, 0.32f }, 0.55f * middle * (1.0f - 0.6f * t));
+			mix3(blade.color, blade.color, (const float[3]){ 0.55f, 0.62f, 0.45f }, 0.18f * smoothstep_of(0.05f, 0.60f, ripple_of(across * 3.0f + (float)k * 3.0f, up * 2.2f + (float)(leaf->seed % 17u), 2, 423u)));
+			blade.height = 0.006f + 0.0020f * (float)order + 0.0006f * (float)k + size * (0.16f * fabsf(across) - 0.045f * up * up + 0.020f * mottle) - size * 0.0045f * puff * puff - 0.0004f * middle;
+			blade.roughness = 0.55f;
+			paint_over(texel, &blade, texel->alpha > 0.0f ? cover : 1.0f);
+			texel->alpha = fmaxf(texel->alpha, cover);
+		}
+	}
+	// (where they meet: a red joint)
+	{
+		float joint = (sqrtf(dx * dx + dy * dy) - 0.030f) * leaf->size * CLIMBER_CELL_METERS;
+
+		if (joint < soft)
+		{
+			mix3(texel->color, texel->color, (const float[3]){ 0.50f, 0.24f, 0.13f }, cover_of(joint, soft) * 0.8f);
+		}
+	}
+}
+
+static void lay_climber_piece(texel_t *texel, const climber_t *climber, const climber_piece_t *piece, float x, float y, float soft)
+{
+	float reach = fmaxf(piece->radius0, piece->radius1) * 1.5f + 0.004f;
+	float along;
+	float from;
+	float radius;
+	float side;
+	float distance;
+	float cover;
+	bool thick = piece->radius0 > 0.05f;
+
+	if (x < fminf(piece->x0, piece->x1) - reach || x > fmaxf(piece->x0, piece->x1) + reach || y < fminf(piece->y0, piece->y1) - reach || y > fmaxf(piece->y0, piece->y1) + reach)
+	{
+		return;
+	}
+	from = segment_distance(x, y, piece->x0, piece->y0, piece->x1, piece->y1, &along);
+	side = (x - piece->x0) * (piece->y1 - piece->y0) - (y - piece->y0) * (piece->x1 - piece->x0) > 0.0f ? 1.0f : -1.0f;
+	along = piece->along + along * sqrtf((piece->x1 - piece->x0) * (piece->x1 - piece->x0) + (piece->y1 - piece->y0) * (piece->y1 - piece->y0));
+	radius = mixf(piece->radius0, piece->radius1, clampf((along - piece->along) / fmaxf(sqrtf((piece->x1 - piece->x0) * (piece->x1 - piece->x0) + (piece->y1 - piece->y0) * (piece->y1 - piece->y0)), 1e-4f), 0.0f, 1.0f));
+	if (!piece->petiole)
+	{
+		// (nodes: a swelling every so often)
+		float node = piece->twig || thick ? 0.0f : expf(-powf((along / 0.085f - floorf(along / 0.085f) - 0.5f) * 8.0f, 2.0f));
+
+		radius *= 1.0f + 0.32f * node + (thick ? 0.16f : 0.12f) * ripple_of(along * (thick ? 12.0f : 45.0f), side * 3.0f + 7.0f, 3, climber->seed + 5u);
+	}
+	distance = (from - radius) * CLIMBER_CELL_METERS;
+	cover = cover_of(distance, soft);
+	if (cover > 0.0f)
+	{
+		texel_t bark;
+		float across = clampf(from / radius, 0.0f, 1.0f) * side;
+		float round = sqrtf(1.0f - across * across);
+		float around = asinf(across);
+
+		clear_texel(&bark);
+		if (piece->petiole)
+		{
+			set3(bark.color, climber->creeper ? 0.50f : 0.42f, climber->creeper ? 0.34f : 0.42f, climber->creeper ? 0.20f : 0.22f);
+			scale3(bark.color, 0.6f + 0.5f * round);
+			bark.height = 0.004f + radius * CLIMBER_CELL_METERS * round;
+		}
+		else
+		{
+			// (its bark in strips up it: shaggy on an old one)
+			float strips = ripple_of(along * (thick ? 7.0f : 26.0f), around * (thick ? 9.0f : 2.6f) + 1.5f * ripple_of(along * 9.0f, 2.0f, 2, climber->seed + 6u) + 20.0f, 4, climber->seed + 7u);
+			float fibers = ripple_of(along * (thick ? 30.0f : 60.0f), around * (thick ? 40.0f : 7.0f) + 9.0f, 3, climber->seed + 8u);
+			float blotch = ripple_of(along * 14.0f, around * 1.5f, 3, climber->seed + 9u);
+			float brown[3] = { 0.500f, 0.385f, 0.275f };
+			float gray[3] = { 0.560f, 0.480f, 0.380f };
+			float green[3] = { 0.360f, 0.375f, 0.200f };
+			float groove = thick ? smoothstep_of(0.05f, -0.40f, strips) : 0.0f;
+
+			mix3(bark.color, brown, gray, piece->twig ? 0.85f : smoothstep_of(-0.3f, 0.5f, blotch));
+			if (thick && !climber->creeper)
+			{
+				mix3(bark.color, bark.color, green, 0.50f * smoothstep_of(-0.1f, 0.5f, ripple_of(along * 9.0f, around * 4.0f, 3, climber->seed + 10u)));
+			}
+			scale3(bark.color, (0.62f + 0.44f * round) * (1.0f + (thick ? 0.38f : 0.26f) * strips + 0.24f * fibers) * (1.0f - 0.55f * groove));
+			bark.height = 0.004f + radius * CLIMBER_CELL_METERS * round * (thick ? 0.55f : 1.0f) + (thick ? 0.0035f * strips + 0.0010f * fibers - 0.0030f * groove : 0.0004f * strips);
+		}
+		bark.roughness = 0.9f;
+		if (texel->alpha <= 0.0f || bark.height > texel->height || piece->stem >= 0)
+		{
+			paint_over(texel, &bark, texel->alpha > 0.0f ? cover : 1.0f);
+		}
+		texel->alpha = fmaxf(texel->alpha, cover);
+	}
+}
+
+static void climber_texel(const void *context, int cell, float x, float y, float soft, texel_t *texel)
+{
+	const climber_t *climber = context;
+	float s = x / CLIMBER_CELL_METERS;
+	float t = 1.0f - y / CLIMBER_CELL_METERS;
+
+	(void)cell;
+	clear_texel(texel);
+	texel->alpha = 0.0f;
+	// Twigs, the stems over them (of each only the piece nearest), the
+	// leaves' stalks, the leaves
+	for (int k = 0; k < climber->piece_count; k++)
+	{
+		if (climber->pieces[k].twig)
+		{
+			lay_climber_piece(texel, climber, &climber->pieces[k], s, t, soft);
+		}
+	}
+	for (int stem = 0; stem < 2; stem++)
+	{
+		const climber_piece_t *nearest = NULL;
+		float least = 1e9f;
+
+		for (int k = 0; k < climber->piece_count; k++)
+		{
+			const climber_piece_t *piece = &climber->pieces[k];
+
+			if (piece->stem == stem)
+			{
+				float from = segment_distance(s, t, piece->x0, piece->y0, piece->x1, piece->y1, NULL);
+
+				if (from < least)
+				{
+					least = from;
+					nearest = piece;
+				}
+			}
+		}
+		if (nearest != NULL)
+		{
+			lay_climber_piece(texel, climber, nearest, s, t, soft);
+		}
+	}
+	for (int k = 0; k < climber->piece_count; k++)
+	{
+		if (climber->pieces[k].petiole)
+		{
+			lay_climber_piece(texel, climber, &climber->pieces[k], s, t, soft);
+		}
+	}
+	for (int k = 0; k < climber->leaf_count; k++)
+	{
+		if (climber->creeper)
+		{
+			lay_creeper_leaf(texel, &climber->leaves[k], k, s, t, soft);
+		}
+		else
+		{
+			lay_ivy_leaf(texel, &climber->leaves[k], k, s, t, soft);
+		}
+	}
+}
+
+bool house_climber_texture(const char *data_directory, bool creeper, char name_out[HOUSE_PATH_LENGTH])
+{
+	int size = CLIMBER_SIZE;
+	int cell_size = size / 4;
+	char path[HOUSE_PATH_LENGTH * 2];
+	uint8_t *maps[4] = { calloc((size_t)size * (size_t)size, 4), NULL, NULL, NULL };
+	climber_t *climber = malloc(sizeof(climber_t));
+	bool ok = maps[0] != NULL && climber != NULL;
+
+	snprintf(name_out, HOUSE_PATH_LENGTH, "props/textures/%s_color.png", creeper ? "house_creeper" : "house_ivy");
+	snprintf(path, sizeof(path), "%s/%s", data_directory, name_out);
+	folders_for(path);
+	for (int cell = 0; cell < 16 && ok; cell++)
+	{
+		tile_t tile = { climber_texel, climber, cell, (cell % 4) * cell_size, (cell / 4) * cell_size, cell_size, cell_size, 4, CLIMBER_CELL_METERS, true, NULL };
+
+		climber_lay(climber, cell, creeper);
+		ok = paint_tile(&tile, maps, size);
+	}
+	ok = ok && write_png_file(path, maps[0], size, size);
+	free(maps[0]);
+	free(climber);
 	return ok;
 }
 

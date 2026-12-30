@@ -486,6 +486,11 @@ const char *house_atlas_cell_name(int cell);
 void house_atlas_uv(int cell, float s, float t, float uv[2]);
 void house_atlas_cell_meters(int cell, float *wide, float *high);
 bool house_atlas_stand_in(const char *data_directory, bool remake, char names_out[4][HOUSE_PATH_LENGTH]);
+
+// The climbers' cards (house_atlas.c): data_directory's
+// props/textures/house_ivy_color.png, or the creeper's, painted from nothing
+// (over what is there); its name goes to name_out
+bool house_climber_texture(const char *data_directory, bool creeper, char name_out[HOUSE_PATH_LENGTH]);
 bool house_atlas_template(const char *png_path, const char *guide_path);
 // The plaster's tints (plaster_tint picks one by the seed): "plaster_<name>" is a stand-in
 int house_tint_count(void);

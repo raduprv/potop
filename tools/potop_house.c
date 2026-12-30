@@ -7,7 +7,7 @@
 //   tools/potop_house --list               the presets and every setting
 //   tools/potop_house --textures           the stand-in textures that are missing made
 //   tools/potop_house --texture NAME       one of them made again (plaster_sage, timber...; details: the atlas of
-//                                          doors, windows, signs, with its glow)
+//                                          doors, windows, signs, with its glow; ivy, creeper)
 //
 // With no output named, the house goes to data/objects/<preset>.pobj (or
 // the recipe's output). --sections prints the objects.ini and layouts.ini
@@ -214,7 +214,7 @@ static void usage(void)
 	printf("  --data DIR           the data directory (data)\n");
 	printf("  --all DIR            every recipe in DIR, with its variants\n");
 	printf("  --textures           the stand-in textures that are missing made\n");
-	printf("  --texture NAME       one of them made again (plaster_sage, timber...)\n");
+	printf("  --texture NAME       one of them made again (plaster_sage, timber...; details, ivy, creeper)\n");
 	printf("  --list               the presets and the settings\n");
 	printf("  --wreck FILE         also a destructible wreck of it for WreckingBall (FILE.wreck, its .wmesh and pictures beside)\n");
 }
@@ -514,6 +514,17 @@ int main(int argument_count, char **arguments)
 				return 1;
 			}
 			printf("%s: %s, %s, %s, %s\n", one_texture, made[0], made[1], made[2], made[3]);
+			return 0;
+		}
+		// (the ivy and the Virginia creeper up the walls)
+		if (strcmp(one_texture, "ivy") == 0 || strcmp(one_texture, "creeper") == 0)
+		{
+			if (!house_climber_texture(data_directory, strcmp(one_texture, "creeper") == 0, made[0]))
+			{
+				fprintf(stderr, "potop_house: could not make the %s\n", one_texture);
+				return 1;
+			}
+			printf("%s: %s\n", one_texture, made[0]);
 			return 0;
 		}
 		if (!house_stand_in_textures(one_texture, data_directory, true, made))
