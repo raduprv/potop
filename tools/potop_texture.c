@@ -78,9 +78,9 @@
 //   planks  an old floor's planks down the picture: several widths, butt
 //           joints, gaps with dirt in them, weathered gray wood full of
 //           checks, square forged nails (and NAME_height.png, NAME_arm.png)
-//   old_timber  a beam's face weathered for a lifetime: gray, come apart
-//           in long flakes along the grain, their edges frayed and pale,
-//           brown where the wood under is newly bare (--splinters)
+//   old_timber  a beam's face weathered for a lifetime: gray, its
+//           hard wood standing up in fine ridges, drying cracks along the
+//           grain, silver and brown by turns (--splinters)
 //   bark_cypress  a bald cypress's bark, wrapping round a trunk (across
 //           the picture round it, down it up the trunk): long thin strips
 //           torn at their edges and ends, shingled over one another, ocher
@@ -209,7 +209,7 @@
 //   --boards M         weatherboard: what shows of each board (meters; 0.2);
 //                      planks: a plank's width (meters; 0.33); batten: a
 //                      board's, joint to joint (meters; 0.24)
-//   --splinters A      old_timber: how much its flakes stand up (0..1; 0.5)
+//   --splinters A      old_timber: how much is lifted beside its cracks (0..1; 0.5)
 //   --soot A           smithy: how much soot (0..1; 1)
 //   --stones A         smithy: the share of field stones among the bricks
 //                      (0..1; 0.48)
@@ -250,7 +250,7 @@ typedef struct
 	float baked_light;                 // how much of the light is in the color (0..1)
 	float moss;                        // rock, granite: how much moss or lichen (0..1; below 0: the kind's)
 	float puddles;                     // wet_*: the share of it under standing water (0..1)
-	float splinters;                   // old_timber: how much its flakes stand up (0..1; below 0: the kind's)
+	float splinters;                   // old_timber: how much is lifted beside its cracks (0..1; below 0: the kind's)
 	float soot;                        // smithy: how much soot (0..1; below 0: the kind's)
 	float stones;                      // smithy: the share of field stones among the bricks (0..1; below 0: the kind's)
 	float smear;                       // smithy: how much mortar is smeared over the faces (0..1; below 0: the kind's)
@@ -5232,8 +5232,10 @@ static void timber_lay(timber_face_t *face, const texture_settings_t *settings, 
 	}
 }
 
-// The face at a point: its height (meters), color and roughness
-static void timber_sample(const timber_face_t *face, const float wood[3], float x, float y, float *height_out, float color_out[3], float *roughness_out)
+// The face at a point: its height (meters), color and roughness; and which
+// line of the grain it is on (meters; NULL: not asked)
+static void timber_sample_grain(const timber_face_t *face, const float wood[3], float x, float y, float *height_out, float color_out[3], float *roughness_out,
+	float *grain_out)
 {
 	float meters = face->meters;
 	uint32_t seed = face->seed;
@@ -5325,6 +5327,10 @@ static void timber_sample(const timber_face_t *face, const float wood[3], float 
 		}
 	}
 	grain_v = grain / meters;
+	if (grain_out != NULL)
+	{
+		*grain_out = grain;
+	}
 	// Checks: each along the grain at its middle, bowing and winding
 	// across it, widest there, drawn out to nothing
 	for (int k = 0; k < face->check_count; k++)
@@ -5487,6 +5493,11 @@ static void timber_sample(const timber_face_t *face, const float wood[3], float 
 	*height_out = height;
 	memcpy(color_out, color, sizeof(color));
 	*roughness_out = clamp_unit(roughness);
+}
+
+static void timber_sample(const timber_face_t *face, const float wood[3], float x, float y, float *height_out, float color_out[3], float *roughness_out)
+{
+	timber_sample_grain(face, wood, x, y, height_out, color_out, roughness_out, NULL);
 }
 
 static bool make_timber(const texture_settings_t *settings, field_t *field)
@@ -5929,13 +5940,12 @@ static bool make_planks(const texture_settings_t *settings, field_t *field)
 }
 
 // ---------------------------------------------------------------------------
-// Old timber: a beam's face left to the weather for a lifetime: the wood
-// gray, its soft parts gone, the surface come apart in long flat flakes
-// along the grain, each lying on the next as a shingle does: it rises
-// slowly to its edge, the edge ragged with frayed fibers, pale, a dark
-// gap under it; the wood under a flake browner (not yet gray). The
-// timber's own grain, knots and checks under it all. --splinters: how
-// much the flakes stand up (0 none .. 1; 0.5)
+// Old timber: a beam's face left to the weather for a lifetime: gray, its
+// soft wood washed out from between the hard, which stands up in fine
+// ridges; the grain flowing round its knots, drying cracks along it, a
+// sliver lifted here and there beside one (--splinters: how much; 0..1,
+// 0.5); silver where the rain washes it, brown where it is sheltered,
+// both drawn out along the grain
 
 typedef struct
 {
@@ -5946,71 +5956,74 @@ typedef struct
 
 static old_timber_point_t old_timber_sample(const timber_face_t *face, const float wood[3], float splinters, float x, float y)
 {
+	static const float even[3] = { 0.5f, 0.5f, 0.5f };
 	float meters = face->meters;
 	uint32_t seed = face->seed;
 	float u = x / meters;
 	float v = y / meters;
-	// (the grain's own winding, as the timber's: the flakes follow it)
-	float grain_v = v + face->waviness * 0.03f * staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.8f), 1.0f), (int)fmaxf(roundf(meters / 0.3f), 2.0f), 2,
-		seed + 1u) / meters;
 	old_timber_point_t point;
-	// The flakes: laid as shingles are, row over row across the grain;
-	// a row's edge runs along the grain, wandering from row to row (so
-	// flakes narrow, widen, run out to a point), frayed by the fibers
-	// into long thin teeth; between two edges one flake, rising from its
-	// root to its edge
-	float rows = fmaxf(roundf(meters / 0.034f), 4.0f);
-	float wander = staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), (int)fmaxf(roundf(meters / 0.07f), 4.0f), 2, seed + 101u);
-	float frayed = 0.3f * staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.09f), 4.0f), (int)fmaxf(roundf(meters / 0.005f), 16.0f), 2, seed + 102u)
-		+ 0.12f * staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), (int)fmaxf(roundf(meters / 0.002f), 16.0f), 2, seed + 103u);
-	float level = grain_v * rows + 1.5f * wander + frayed;
-	float flake = floorf(level);
-	float part = level - flake;
-	// (how much the flake stands up here: lying flat for a stretch, lifted
-	// for a hand's length, a few well up; so an edge shows, fades, shows)
-	float lift = splinters * (0.3f + 1.3f * powf(hash_unit(wrap_index((int)flake, (int)rows), 7, seed + 104u), 1.5f))
-		* 1.6f * smooth_step(-0.15f, 0.55f, staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.22f), 2.0f), (int)fmaxf(roundf(meters / 0.03f), 4.0f), 2,
-		seed + 105u));
-	float edge = smooth_step(0.72f, 0.97f, part);
-	float under = 1.0f - smooth_step(0.0f, 0.16f, part);
-	float fresh = 1.0f - smooth_step(0.0f, 0.55f, part);
-	// Its weathered skin: ridges along the grain a finger wide, fibers
-	// standing on them, pale silver here, darker there
-	float ridges = staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.06f), 4.0f), (int)fmaxf(roundf(meters / 0.012f), 8.0f), 3, seed + 106u);
-	// (fibers of every length: short stubs here, long threads there, the
-	// thick and the thin mixed)
-	float length_mix = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.07f), 4.0f), 3, 0.6f, seed + 114u);
-	float short_fibers = staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.009f), 8.0f), (int)fmaxf(roundf(meters / 0.0022f), 16.0f), 2, seed + 107u);
-	float middle_fibers = staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.03f), 4.0f), (int)fmaxf(roundf(meters / 0.0032f), 16.0f), 2, seed + 115u);
-	float long_fibers = staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.11f), 4.0f), (int)fmaxf(roundf(meters / 0.0045f), 16.0f), 2, seed + 116u);
-	float fibers = mix_float(short_fibers, long_fibers, smooth_step(-0.35f, 0.35f, length_mix)) * 0.75f + middle_fibers * 0.45f;
-	// (no long bands in old wood: its tones change in blotches, and in a
-	// crust of small scales)
-	float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.12f), 4.0f), 4, 0.6f, seed + 112u);
-	float crust = staggered_noise(u, v, (int)fmaxf(roundf(meters / 0.02f), 16.0f), (int)fmaxf(roundf(meters / 0.012f), 16.0f), 3, seed + 113u);
-	float hairs = powf(1.0f - fminf(fabsf(staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), (int)fmaxf(roundf(meters / 0.002f), 16.0f), 2,
-		seed + 108u)) * 4.0f, 1.0f), 2.0f);
-	float silver = smooth_step(-0.3f, 0.5f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.4f), 2.0f), 4, 0.6f, seed + 109u));
-	float brown = smooth_step(0.0f, 0.6f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), 4, 0.6f, seed + 110u));
-	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.004f), 16.0f), 2, 0.6f, seed + 111u);
-	float luminance;
+	float grain;
+	float grain_v;
 	float tone;
-	float warm;
+	float ridges;
+	float fine_ridges;
+	float hard;
+	float cracks;
+	float cracks_below;
+	float crack_here;
+	float crack;
+	float steep;
+	float from_crack;
+	float lip;
+	float hairs;
+	float silver;
+	float brown;
+	float broad;
+	float grit;
 
-	timber_sample(face, wood, x, y, &point.height, point.color, &point.roughness);
-	tone = (1.0f + 0.1f * ridges) * (1.0f + 0.24f * fibers) * (1.0f + 0.14f * blotch) * (1.0f + 0.16f * crust) * (1.0f + 0.34f * hairs * (0.5f + 0.5f * edge))
-		* (1.0f + 0.05f * (hash_unit(wrap_index((int)flake, (int)rows), 9, seed + 104u) - 0.5f)) * (0.9f + 0.2f * silver) * (1.0f + 0.1f * grit)
-		* (1.0f + 0.35f * edge * fminf(lift * 1.5f, 1.0f)) * (1.0f - 0.6f * under * fminf(lift * 2.0f, 1.0f)) * (1.0f - 0.12f * fresh);
-	// (browner where a flake has gone and the wood under it is newly
-	// bare, and in patches of its own; silver gray on the flakes' tops)
-	warm = clamp_unit(0.2f + 0.6f * fresh * fminf(lift * 2.0f, 1.0f) + 0.8f * brown - 0.15f * silver
-		+ 0.1f * (hash_unit(wrap_index((int)flake, (int)rows), 11, seed + 104u) - 0.5f) + 0.2f * blotch);
-	luminance = point.color[0] * 0.3f + point.color[1] * 0.59f + point.color[2] * 0.11f;
-	point.color[0] = mix_float(point.color[0], luminance * 1.22f, warm) * tone;
-	point.color[1] = mix_float(point.color[1], luminance * 0.98f, warm) * tone;
-	point.color[2] = mix_float(point.color[2], luminance * 0.74f, warm) * tone;
-	point.height += 0.0008f * ridges + 0.0005f * crust + 0.0007f * fibers + 0.0004f * hairs + 0.00012f * grit + 0.006f * lift * part;
-	point.roughness = clamp_unit(point.roughness + 0.08f + 0.04f * edge);
+	timber_sample_grain(face, even, x, y, &point.height, point.color, &point.roughness, &grain);
+	grain_v = grain / meters;
+	tone = (point.color[0] * 0.3f + point.color[1] * 0.59f + point.color[2] * 0.11f) / 0.5f;
+	// The hard wood's ridges, two sizes, running the way the grain does
+	ridges = staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 1.1f), 2.0f), (int)fmaxf(roundf(meters / 0.017f), 8.0f), 2, seed + 101u);
+	fine_ridges = staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.45f), 2.0f), (int)fmaxf(roundf(meters / 0.0065f), 16.0f), 2, seed + 102u);
+	hard = smooth_step(-0.35f, 0.45f, 0.65f * ridges + 0.60f * fine_ridges);
+	// The drying cracks: long, thin, closing and opening again
+	cracks = staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.8f), 2.0f), (int)fmaxf(roundf(meters / 0.045f), 4.0f), 2, seed + 103u);
+	cracks_below = staggered_noise(u, grain_v + 0.0016f / meters, (int)fmaxf(roundf(meters / 0.8f), 2.0f), (int)fmaxf(roundf(meters / 0.045f), 4.0f), 2, seed + 103u);
+	crack_here = smooth_step(0.02f, 0.40f, staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.42f), 2.0f), (int)fmaxf(roundf(meters / 0.07f), 4.0f), 3, seed + 104u));
+	// (how far from its line, in meters; where the noise lies flat there is
+	// no line, only a blot)
+	steep = (cracks_below - cracks) / 0.0016f;
+	from_crack = fabsf(cracks) / fmaxf(fabsf(steep), 1.0f);
+	crack_here *= smooth_step(9.0f, 22.0f, fabsf(steep));
+	crack = crack_here * (1.0f - smooth_step(0.0004f, 0.0005f + 0.0016f * crack_here, from_crack));
+	// (the wood beside one lifted, on the side the light finds)
+	lip = crack_here * smooth_step(0.0016f, 0.0028f, from_crack) * (1.0f - smooth_step(0.0030f, 0.0085f, from_crack)) * ((steep > 0.0f) == (cracks > 0.0f) ? 1.0f : 0.25f);
+	lip *= splinters * 2.0f * smooth_step(-0.2f, 0.4f, staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), (int)fmaxf(roundf(meters / 0.004f), 16.0f), 2, seed + 105u));
+	hairs = smooth_step(0.25f, 0.60f, staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.07f), 8.0f), (int)fmaxf(roundf(meters / 0.0024f), 16.0f), 2, seed + 106u));
+	silver = smooth_step(-0.10f, 0.50f, staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.75f), 2.0f), (int)fmaxf(roundf(meters / 0.10f), 4.0f), 3, seed + 107u));
+	brown = smooth_step(0.00f, 0.55f, staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.60f), 2.0f), (int)fmaxf(roundf(meters / 0.075f), 4.0f), 3, seed + 108u));
+	broad = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.8f), 2.0f), 2, 0.5f, seed + 109u);
+	grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), 2, 0.6f, seed + 110u);
+	tone *= (0.82f + 0.28f * hard) * (1.0f + 0.13f * hairs) * (1.0f + 0.10f * silver - 0.08f * brown) * (1.0f + 0.05f * broad) * (1.0f + 0.07f * grit) * (1.0f + 0.30f * lip)
+		* (1.0f - 0.80f * crack);
+	// (nothing in old wood shines white)
+	tone = tone > 1.25f ? 1.25f + 0.45f * (tone - 1.25f) : fmaxf(tone, 0.08f);
+	{
+		// (measured off a photograph: gray wood yellower as it darkens)
+		static const float falls[3] = { 0.89f, 1.03f, 1.13f };
+		static const float silvery[3] = { 0.965f, 1.010f, 1.050f };
+		static const float browned[3] = { 1.085f, 0.970f, 0.840f };
+
+		for (int k = 0; k < 3; k++)
+		{
+			point.color[k] = wood[k] * powf(tone, falls[k]) * mix_float(1.0f, silvery[k], silver * (0.4f + 0.6f * hard))
+				* mix_float(1.0f, browned[k], clamp_unit(brown * (1.0f - 0.5f * silver) + 0.25f * (1.0f - hard)));
+		}
+	}
+	point.height += 0.0022f * hard + 0.0008f * fine_ridges + 0.0003f * hairs + 0.0010f * lip + 0.0001f * grit - 0.0045f * crack;
+	point.roughness = clamp_unit(point.roughness + 0.08f - 0.05f * silver * hard);
 	return point;
 }
 
@@ -6019,6 +6032,7 @@ static bool make_old_timber(const texture_settings_t *settings, field_t *field)
 	int size = field->size;
 	float pixel_meters = field->meters / (float)size;
 	float splinters = settings->splinters >= 0.0f ? settings->splinters : 0.5f;
+	texture_settings_t own = *settings;
 	timber_face_t *face = calloc(1, sizeof(timber_face_t));
 
 	if (face == NULL)
@@ -6026,13 +6040,14 @@ static bool make_old_timber(const texture_settings_t *settings, field_t *field)
 		fprintf(stderr, "potop_texture: out of memory\n");
 		return false;
 	}
-	timber_lay(face, settings, field->meters, 0.5f, 1.6f, 0.45f, 0.6f, 0.1f, 0.0f);
-	face->worm_holes = 0.08f;
-	// (its checks thin, the widest not much wider than the rest)
-	for (int k = 0; k < face->check_count; k++)
-	{
-		face->checks[k].width = fminf(face->checks[k].width * 0.55f, 0.0015f);
-	}
+	// (another tree than the timber's)
+	own.seed += 40u;
+	timber_lay(face, &own, field->meters, 0.6f, 1.6f, 0.0f, 0.70f, 0.48f, 0.0f);
+	face->torn = 0.0f;
+	face->ragged = 0.25f;
+	face->knot_strength = 0.60f;
+	face->knot_swirl = 0.95f;
+	face->worm_holes = 0.06f;
 #pragma omp parallel for schedule(dynamic, 8)
 	for (int y = 0; y < size; y++)
 	{
@@ -6064,10 +6079,9 @@ static bool make_old_timber(const texture_settings_t *settings, field_t *field)
 		}
 	}
 	free(face);
-	shade_hollows(field, (int)fminf(fmaxf(0.003f / pixel_meters, 2.0f), 6.0f), 0.003f, 0.5f);
+	shade_hollows(field, (int)fminf(fmaxf(0.003f / pixel_meters, 2.0f), 6.0f), 0.003f, 0.45f);
 	bake_light(field, settings->baked_light);
-	sharpen_color(field, (int)fminf(fmaxf(0.008f / pixel_meters, 3.0f), 16.0f), 0.7f);
-	sharpen_color(field, 1, 1.6f);
+	sharpen_color(field, 1, 0.7f);
 	match_average(field, settings->color);
 	return true;
 }

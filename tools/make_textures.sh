@@ -177,5 +177,6 @@ make_texture --house smithy smithy_chimney
 make_texture --house granite_stone granite
 # Beams and logs
 make_texture --house timber house_timber
+make_texture --house old_timber house_timber_old
 
 echo "Done: $data/textures"
