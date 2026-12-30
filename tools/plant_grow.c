@@ -836,6 +836,7 @@ typedef struct
 	int large_rows;                     // rows of them, above the small ones
 	char file_name[PATH_LENGTH];        // relative to data/ (engine/plant_atlas_file.h)
 	bool used[CELL_SHAPES][MAX_CELLS];
+	bool absent[CELL_SHAPES][MAX_CELLS];   // its picture is not there: the cell left empty (plant_atlas_missing_allowed)
 	cell_sources_t cells[CELL_SHAPES][MAX_CELLS];
 	// Where each cell's picture went (pixels in the atlas): x, y, width, height
 	int placed[CELL_SHAPES][MAX_CELLS][4];
@@ -1511,6 +1512,15 @@ static int atlas_find(const atlas_t *atlas, const char *color, cell_shape_t *sha
 	return -1;
 }
 
+// The pictures of other plants that are not there: their cells left empty,
+// not an error
+static bool missing_allowed;
+
+void plant_atlas_missing_allowed(bool allowed)
+{
+	missing_allowed = allowed;
+}
+
 // The atlas, made again from the cells' pictures. A cell's months are
 // pictures in cells of their own (placed with it, atlas_place_months); a
 // picture and those it shows in its months (all of one size) are cut to
@@ -1530,6 +1540,7 @@ static bool atlas_build(atlas_t *atlas)
 	} cell_build_t;
 	cell_build_t *build[CELL_SHAPES] = { NULL, NULL, NULL, NULL };
 	bool ok = true;
+	int absent_count = 0;
 
 	atlas->pixels = calloc(texels, 4);
 	if (atlas->pixels == NULL)
@@ -1549,6 +1560,12 @@ static bool atlas_build(atlas_t *atlas)
 
 			if (!atlas->used[shape][i])
 			{
+				continue;
+			}
+			if (missing_allowed && !file_exists(atlas->cells[shape][i].color))
+			{
+				atlas->absent[shape][i] = true;
+				absent_count++;
 				continue;
 			}
 			resolve_months(atlas->cells[shape][i].color, (const char (*)[PATH_LENGTH])atlas->cells[shape][i].months, cell->sources, cell->own);
@@ -1571,6 +1588,10 @@ static bool atlas_build(atlas_t *atlas)
 		}
 		return false;
 	}
+	if (absent_count > 0)
+	{
+		printf("The %s atlas: %d pictures it lists are not there, their cells left empty\n", atlas->name, absent_count);
+	}
 	// Each cell's months: the cells that show them, and the box round all
 	// of them, which each of them is cut to
 	for (int shape = 0; shape < CELL_SHAPES && ok; shape++)
@@ -1581,7 +1602,7 @@ static bool atlas_build(atlas_t *atlas)
 			int members[12];
 			int around[4];
 
-			if (!atlas->used[shape][i])
+			if (!atlas->used[shape][i] || atlas->absent[shape][i])
 			{
 				continue;
 			}
@@ -1592,7 +1613,7 @@ static bool atlas_build(atlas_t *atlas)
 				int member = atlas_find(atlas, cell->sources[m], &member_shape);
 
 				// Not in the atlas (or of another shape): the cell itself
-				members[m] = member >= 0 && member_shape == (cell_shape_t)shape ? member : i;
+				members[m] = member >= 0 && member_shape == (cell_shape_t)shape && !atlas->absent[shape][member] ? member : i;
 				atlas->month_cells[shape][i][m] = members[m];
 				if (members[m] != i)
 				{
@@ -1639,7 +1660,7 @@ static bool atlas_build(atlas_t *atlas)
 			uint8_t *cropped;
 			int rectangle[4];
 
-			if (!atlas->used[shape][i])
+			if (!atlas->used[shape][i] || atlas->absent[shape][i])
 			{
 				continue;
 			}
@@ -12953,6 +12974,12 @@ static bool place_pictures(atlas_t *atlas, const plant_pictures_t *pictures, boo
 		bool small = picture->cell_size == PLANT_CELL_SMALL || (picture->cell_size == PLANT_CELL_AS_KIND && small_by_kind);
 		bool large = picture->cell_size == PLANT_CELL_LARGE;
 
+		// (the plant's own must be there, though the atlas may list it)
+		if (!file_exists(picture->color))
+		{
+			plant_error("Cannot read the picture '%s'\n", picture->color);
+			return false;
+		}
 		if (atlas_place(atlas, picture, -1, small, large, picture->cell_size, &shape) < 0)
 		{
 			return false;
@@ -12975,7 +13002,7 @@ static bool place_pictures(atlas_t *atlas, const plant_pictures_t *pictures, boo
 		{
 			plant_picture_t month;
 
-			if (!own[m] || strcmp(sources[m], picture->color) == 0)
+			if (!own[m] || strcmp(sources[m], picture->color) == 0 || (missing_allowed && !file_exists(sources[m])))
 			{
 				continue;
 			}

@@ -757,6 +757,10 @@ void plant_pictures_remove(plant_pictures_t *pictures, int index);
 // own_out whether the month has one of its own (chosen or found by name)
 void plant_picture_months(const plant_picture_t *picture, char sources_out[12][PLANT_PATH_LENGTH], bool own_out[12]);
 
+// Allowed (it is not, to begin with): a picture the atlas's .ini lists for
+// another plant and that is not there leaves its cell empty, and is not an
+// error (tools/make_assets: from the sources alone the old pictures are gone)
+void plant_atlas_missing_allowed(bool allowed);
 // The recipe's atlas with its pictures in it (data_directory: the game's
 // data, "data"). NULL if it cannot be made (plant_last_error)
 plant_atlas_t *plant_atlas_prepare(const plant_recipe_t *recipe, const char *data_directory);

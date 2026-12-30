@@ -65,6 +65,7 @@
 //   --leaf-triangles-far N[,X]       at level of detail 3, and of the wood the trunk alone (lod3_leaf_triangles)
 //   --atlas NAME                     another atlas than the kind's (data/textures/NAME.ini)
 //   --data DIR                       the game's data directory (data)
+//   --missing-allowed yes            what the atlas lists for other plants and is not there: its cell left empty, not an error
 //   --wreck FILE                     trees: its wood also as a destructible wreck (side_projects/wrecking_ball reads
 //                                    it): the trunk and branches in tapering logs, the foliage as leaves on them
 //   --wreck-thinnest M               the thinnest branch (radius, meters) that goes into the wreck (0.06)
@@ -364,6 +365,7 @@ int main(int argument_count, char **arguments)
 		}
 		i++;
 		if (strcmp(argument, "--recipe") == 0) { }
+		else if (strcmp(argument, "--missing-allowed") == 0) { plant_atlas_missing_allowed(strcmp(value, "yes") == 0); }
 		else if (strcmp(argument, "--save-recipe") == 0) { save_recipe = value; }
 		else if (strcmp(argument, "--kind") == 0)
 		{

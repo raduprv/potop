@@ -31,6 +31,7 @@ How to build and run Potop, what every part does and how to tune it.
 
 ## Objects and assets
 
+* [Every asset from the sources (make assets)](make_assets.md)
 * [Objects](objects.md)
 * [Layouts](layouts.md)
 * [Roads](roads.md)

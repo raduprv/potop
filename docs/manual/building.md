@@ -53,6 +53,7 @@ make DEBUG=1            # -O0 with address/undefined sanitizers
 make OPENMP=0           # without OpenMP (terrain generation single threaded)
 make tools              # desktop tools: tools/potop_convert (actors and glTF, see "Actors"),
                         # tools/cloud_bake (clouds grown in a simulated atmosphere)
+make assets             # the textures, plants, rocks, houses, animals that are missing, from the sources
 ./potop                 # the game
 ./potop_editor          # the editor
 ```

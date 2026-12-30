@@ -80,5 +80,5 @@ pass rests while nothing falls and nothing lies.
 
 materials.ini: the new materials are `[needles]`, `[leaves]`,
 `[trampled]` (covers); their textures default
-to `needles_01`, `leaves_01`, `trampled_01` (make_textures.sh
+to `needles_01`, `leaves_01`, `trampled_01` (`make assets`
 makes them), else the procedural fallback.

@@ -43,6 +43,10 @@
 //                       to constructions/NAME.wreck and put up, its shell
 //                       (wb_shell.h: the game's plain object of it, for
 //                       looks) beside it, NAME_shell.pobj
+//   --export-module NAME  the same without a window or a graphics card, and
+//                       nothing else done: into the game's data/ (its
+//                       wrecks/ and objects/). A constructions/NAME.wreck
+//                       that is there already is taken as it is
 //   --make-shell FILE   FILE.wreck's shell written beside it (FILE_shell.pobj),
 //                       nothing else done; --shell-everything: a second with
 //                       nothing left out (FILE_shell_everything.pobj)
@@ -142,6 +146,7 @@ typedef struct
 	bool show_settings;                // the settings window in the picture
 	int build_test;                    // a little thing built by aiming from above: 1 drawn as a draft, 2 put up
 	const char *module_name;           // a construction made by code (wb_module.h), saved and put up (and its shell written: wb_shell.h)
+	const char *export_name;           // a module written into the game's data/ (its .wreck, its shell), and nothing else done
 	const char *shell_path;            // a .wreck whose shell is written beside it (NAME_shell.pobj), and nothing else done
 	bool shell_everything;             // a shell with nothing left out (NAME_shell_everything.pobj, to compare with)
 	int water_blast_frame;
@@ -1115,7 +1120,7 @@ static void usage(void)
 	fprintf(stderr, "wrecking_ball [BUILDING.wreck] [--settings FILE] [--shaders DIR] [--shot FILE.png --frames N --size WxH]\n"
 		"              [--camera EX EY EZ TX TY TZ] [--add X Z YAW]... [--throw-at N] [--blast-at N] [--flood-at N] [--pour-at N]\n"
 		"              [--bomb-at N] [--water-blast-at N] [--ignite-at N] [--charge-ray EX EY EZ DX DY DZ]... [--detonate-at N]\n"
-		"              [--make-module NAME] [--make-shell FILE.wreck] [--shell-everything] [--build-test N] [--trace]\n"
+		"              [--make-module NAME] [--export-module NAME] [--make-shell FILE.wreck] [--shell-everything] [--build-test N] [--trace]\n"
 		"              [--play] [--picture-height N]\n");
 }
 
@@ -1256,6 +1261,10 @@ static bool read_options(int argument_count, char **arguments, options_t *option
 		else if (strcmp(argument, "--make-module") == 0 && has_value)
 		{
 			options->module_name = arguments[++i];
+		}
+		else if (strcmp(argument, "--export-module") == 0 && has_value)
+		{
+			options->export_name = arguments[++i];
 		}
 		else if (strcmp(argument, "--make-shell") == 0 && has_value)
 		{
@@ -3077,10 +3086,12 @@ static bool write_shells(const char *wreck_path, bool everything)
 		{
 			SDL_snprintf(data_directory, sizeof(data_directory), ".");
 		}
+		SDL_snprintf(target, sizeof(target), "%s/wrecks", data_directory);
+		SDL_CreateDirectory(target);
 		SDL_snprintf(target, sizeof(target), "%s/wrecks/%s.wreck", data_directory, name);
-		copy_file(wreck_path, target);
+		written = copy_file(wreck_path, target);
 		SDL_snprintf(target, sizeof(target), "%s/objects/%s_shell.pobj", data_directory, name);
-		copy_file(path, target);
+		written = copy_file(path, target) && written;
 	}
 	if (written && everything)
 	{
@@ -3089,6 +3100,32 @@ static bool write_shells(const char *wreck_path, bool everything)
 		printf("%s\n", message);
 	}
 	return written;
+}
+
+// --export-module: a module, its shell and what they need into the game's
+// data/ (the world only for its ground: nothing is drawn)
+static bool export_module(const options_t *options)
+{
+	static wb_build_t build;
+	wb_world_t *world;
+	char wreck_path[256];
+	bool made;
+
+	SDL_snprintf(wreck_path, sizeof(wreck_path), "%s/%s.wreck", WB_CONSTRUCTIONS_FOLDER, options->export_name);
+	if (SDL_GetPathInfo(wreck_path, NULL))
+	{
+		printf("%s: there already, taken as it is\n", wreck_path);
+		return write_shells(wreck_path, options->shell_everything);
+	}
+	world = SDL_calloc(1, sizeof(*world));
+	if (world == NULL || !wb_world_create(world, options->settings_path) || !wb_build_create(&build, "wrecking_ball_pieces.ini"))
+	{
+		SDL_free(world);
+		return false;
+	}
+	made = wb_module_make(&build, world, options->export_name) && wb_build_save(&build, world, options->export_name);
+	printf("%s\n", build.message);
+	return made && write_shells(wreck_path, options->shell_everything);
 }
 
 int main(int argument_count, char **arguments)
@@ -3112,7 +3149,11 @@ int main(int argument_count, char **arguments)
 			return 1;
 		}
 	}
-	// A shell written, nothing else done
+	// A module or a shell written, nothing else done
+	if (options.export_name != NULL)
+	{
+		return export_module(&options) ? 0 : 1;
+	}
 	if (options.shell_path != NULL)
 	{
 		return write_shells(options.shell_path, options.shell_everything) ? 0 : 1;

@@ -8,10 +8,10 @@ several times a pixel: no grid shows), at any size: `data/textures/NAME.png`,
 and `NAME_roughness.png` (each grain, crystal, pebble, blade, puddle and
 moss cushion its own), the normals as steep as the ground really is;
 `NAME_height.png` only with `--height` (the game wants it only for a
-relief, which always has it). `tools/make_textures.sh [SIZE] [DATA]` makes
-them all again (sand, wet sand, clay, mud, dirt, wet dirt, grass, stone,
+relief, which always has it). `tools/make_assets --force textures` makes
+them all again ([every asset](make_assets.md); the list: tools/asset_lists.h) (sand, wet sand, clay, mud, dirt, wet dirt, grass, stone,
 the rock's beds and relief), each wet one with its dry one's seed; the
-names and meters in it should match materials.ini. Kinds:
+names and meters in the list should match materials.ini. Kinds:
 
 * `sand` (2 m): two sets of wind ripples crossing (a long gentle windward
   side, a steep lee; their crests winding, forking, breaking off), grains

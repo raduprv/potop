@@ -271,9 +271,20 @@ build/miniz_implementation.o: CFLAGS += -w
 
 # Desktop tools: not part of the game, never shipped with it
 TOOLS = tools/potop_convert tools/potop_plant tools/plant_editor tools/potop_prop tools/prop_editor tools/house_editor tools/cloud_bake tools/potop_texture \
-	tools/potop_house tools/house_view tools/potop_module tools/potop_twig tools/wreck_export tools/potop_rock tools/potop_animal tools/actor_stage
+	tools/potop_house tools/house_view tools/potop_module tools/potop_twig tools/wreck_export tools/potop_rock tools/potop_animal tools/actor_stage tools/make_assets
 
 tools: $(TOOLS)
+
+# Every asset made from its sources, those that are missing (see the top of
+# tools/make_assets.c; its options: make assets ASSETS="--list")
+ASSET_TOOLS = tools/make_assets tools/potop_texture tools/potop_twig tools/potop_animal tools/potop_rock tools/potop_prop tools/potop_plant tools/potop_house
+.PHONY: assets
+assets: $(ASSET_TOOLS)
+	$(MAKE) -C side_projects/wrecking_ball wrecking_ball
+	tools/make_assets $(ASSETS)
+
+tools/make_assets: tools/make_assets.c tools/asset_lists.h tools/tool_files.h
+	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/make_assets.c $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS)
 
 tools/potop_convert: tools/potop_convert.c tools/convert_gltf.c tools/convert_gltf.h engine/dds.c engine/actor_format.h build/miniz_implementation.o \
 		build/stb_implementation.o build/cgltf_implementation.o

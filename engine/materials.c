@@ -88,7 +88,7 @@ static void set_default_descriptions(material_description_t descriptions[MATERIA
 	set_color(descriptions[MATERIAL_SILT].fallback_light, 128, 116, 94);
 	descriptions[MATERIAL_SILT].fallback_period = 16;
 
-	// The covers: textures by the names make_textures.sh
+	// The covers: textures by the names tools/asset_lists.h
 	// gives them (tools/potop_texture), else the fallback
 	{
 		static const char *const names[] = { "needles_01", "leaves_01", "trampled_01" };
@@ -101,7 +101,7 @@ static void set_default_descriptions(material_description_t descriptions[MATERIA
 			descriptions[MATERIAL_NEEDLES + i].fallback_period = 16;
 		}
 	}
-	// (snow: make_textures.sh's, with its mask)
+	// (snow: tools/asset_lists.h's, with its mask)
 	SDL_strlcpy(descriptions[MATERIAL_SNOW].texture_names[0], "snow_01", sizeof(descriptions[MATERIAL_SNOW].texture_names[0]));
 	descriptions[MATERIAL_SNOW].texture_name_count = 1;
 	set_color(descriptions[MATERIAL_NEEDLES].fallback_dark, 70, 46, 28);
@@ -118,7 +118,7 @@ static void set_default_descriptions(material_description_t descriptions[MATERIA
 	set_color(descriptions[MATERIAL_TRAMPLED_DIRT].fallback_dark, 70, 52, 36);
 	set_color(descriptions[MATERIAL_TRAMPLED_DIRT].fallback_light, 116, 90, 64);
 
-	// (make_textures.sh's; not in an older materials.ini: as good without)
+	// (tools/asset_lists.h's; not in an older materials.ini: as good without)
 	SDL_strlcpy(descriptions[MATERIAL_ARID].texture_names[0], "arid_01", sizeof(descriptions[MATERIAL_ARID].texture_names[0]));
 	descriptions[MATERIAL_ARID].texture_name_count = 1;
 	descriptions[MATERIAL_ARID].tiling_meters = 4.0f;
