@@ -13,12 +13,11 @@
 // the recipe's output). --sections prints the objects.ini and layouts.ini
 // sections for it.
 
-#include <dirent.h>
+#include <SDL3/SDL.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include <sys/stat.h>
 
 #include "house_grow.h"
 
@@ -184,7 +183,7 @@ static bool write_module(const house_recipe_t *recipe, const char *data_director
 		module_file_add_state(&module.file, "standing", 0.0f);
 	}
 	snprintf(path, sizeof(path), "%s/modules", data_directory);
-	mkdir(path, 0755);
+	SDL_CreateDirectory(path);
 	snprintf(path, sizeof(path), "%s/modules/%s.pmod", data_directory, recipe->module);
 	if (!module_file_write(path, &module.file))
 	{
@@ -568,26 +567,22 @@ int main(int argument_count, char **arguments)
 	}
 	if (all_directory != NULL)
 	{
-		DIR *directory = opendir(all_directory);
-		struct dirent *entry;
+		int name_count = 0;
+		char **names = SDL_GlobDirectory(all_directory, "*.house", 0, &name_count);
 		bool ok = true;
 
-		if (directory == NULL)
+		if (names == NULL)
 		{
 			fprintf(stderr, "potop_house: cannot read '%s'\n", all_directory);
 			return 1;
 		}
-		while ((entry = readdir(directory)) != NULL)
+		for (int i = 0; i < name_count; i++)
 		{
-			size_t length = strlen(entry->d_name);
+			size_t length = strlen(names[i]);
 			char path[HOUSE_PATH_LENGTH * 2];
 			house_recipe_t one;
 
-			if (length < 7 || strcmp(entry->d_name + length - 6, ".house") != 0)
-			{
-				continue;
-			}
-			snprintf(path, sizeof(path), "%s/%s", all_directory, entry->d_name);
+			snprintf(path, sizeof(path), "%s/%s", all_directory, names[i]);
 			recipe_path_in_use = path;
 			if (!house_recipe_load(&one, path))
 			{
@@ -597,11 +592,11 @@ int main(int argument_count, char **arguments)
 			}
 			if (one.output[0] == '\0')
 			{
-				snprintf(one.output, sizeof(one.output), "objects/%.*s.pobj", (int)(length - 6), entry->d_name);
+				snprintf(one.output, sizeof(one.output), "objects/%.*s.pobj", (int)(length - 6), names[i]);
 			}
 			ok = make_all(&one, data_directory, one.output, NULL) && ok;
 		}
-		closedir(directory);
+		SDL_free(names);
 		return ok ? 0 : 1;
 	}
 	if (save_recipe != NULL && !house_recipe_save(&recipe, save_recipe))

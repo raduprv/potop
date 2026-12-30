@@ -10,6 +10,8 @@
 // Nothing here is shared with the props (tools/prop_grow.c): what was
 // useful there was copied, so that either can change without the other.
 
+// (realpath, in tool_files.h: POSIX)
+#define _DEFAULT_SOURCE
 #include "house_grow.h"
 
 #include <math.h>
@@ -17,9 +19,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "stb_image.h"
+#include "tool_files.h"
 
 #define LEVEL_FULL 1u                      // its own: everything
 #define LEVEL_MEDIUM 2u                    // no bevels, no small pieces
@@ -23960,22 +23962,6 @@ void house_recipe_print(const house_recipe_t *recipe)
 // ---------------------------------------------------------------------------
 // The .pobj
 
-static void make_folders(const char *path)
-{
-	char copy[HOUSE_PATH_LENGTH * 2];
-
-	snprintf(copy, sizeof(copy), "%s", path);
-	for (char *at = copy + 1; *at != '\0'; at++)
-	{
-		if (*at == '/')
-		{
-			*at = '\0';
-			mkdir(copy, 0755);
-			*at = '/';
-		}
-	}
-}
-
 bool house_write(const char *path, const house_mesh_t *mesh)
 {
 	object_file_header_t header;
@@ -23984,7 +23970,7 @@ bool house_write(const char *path, const house_mesh_t *mesh)
 	int32_t texture_indices[HOUSE_MAX_MATERIALS][4];
 	int written_materials = 0;
 
-	make_folders(path);
+	tool_make_folders(path);
 	file = fopen(path, "wb");
 	if (file == NULL)
 	{

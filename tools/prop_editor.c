@@ -36,6 +36,7 @@
 #include "post.h"
 #include "prop_grow.h"
 #include "prop_preview.h"
+#include "tool_files.h"
 #include "render_target.h"
 #include "screenshot.h"
 #include "settings.h"
@@ -167,11 +168,11 @@ static bool under_data(const editor_t *editor, const char *path)
 	size_t length;
 
 	snprintf(folder, sizeof(folder), "%.*s", slash != NULL ? (int)(slash - path) : 1, slash != NULL ? path : ".");
-	if (realpath(editor->data_directory, real_data) == NULL)
+	if (!tool_real_path(editor->data_directory, real_data, sizeof(real_data)))
 	{
 		return true;
 	}
-	if (realpath(folder, real_folder) == NULL)
+	if (!tool_real_path(folder, real_folder, sizeof(real_folder)))
 	{
 		snprintf(real_folder, sizeof(real_folder), "%s", folder);
 	}
@@ -186,7 +187,7 @@ static bool texture_name(const editor_t *editor, const char *path, char *out, si
 	char real_path[4096];
 	size_t length;
 
-	if (realpath(editor->data_directory, real_data) == NULL || realpath(path, real_path) == NULL)
+	if (!tool_real_path(editor->data_directory, real_data, sizeof(real_data)) || !tool_real_path(path, real_path, sizeof(real_path)))
 	{
 		return false;
 	}

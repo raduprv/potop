@@ -25,9 +25,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "stb_image_write.h"
+#include "tool_files.h"
 
 #define PROP_PI 3.14159265358979f
 #define MAX_FACETS 16
@@ -2262,10 +2262,7 @@ static bool mesh_append(prop_mesh_t *mesh, const prop_mesh_t *level)
 // POTOP_PROP_TIMES set: how long carve's steps take, on stderr
 static double seconds_now(void)
 {
-	struct timespec now;
-
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
+	return (double)SDL_GetTicksNS() * 1e-9;
 }
 
 static void step_time(const char *step, double *since)
@@ -8771,22 +8768,6 @@ static bool file_exists(const char *path)
 	return false;
 }
 
-// The folders of a path, made (as mkdir -p)
-static void make_folders(const char *path)
-{
-	for (size_t i = 1; path[i] != '\0'; i++)
-	{
-		if (path[i] == '/')
-		{
-			char folder[PROP_PATH_LENGTH * 2];
-
-			snprintf(folder, sizeof(folder), "%.*s", (int)i, path);
-			// (there already, mostly)
-			(void)mkdir(folder, 0755);
-		}
-	}
-}
-
 bool prop_style_textures(const char *style_name, const char *data_directory, bool remake, char names_out[3][PROP_PATH_LENGTH])
 {
 	static const char *const suffixes[3] = { "color", "normal", "arm" };
@@ -8812,7 +8793,7 @@ bool prop_style_textures(const char *style_name, const char *data_directory, boo
 	{
 		return true;
 	}
-	make_folders(paths[0]);
+	tool_make_folders(paths[0]);
 	heights = malloc(sizeof(float) * (size_t)size * (size_t)size);
 	for (int m = 0; m < 3; m++)
 	{
@@ -9493,7 +9474,7 @@ bool prop_recipe_save(const prop_recipe_t *recipe, const char *path)
 {
 	FILE *file;
 
-	make_folders(path);
+	tool_make_folders(path);
 	file = fopen(path, "w");
 	if (file == NULL)
 	{
@@ -9612,7 +9593,7 @@ bool prop_write(const char *path, const prop_mesh_t *mesh)
 	int texture_count = 0;
 	int32_t texture_indices[PROP_MAX_MATERIALS][3];
 
-	make_folders(path);
+	tool_make_folders(path);
 	file = fopen(path, "wb");
 	if (file == NULL)
 	{

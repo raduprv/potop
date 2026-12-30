@@ -49,12 +49,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
-#include <sys/stat.h>
 
 #include <stdarg.h>
 
 #include <pthread.h>
-#include <unistd.h>
 
 #include "bc7enc/bc7enc.h"
 #include "plant_atlas_file.h"
@@ -62,6 +60,7 @@
 #include "plant_grow.h"
 #include "stb_image.h"
 #include "stb_image_write.h"
+#include "tool_files.h"
 
 #define PI_F 3.14159265f
 #define GOLDEN_ANGLE_DEGREES 137.5f
@@ -1766,7 +1765,7 @@ static void encode_bc7(const uint8_t *pixels, int width, int height, uint8_t *bl
 {
 	static bool initialized = false;
 	int rows = (height + 3) / 4;
-	long processors = sysconf(_SC_NPROCESSORS_ONLN);
+	long processors = SDL_GetNumLogicalCPUCores();
 	int thread_count = processors < 1 ? 1 : (processors > 32 ? 32 : (int)processors);
 	pthread_t threads[32];
 	encode_job_t jobs[32];
@@ -8162,8 +8161,6 @@ static bool mushroom_make_texture(const plant_mushroom_t *mushroom, const char *
 	float spot_size = mushroom->spot_size > 0.0f ? fminf(mushroom->spot_size, 1.0f) : 0.5f;
 	float many = fminf(fmaxf(powf(0.5f / spot_size, 1.5f), 1.0f), (float)SPOTS / 120.0f);
 	int spot_count = template ? 0 : (int)(fminf(fmaxf(mushroom->spots, 0.0f), 1.0f) * 120.0f * many + 0.5f);
-	char directory[PATH_LENGTH];
-	const char *slash = strrchr(path, '/');
 	bool ok;
 
 	// Spread over the cap, a little apart (smaller to its rim)
@@ -8252,11 +8249,7 @@ static bool mushroom_make_texture(const plant_mushroom_t *mushroom, const char *
 		}
 	}
 	// (its folder, if there is none)
-	if (slash != NULL)
-	{
-		snprintf(directory, sizeof(directory), "%.*s", (int)(slash - path), path);
-		mkdir(directory, 0755);
-	}
+	tool_make_folders(path);
 	{
 		FILE *file = fopen(path, "wb");
 
@@ -11248,9 +11241,8 @@ static bool data_relative_as_given(const char *path, const char *directory_given
 
 static bool data_relative(const char *path, const char *data_directory, char *out, size_t out_size)
 {
-	char *real_path;
-	char *real_directory;
-	bool found;
+	char real_path[4096];
+	char real_directory[4096];
 
 	if (data_relative_as_given(path, data_directory, out, out_size))
 	{
@@ -11270,12 +11262,8 @@ static bool data_relative(const char *path, const char *data_directory, char *ou
 			return true;
 		}
 	}
-	real_path = realpath(path, NULL);
-	real_directory = realpath(data_directory, NULL);
-	found = real_path != NULL && real_directory != NULL && data_relative_as_given(real_path, real_directory, out, out_size);
-	free(real_path);
-	free(real_directory);
-	return found;
+	return tool_real_path(path, real_path, sizeof(real_path)) && tool_real_path(data_directory, real_directory, sizeof(real_directory))
+		&& data_relative_as_given(real_path, real_directory, out, out_size);
 }
 
 typedef struct

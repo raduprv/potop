@@ -40,6 +40,7 @@
 #include "gpu.h"
 #include "house_grow.h"
 #include "house_preview.h"
+#include "tool_files.h"
 #include "post.h"
 #include "render_target.h"
 #include "screenshot.h"
@@ -194,7 +195,7 @@ static bool texture_name(const editor_t *editor, const char *path, char *out, si
 	char real_path[4096];
 	size_t length;
 
-	if (realpath(editor->data_directory, real_data) == NULL || realpath(path, real_path) == NULL)
+	if (!tool_real_path(editor->data_directory, real_data, sizeof(real_data)) || !tool_real_path(path, real_path, sizeof(real_path)))
 	{
 		return false;
 	}

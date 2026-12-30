@@ -10,15 +10,17 @@
 // normal map and an ARM map derived from a height field, and emissive for
 // what glows after dark (the panes of the windows, the lantern).
 
+// (realpath, in tool_files.h: POSIX)
+#define _DEFAULT_SOURCE
 #include "house_grow.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "stb_image_write.h"
+#include "tool_files.h"
 
 #define ATLAS_SIZE 2048
 #define ATLAS_INSET 10.0f                 // texels kept from a cell's edge, so the mips (sampled from afar) do not bleed the neighbor in
@@ -1846,29 +1848,6 @@ static bool write_png_file(const char *path, const uint8_t *pixels, int width, i
 	return ok != 0;
 }
 
-static bool exists(const char *path)
-{
-	struct stat info;
-
-	return stat(path, &info) == 0;
-}
-
-static void folders_for(const char *path)
-{
-	char copy[HOUSE_PATH_LENGTH * 2];
-
-	snprintf(copy, sizeof(copy), "%s", path);
-	for (char *at = copy + 1; *at != '\0'; at++)
-	{
-		if (*at == '/')
-		{
-			*at = '\0';
-			mkdir(copy, 0755);
-			*at = '/';
-		}
-	}
-}
-
 // The height beside a painted pixel: the cell's edge and what is transparent
 // count as level with it (nothing leans out over an outline)
 static float height_beside(const texel_t *painted, int width, int height, int x, int y, float own)
@@ -2092,13 +2071,13 @@ bool house_atlas_stand_in(const char *data_directory, bool remake, char names_ou
 	{
 		snprintf(names_out[m], HOUSE_PATH_LENGTH, "props/textures/house_details_%s.png", suffixes[m]);
 		snprintf(paths[m], sizeof(paths[m]), "%s/%s", data_directory, names_out[m]);
-		missing = missing || !exists(paths[m]);
+		missing = missing || !tool_file_exists(paths[m]);
 	}
 	if (!missing)
 	{
 		return true;
 	}
-	folders_for(paths[0]);
+	tool_make_folders(paths[0]);
 	for (int m = 0; m < 4; m++)
 	{
 		maps[m] = calloc((size_t)size * (size_t)size, 4);
@@ -2678,7 +2657,7 @@ bool house_climber_texture(const char *data_directory, bool creeper, char name_o
 
 	snprintf(name_out, HOUSE_PATH_LENGTH, "props/textures/%s_color.png", creeper ? "house_creeper" : "house_ivy");
 	snprintf(path, sizeof(path), "%s/%s", data_directory, name_out);
-	folders_for(path);
+	tool_make_folders(path);
 	for (int cell = 0; cell < 16 && ok; cell++)
 	{
 		tile_t tile = { climber_texel, climber, cell, (cell % 4) * cell_size, (cell / 4) * cell_size, cell_size, cell_size, 4, CLIMBER_CELL_METERS, true, NULL };
@@ -2845,7 +2824,7 @@ bool house_atlas_template(const char *png_path, const char *guide_path)
 		snprintf(label, sizeof(label), "%.2fX%.2fM", (double)c->meters_wide, (double)c->meters_high);
 		draw_text(pixels, size, c->x + 8, c->y + 58, 2, label, 90, 90, 90);
 	}
-	folders_for(png_path);
+	tool_make_folders(png_path);
 	ok = write_png_file(png_path, pixels, size, size);
 	free(pixels);
 	guide = fopen(guide_path, "w");

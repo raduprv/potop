@@ -34,9 +34,8 @@
 // The object goes where the options say, else the recipe's output, else
 // data/objects/<preset>.pobj.
 
-// (opendir: POSIX)
-#define _DEFAULT_SOURCE
-#include <dirent.h>
+#include <SDL3/SDL.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -159,28 +158,24 @@ static int make_sheet(const prop_recipe_t *recipe, const char *data_directory, c
 // --all: every recipe in a folder again
 static int make_folder(const char *folder, const char *data_directory)
 {
-	DIR *directory = opendir(folder);
-	struct dirent *entry;
+	int name_count = 0;
+	char **names = SDL_GlobDirectory(folder, "*.prop", 0, &name_count);
 	int made = 0;
 	int failed = 0;
 
-	if (directory == NULL)
+	if (names == NULL)
 	{
 		fprintf(stderr, "potop_prop: cannot read the folder '%s'\n", folder);
 		return 1;
 	}
-	while ((entry = readdir(directory)) != NULL)
+	for (int i = 0; i < name_count; i++)
 	{
-		size_t length = strlen(entry->d_name);
+		size_t length = strlen(names[i]);
 		char path[PROP_PATH_LENGTH * 2];
 		char output[PROP_PATH_LENGTH + 64];
 		prop_recipe_t recipe;
 
-		if (length < 6 || strcmp(entry->d_name + length - 5, ".prop") != 0)
-		{
-			continue;
-		}
-		snprintf(path, sizeof(path), "%s/%s", folder, entry->d_name);
+		snprintf(path, sizeof(path), "%s/%s", folder, names[i]);
 		if (!prop_recipe_load(&recipe, path))
 		{
 			fprintf(stderr, "potop_prop: %s\n", prop_last_error());
@@ -193,7 +188,7 @@ static int make_folder(const char *folder, const char *data_directory)
 		}
 		else
 		{
-			snprintf(output, sizeof(output), "%s/objects/%.*s.pobj", data_directory, (int)(length - 5), entry->d_name);
+			snprintf(output, sizeof(output), "%s/objects/%.*s.pobj", data_directory, (int)(length - 5), names[i]);
 		}
 		if (make_all_of(&recipe, data_directory, output))
 		{
@@ -204,7 +199,7 @@ static int make_folder(const char *folder, const char *data_directory)
 			failed++;
 		}
 	}
-	closedir(directory);
+	SDL_free(names);
 	printf("%d recipes made again%s\n", made, failed > 0 ? ", some failed (see above)" : "");
 	return failed > 0 ? 1 : 0;
 }

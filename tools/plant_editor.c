@@ -37,6 +37,7 @@
 #include "gpu.h"
 #include "plant_grow.h"
 #include "plant_preview.h"
+#include "tool_files.h"
 #include "post.h"
 #include "profile.h"
 #include "render_target.h"
@@ -188,11 +189,11 @@ static bool output_under_data(const editor_t *editor)
 
 	snprintf(folder, sizeof(folder), "%.*s", slash != NULL ? (int)(slash - editor->recipe.output) : 1,
 		slash != NULL ? editor->recipe.output : ".");
-	if (realpath(editor->data_directory, real_data) == NULL)
+	if (!tool_real_path(editor->data_directory, real_data, sizeof(real_data)))
 	{
 		return true;
 	}
-	if (realpath(folder, real_folder) == NULL)
+	if (!tool_real_path(folder, real_folder, sizeof(real_folder)))
 	{
 		// (a folder not made yet: as written)
 		snprintf(real_folder, sizeof(real_folder), "%s", folder);

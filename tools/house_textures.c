@@ -5,15 +5,17 @@
 // ARM map (occlusion, roughness, metal) derived from a height field. Stand
 // ins: good enough to see the house by, to be replaced by painted ones.
 
+// (realpath, in tool_files.h: POSIX)
+#define _DEFAULT_SOURCE
 #include "house_grow.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "stb_image_write.h"
+#include "tool_files.h"
 
 #define TEXTURE_SIZE 1024
 
@@ -890,29 +892,6 @@ static bool write_png(const char *path, const uint8_t *pixels, int width, int he
 	return ok != 0;
 }
 
-static bool file_exists(const char *path)
-{
-	struct stat info;
-
-	return stat(path, &info) == 0;
-}
-
-static void make_folders(const char *path)
-{
-	char copy[HOUSE_PATH_LENGTH * 2];
-
-	snprintf(copy, sizeof(copy), "%s", path);
-	for (char *at = copy + 1; *at != '\0'; at++)
-	{
-		if (*at == '/')
-		{
-			*at = '\0';
-			mkdir(copy, 0755);
-			*at = '/';
-		}
-	}
-}
-
 // The plaster's tints: the timber towns' colors, over the lime
 typedef struct
 {
@@ -982,14 +961,14 @@ bool house_stand_in_textures(const char *name, const char *data_directory, bool 
 	{
 		snprintf(names_out[m], HOUSE_PATH_LENGTH, "props/textures/house_%s_%s.png", name, suffixes[m]);
 		snprintf(paths[m], sizeof(paths[m]), "%s/%s", data_directory, names_out[m]);
-		missing = missing || !file_exists(paths[m]);
+		missing = missing || !tool_file_exists(paths[m]);
 	}
 	names_out[3][0] = '\0';
 	if (!missing)
 	{
 		return true;
 	}
-	make_folders(paths[0]);
+	tool_make_folders(paths[0]);
 	heights = malloc(sizeof(float) * (size_t)size * (size_t)size);
 	roughness = malloc(sizeof(float) * (size_t)size * (size_t)size);
 	for (int m = 0; m < 3; m++)

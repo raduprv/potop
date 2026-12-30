@@ -281,23 +281,23 @@ tools/potop_convert: tools/potop_convert.c tools/convert_gltf.c tools/convert_gl
 		build/miniz_implementation.o build/stb_implementation.o build/cgltf_implementation.o $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm
 
 # The plant grower: straight into .pobj, with the shared atlases
-tools/potop_plant: tools/potop_plant.c tools/plant_grow.c tools/plant_grow.h tools/mesh_simplify.c tools/mesh_simplify.h engine/object_format.h engine/plant_atlas_file.h \
+tools/potop_plant: tools/potop_plant.c tools/plant_grow.c tools/plant_grow.h tools/tool_files.h tools/mesh_simplify.c tools/mesh_simplify.h engine/object_format.h engine/plant_atlas_file.h \
 		build/stb_implementation.o build/bc7enc.o
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_plant.c tools/plant_grow.c tools/mesh_simplify.c \
-		build/stb_implementation.o build/bc7enc.o -lm -lpthread
+		build/stb_implementation.o build/bc7enc.o $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm -lpthread
 
 # The prop maker (rocks, walls, fences): straight into .pobj
-tools/potop_prop: tools/potop_prop.c tools/prop_grow.c tools/prop_grow.h tools/prop_sheet.c tools/prop_sheet.h engine/object_format.h \
+tools/potop_prop: tools/potop_prop.c tools/prop_grow.c tools/prop_grow.h tools/tool_files.h tools/prop_sheet.c tools/prop_sheet.h engine/object_format.h \
 		build/stb_implementation.o
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_prop.c tools/prop_grow.c tools/prop_sheet.c \
-		build/stb_implementation.o -lm
+		build/stb_implementation.o $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm
 
 # The rockator (tors, big rock formations, by a plan): straight into .pobj
 # (with OpenMP, unlike the others: its grid has a hundred million cells)
-tools/potop_rock: tools/potop_rock.c tools/rock_grow.c tools/rock_grow.h tools/rock_fin.c tools/rock_fin.h tools/rock_crag.c tools/rock_crag.h tools/rock_boulder.c tools/rock_boulder.h tools/rock_wood.c tools/rock_wood.h tools/rock_planks.c tools/rock_planks.h tools/rock_poles.c tools/rock_poles.h tools/rock_tent.c tools/rock_tent.h tools/rock_goods.c tools/rock_goods.h tools/rock_machines.c tools/rock_machines.h tools/rock_household.c tools/rock_household.h tools/rock_roadside.c tools/rock_roadside.h tools/rock_masts.c tools/rock_masts.h tools/rock_net.c tools/rock_net.h tools/rock_bone.c tools/rock_bone.h tools/rock_parts.c tools/rock_parts.h tools/rock_sheet.c tools/rock_sheet.h tools/rock_noise.h tools/rock_bake.c tools/rock_bake.h tools/rock_look.c tools/rock_look.h tools/mesh_order.c tools/mesh_order.h tools/prop_grow.c tools/prop_grow.h tools/prop_sheet.c tools/prop_sheet.h \
+tools/potop_rock: tools/potop_rock.c tools/rock_grow.c tools/rock_grow.h tools/rock_fin.c tools/rock_fin.h tools/rock_crag.c tools/rock_crag.h tools/rock_boulder.c tools/rock_boulder.h tools/rock_wood.c tools/rock_wood.h tools/rock_planks.c tools/rock_planks.h tools/rock_poles.c tools/rock_poles.h tools/rock_tent.c tools/rock_tent.h tools/rock_goods.c tools/rock_goods.h tools/rock_machines.c tools/rock_machines.h tools/rock_household.c tools/rock_household.h tools/rock_roadside.c tools/rock_roadside.h tools/rock_masts.c tools/rock_masts.h tools/rock_net.c tools/rock_net.h tools/rock_bone.c tools/rock_bone.h tools/rock_parts.c tools/rock_parts.h tools/rock_sheet.c tools/rock_sheet.h tools/rock_noise.h tools/rock_bake.c tools/rock_bake.h tools/rock_look.c tools/rock_look.h tools/mesh_order.c tools/mesh_order.h tools/prop_grow.c tools/prop_grow.h tools/tool_files.h tools/prop_sheet.c tools/prop_sheet.h \
 		engine/object_format.h build/stb_implementation.o
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/potop_rock.c tools/rock_grow.c tools/rock_fin.c tools/rock_crag.c tools/rock_boulder.c tools/rock_wood.c tools/rock_planks.c tools/rock_poles.c tools/rock_tent.c tools/rock_goods.c tools/rock_machines.c tools/rock_household.c tools/rock_roadside.c tools/rock_masts.c tools/rock_net.c tools/rock_bone.c tools/rock_parts.c tools/rock_sheet.c tools/rock_bake.c tools/rock_look.c tools/mesh_order.c tools/prop_grow.c tools/prop_sheet.c \
-		build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) -lm
+		build/stb_implementation.o $(filter -fopenmp,$(CFLAGS)) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm
 
 # The animal maker (its body, bones and clips): straight into .pact
 tools/potop_animal: tools/potop_animal.c tools/animal_body.c tools/animal_body.h tools/animal_coat.c tools/animal_move.c tools/animal_hare.c tools/animal_wolf.c tools/animal_deer.c tools/animal_bear.c tools/animal_cow.c tools/animal_kind.h tools/animal_move.h tools/animal_math.h \
@@ -315,11 +315,11 @@ tools/actor_stage: tools/actor_stage.c game/wild.c game/bear.c game/wander.c gam
 		$(SDL_LIBS) -lm
 
 # The house maker (timber framed and stone houses): straight into .pobj
-HOUSE_SOURCES = tools/house_grow.c tools/house_textures.c tools/house_atlas.c tools/house_grow.h engine/object_format.h engine/module_file.c \
+HOUSE_SOURCES = tools/house_grow.c tools/house_textures.c tools/house_atlas.c tools/house_grow.h tools/tool_files.h engine/object_format.h engine/module_file.c \
 	engine/module_file.h engine/module_format.h
 tools/potop_house: tools/potop_house.c tools/house_wreck.c $(HOUSE_SOURCES) build/stb_implementation.o
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -O2 -Wno-format-truncation -Itools -o $@ tools/potop_house.c tools/house_grow.c \
-		tools/house_wreck.c tools/house_textures.c tools/house_atlas.c engine/module_file.c build/stb_implementation.o -lm
+		tools/house_wreck.c tools/house_textures.c tools/house_atlas.c engine/module_file.c build/stb_implementation.o $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) -lm
 
 # What is in a module (.pmod)
 tools/potop_module: tools/potop_module.c engine/module_file.c engine/module_file.h engine/module_format.h
@@ -353,7 +353,7 @@ PLANT_EDITOR_GAME_OBJECTS = build/scene_ground.o build/gpu.o build/gpu_vulkan.o 
 	build/ini_parser.o build/post.o build/render_target.o build/screenshot.o build/ui_backend.o build/nuklear_implementation.o \
 	build/miniz_implementation.o build/stb_implementation.o build/texture_cache.o build/bc7enc.o
 
-tools/plant_editor: tools/plant_editor.c tools/editor_idle.h tools/plant_preview.c tools/plant_preview.h tools/plant_grow.c tools/plant_grow.h \
+tools/plant_editor: tools/plant_editor.c tools/editor_idle.h tools/plant_preview.c tools/plant_preview.h tools/plant_grow.c tools/plant_grow.h tools/tool_files.h \
 		tools/mesh_simplify.c tools/mesh_simplify.h \
 		engine/plant_atlas_file.h $(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/plant_editor.c tools/plant_preview.c \
@@ -361,7 +361,7 @@ tools/plant_editor: tools/plant_editor.c tools/editor_idle.h tools/plant_preview
 
 # The prop editor: potop_prop in a window, drawn with the game's prop
 # shaders
-tools/prop_editor: tools/prop_editor.c tools/editor_idle.h tools/prop_preview.c tools/prop_preview.h tools/prop_grow.c tools/prop_grow.h \
+tools/prop_editor: tools/prop_editor.c tools/editor_idle.h tools/prop_preview.c tools/prop_preview.h tools/prop_grow.c tools/prop_grow.h tools/tool_files.h \
 		$(PLANT_EDITOR_GAME_OBJECTS)
 	$(CC) $(filter-out -fopenmp -MMD -MP,$(CFLAGS)) -Wno-format-truncation -Itools -o $@ tools/prop_editor.c tools/prop_preview.c \
 		tools/prop_grow.c $(PLANT_EDITOR_GAME_OBJECTS) $(filter-out -fopenmp,$(LDFLAGS)) $(SDL_LIBS) $(VULKAN_LIBS) -lm -lpthread -lgomp

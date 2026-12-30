@@ -71,9 +71,8 @@
 //   --wreck-segment M                a log's length in it, about (2.5; shorter where the branch is thin)
 // Paths are as seen from where the tool runs.
 
-// (opendir: POSIX)
-#define _DEFAULT_SOURCE
-#include <dirent.h>
+#include <SDL3/SDL.h>
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -277,27 +276,22 @@ static int grow_one(plant_recipe_t *recipe, const char *data_directory, const ch
 // --all: every recipe in a folder (DIR/*.plant, each to its own output)
 static int grow_folder(const char *folder, const char *data_directory)
 {
-	DIR *directory = opendir(folder);
-	struct dirent *entry;
+	int name_count = 0;
+	char **names = SDL_GlobDirectory(folder, "*.plant", 0, &name_count);
 	int made = 0;
 	int failed = 0;
 
-	if (directory == NULL)
+	if (names == NULL)
 	{
 		fprintf(stderr, "potop_plant: cannot read the folder '%s'\n", folder);
 		return 1;
 	}
-	while ((entry = readdir(directory)) != NULL)
+	for (int i = 0; i < name_count; i++)
 	{
 		static plant_recipe_t recipe;
-		size_t length = strlen(entry->d_name);
 		char path[PLANT_PATH_LENGTH * 2];
 
-		if (length < 7 || strcmp(entry->d_name + length - 6, ".plant") != 0)
-		{
-			continue;
-		}
-		snprintf(path, sizeof(path), "%s/%s", folder, entry->d_name);
+		snprintf(path, sizeof(path), "%s/%s", folder, names[i]);
 		plant_recipe_defaults(&recipe);
 		if (!plant_recipe_load(&recipe, path) || recipe.output[0] == '\0' || grow_one(&recipe, data_directory, NULL) != 0)
 		{
@@ -307,7 +301,7 @@ static int grow_folder(const char *folder, const char *data_directory)
 		}
 		made++;
 	}
-	closedir(directory);
+	SDL_free(names);
 	printf("%d recipes grown again%s\n", made, failed > 0 ? ", some failed (see above)" : "");
 	return failed > 0 ? 1 : 0;
 }

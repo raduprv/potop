@@ -1452,12 +1452,17 @@ static int perform(const options_t *options, const act_t *act)
 	}
 	if (options->video != NULL)
 	{
+#ifdef _WIN32
+		fprintf(stderr, "--video: not on Windows (--sheet and --look are)\n");
+		return 1;
+#else
 		char command[1200];
 
 		stage_picture_create(&picture, STAGE_VIDEO_WIDTH, STAGE_VIDEO_HEIGHT, SDL_max(options->shells, 0));
 		SDL_snprintf(command, sizeof(command), "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r 60 -i - -c:v libx264 -crf 20 -preset fast "
 			"-pix_fmt yuv420p -movflags +faststart '%s'", STAGE_VIDEO_WIDTH, STAGE_VIDEO_HEIGHT, options->video);
 		video = popen(command, "w");
+#endif
 	}
 	else if (options->look != NULL)
 	{
@@ -1621,11 +1626,13 @@ static int perform(const options_t *options, const act_t *act)
 		printf("%s, %s: %s\n", options->type, act->name, act->what);
 		tracks_tell(&tracks, model);
 	}
+#ifndef _WIN32
 	if (video != NULL && pclose(video) != 0)
 	{
 		fprintf(stderr, "ffmpeg did not write %s\n", options->video);
 		return 1;
 	}
+#endif
 	if (options->sheet != NULL && options->video == NULL && options->look == NULL && !stage_sheet_save(&sheet, options->sheet))
 	{
 		fprintf(stderr, "Cannot write %s\n", options->sheet);
