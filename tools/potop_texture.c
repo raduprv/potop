@@ -62,8 +62,8 @@
 //   snow    soft drifts, wind crust, and NAME_mask.png: where it settles
 //           first (patches, then all of it)
 //   drystone  a dry stone wall's face (a wooden church's footing): field
-//           stones of every size, no courses, river stones and limestone,
-//           lichen, earth in the joints; NAME_height.png (its relief, for the
+//           stones of every size, fitted to one another, black narrow
+//           joints, no courses; limestone, a few river stones, lichen, moss; NAME_height.png (its relief, for the
 //           house generator to push its footing out by) and NAME_arm.png
 //   coursed a coursed stone wall: limestone roughly squared, in courses,
 //           thin ones two to a course here and there, hammered faces,
@@ -1732,10 +1732,12 @@ static bool make_granite(const texture_settings_t *settings, field_t *field)
 // A dry stone wall's face (a wooden church's footing): field stones of
 // every size laid without mortar, the big ones first, smaller ones in the
 // room left between them, the smallest wedged in the last gaps; no
-// courses. Two kinds of them: river stones (rounded, smooth, gray to
-// blue-gray, finely speckled) and limestone (blocky, its outline broken,
-// beige, pitted, rough); each its own tone, some with lichen; earth in the
-// joints, darker, a little moss in it. The wall's face is the picture,
+// courses, but every stone on its bed, longer than high. Each is fitted to
+// its neighbors: it reaches out to them till they meet, a finger's black
+// joint between. Two kinds of them: limestone mostly (blocky, its outline
+// broken, beige, pitted, rough) and a few river stones (smooth, gray to
+// blue-gray, finely speckled); each its own tone, some with lichen; a
+// little moss down in the joints. The wall's face is the picture,
 // +y down it as the wall goes down
 
 #define DRYSTONE_MAX 6000
@@ -1897,12 +1899,10 @@ static void drystone_lay(drystone_wall_t *wall, float meters, uint32_t seed)
 	// Each pass: its stones' half length along (meters), how many tries
 	static const struct { float low; float high; int tries; } passes[] =
 	{
-		{ 0.13f, 0.2f, 12000 },
-		{ 0.09f, 0.14f, 25000 },
-		{ 0.055f, 0.09f, 40000 },
-		{ 0.032f, 0.055f, 50000 },
-		{ 0.018f, 0.032f, 60000 },
-		{ 0.01f, 0.018f, 40000 },
+		{ 0.17f, 0.25f, 60 },
+		{ 0.11f, 0.18f, 5000 },
+		{ 0.07f, 0.11f, 20000 },
+		{ 0.040f, 0.07f, 12000 },
 	};
 	uint32_t draw = seed * 7919u + 1u;
 
@@ -1923,21 +1923,21 @@ static void drystone_lay(drystone_wall_t *wall, float meters, uint32_t seed)
 			r = passes[p].low + (passes[p].high - passes[p].low) * drystone_next(&draw);
 			stone.radius_x = r;
 			// (laid on their flat: longer across than up, mostly)
-			stone.radius_y = r * (0.62f + 0.36f * drystone_next(&draw));
+			stone.radius_y = r * (0.42f + 0.34f * drystone_next(&draw));
 			// (some long flat slabs among them, laid on their bed)
-			if (p < 2 && drystone_next(&draw) < 0.1f)
+			if (p < 3 && drystone_next(&draw) < 0.25f)
 			{
-				stone.radius_x = r * 1.2f;
-				stone.radius_y = r * (0.38f + 0.1f * drystone_next(&draw));
+				stone.radius_x = r * 1.25f;
+				stone.radius_y = r * (0.30f + 0.1f * drystone_next(&draw));
 			}
-			stone.angle = (drystone_next(&draw) - 0.5f) * (p >= 3 ? 1.6f : 0.45f);
+			stone.angle = (drystone_next(&draw) - 0.5f) * (p >= 3 ? 0.70f : 0.22f);
 			// (tested a little smaller than it is: the stones pressed
 			// together, the joints between them narrow)
 			if (!drystone_room(taken, cells, meters, stone.x, stone.y, stone.radius_x * 0.9f, stone.radius_y * 0.9f, stone.angle, 0.0f, false))
 			{
 				continue;
 			}
-			stone.limestone = drystone_next(&draw) < 0.72f ? 1 : 0;
+			stone.limestone = drystone_next(&draw) < 0.90f ? 1 : 0;
 			stone.exponent = stone.limestone ? 2.6f + 1.4f * drystone_next(&draw) : 2.0f + 0.3f * drystone_next(&draw);
 			for (int k = 0; k < 3; k++)
 			{
@@ -1953,7 +1953,7 @@ static void drystone_lay(drystone_wall_t *wall, float meters, uint32_t seed)
 				float total = 0.0f;
 				float steps[9];
 
-				stone.corners = 5 + (int)(drystone_next(&draw) * 4.0f);
+				stone.corners = 4 + (int)(drystone_next(&draw) * 2.6f);
 				for (int k = 0; k < stone.corners; k++)
 				{
 					steps[k] = 0.55f + drystone_next(&draw);
@@ -1964,7 +1964,7 @@ static void drystone_lay(drystone_wall_t *wall, float meters, uint32_t seed)
 					stone.corner_angle[k] = start;
 					// (out past its ellipse a little: its edges between the
 					// corners cut back in)
-					stone.corner_radius[k] = (0.95f + 0.18f * drystone_next(&draw)) / cosf(PI_F / (float)stone.corners);
+					stone.corner_radius[k] = (0.95f + 0.18f * drystone_next(&draw)) / cosf(PI_F / fmaxf((float)stone.corners, 5.0f));
 					start += steps[k] / total * 2.0f * PI_F;
 				}
 			}
@@ -1986,7 +1986,7 @@ static void drystone_lay(drystone_wall_t *wall, float meters, uint32_t seed)
 	{
 		const drystone_t *stone = &wall->stones[i];
 		float bucket = meters / (float)DRYSTONE_BUCKETS;
-		float reach = fmaxf(stone->radius_x, stone->radius_y) * 1.25f;
+		float reach = fmaxf(stone->radius_x, stone->radius_y) * 2.9f;
 		int x0 = (int)floorf((stone->x - reach) / bucket);
 		int x1 = (int)floorf((stone->x + reach) / bucket);
 		int y0 = (int)floorf((stone->y - reach) / bucket);
@@ -2040,17 +2040,17 @@ static bool make_drystone(const texture_settings_t *settings, field_t *field)
 			float jitter_y = 0.0025f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 2, 0.45f, settings->seed + 5u);
 			int best = -1;
 			float best_in = -1e9f;
-			float second_in = -1e9f;
-			bool pressed = false;
-			float own_in = 0.0f;
+			float first = 1e9f;            // how far out in the nearest stone (1 its own outline)
+			float first_reach = 1.0f;      // how many meters that is to one of it, this way
+			float outs[DRYSTONE_BUCKET_MAX]; // (the same of every stone near)
+			float reaches[DRYSTONE_BUCKET_MAX];
 			float best_dx = 0.0f;
 			float best_dy = 0.0f;
-			// The earth between them: dark, crumbly, a few grits
+			// What is behind the joints: the dark, chips of the stone in it
 			float crumbs = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.02f), 8.0f), 4, 0.55f, settings->seed + 7u);
-			float earth_height = -0.004f + 0.003f * crumbs;
+			float earth_height = -0.026f + 0.004f * crumbs;
 			float height = earth_height;
-			// (not earth: grit and chips of the same stone packed in, gray)
-			float color[3] = { 0.36f, 0.325f, 0.27f };
+			float color[3] = { 0.150f, 0.128f, 0.102f };
 			float roughness = 0.95f;
 			float rim = 0.0f;
 
@@ -2070,44 +2070,38 @@ static bool make_drystone(const texture_settings_t *settings, field_t *field)
 				const drystone_t *stone = &wall->stones[wall->buckets[by][bx][b]];
 				float dx = wrap_difference(stone->x, px + jitter_x, meters);
 				float dy = wrap_difference(stone->y, py + jitter_y, meters);
-				// (into meters from its edge, about: of its smaller half size)
-				float in = drystone_inside(stone, dx, dy) * fminf(stone->radius_x, stone->radius_y);
+				float out = 1.0f - drystone_inside(stone, dx, dy);
+				float reach = out > 0.05f ? sqrtf(dx * dx + dy * dy) / out : stone->radius_y;
 
-				// (limestone's edge chipped: bites out of it, of a few
-				// centimeters, here and there round it)
-				if (stone->limestone && in < 0.03f && in > -0.01f)
+				outs[b] = out;
+				reaches[b] = reach;
+				if (out < first)
 				{
-					float chips = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 16.0f), 3, 0.55f, stone->seed + 41u);
-
-					in -= 0.012f * smooth_step(0.15f, 0.5f, chips);
-				}
-
-				if (in > best_in)
-				{
-					second_in = best_in;
-					best_in = in;
+					first = out;
+					first_reach = reach;
 					best = wall->buckets[by][bx][b];
 					best_dx = dx;
 					best_dy = dy;
 				}
-				else if (in > second_in)
-				{
-					second_in = in;
-				}
 			}
-			// Where two stones press into each other: a narrow joint
-			// between them (their meeting line, a few millimeters in from
-			// both), not one running into the other
-			if (second_in > 0.0f)
+			// Fitted: each reaches out till it meets the next (but not for
+			// ever: a hole here and there), the joint between them narrow,
+			// wider where a corner has been knocked off
+			if (best >= 0)
 			{
-				float seam = (best_in - second_in) * 0.5f - 0.0012f;
+				float knocked = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.045f), 16.0f), 3, 0.55f, wall->stones[best].seed + 41u);
+				float ragged = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.012f), 16.0f), 2, 0.55f, wall->stones[best].seed + 43u);
 
-				own_in = best_in;
-				if (seam < best_in)
+				best_in = (2.05f - first) * first_reach;
+				// (to the line where it meets each of the others: the nearest)
+				for (int b = 0; b < wall->bucket_counts[by][bx]; b++)
 				{
-					best_in = seam;
-					pressed = true;
+					if (wall->buckets[by][bx][b] != best)
+					{
+						best_in = fminf(best_in, (outs[b] - first) / (1.0f / first_reach + 1.0f / reaches[b]));
+					}
 				}
+				best_in -= 0.0040f + 0.0014f * ragged + (wall->stones[best].limestone ? 0.012f * smooth_step(0.10f, 0.55f, knocked) : 0.0f);
 			}
 			if (best >= 0 && best_in > -0.004f)
 			{
@@ -2124,8 +2118,8 @@ static bool make_drystone(const texture_settings_t *settings, field_t *field)
 				// its edges broken off steeper, its face in facets
 				if (stone->limestone)
 				{
-					profile = smooth_step(0.0f, 0.45f, t);
-					profile = profile * (0.85f + 0.15f * t);
+					// (its face nearly flat, its edges pitched off)
+					profile = 0.60f * smooth_step(0.0f, 0.011f, best_in) + 0.40f * smooth_step(0.0f, 0.45f, t);
 					{
 						int facet_x;
 						int facet_y;
@@ -2148,21 +2142,7 @@ static bool make_drystone(const texture_settings_t *settings, field_t *field)
 					surface = 0.0022f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 4, 0.6f, stone->seed + 13u);
 				}
 				// (it sinks a little into the earth at its edge; its face leans)
-				stone_height = stone->height * profile - 0.006f + surface + (stone->tilt_x * best_dx + stone->tilt_y * best_dy) * profile;
-				// (a seam where two stones press together: shallow, not a
-				// gully down to the grit)
-				// (its dome by its own outline, the seam only a narrow groove
-				// along where the two meet)
-				if (pressed)
-				{
-					float own_t = clamp_unit(own_in / small);
-					float own_profile = stone->limestone ? smooth_step(0.0f, 0.45f, own_t) * (0.85f + 0.15f * own_t)
-						: sqrtf(fmaxf(1.0f - (1.0f - own_t) * (1.0f - own_t), 0.0f));
-					float groove = 1.0f - smooth_step(0.0f, 0.009f, best_in);
-
-					stone_height = stone->height * own_profile - 0.006f + surface + (stone->tilt_x * best_dx + stone->tilt_y * best_dy) * own_profile
-						- 0.009f * groove;
-				}
+				stone_height = 0.6f * stone->height * profile - 0.012f + surface + (stone->tilt_x * best_dx + stone->tilt_y * best_dy) * profile;
 				// (the stone wherever it is, over the grit even at its very
 				// edge: the joints only as wide as the gaps between stones)
 				height = best_in > 0.0015f ? fmaxf(stone_height, earth_height + 0.0008f) : fmaxf(earth_height, stone_height);
@@ -2194,7 +2174,7 @@ static bool make_drystone(const texture_settings_t *settings, field_t *field)
 						- ((float)(stone->seed >> 16 & 255u) / 255.0f - 0.5f) * fminf(stone->radius_x, stone->radius_y)
 						+ 0.004f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 2, 0.5f, stone->seed + 21u);
 					float vein_width = 0.002f + 0.004f * (float)(stone->seed >> 24 & 255u) / 255.0f;
-					float vein = !stone->limestone && (stone->seed & 7u) == 0u ? smooth_step(vein_width + 0.0015f, vein_width, fabsf(vein_across)) : 0.0f;
+					float vein = !stone->limestone && (stone->seed & 15u) == 0u ? smooth_step(vein_width + 0.0015f, vein_width, fabsf(vein_across)) : 0.0f;
 					float down = clamp_unit(best_dy / fmaxf(stone->radius_y, 1e-4f) * 0.5f + 0.5f);
 					float stain = smooth_step(0.45f, 1.0f, down) * 0.3f;
 					float warm[3] = { 1.0f + 0.05f * stone->warmth, 1.0f, 1.0f - 0.05f * stone->warmth + 0.03f };
@@ -2221,7 +2201,7 @@ static bool make_drystone(const texture_settings_t *settings, field_t *field)
 						stone_color[k] = mix_float(stone_color[k], (k == 0 ? 0.42f : (k == 1 ? 0.415f : 0.40f)) * stone->tone, weather * 0.45f);
 						stone_color[k] *= 1.0f - 0.12f * weather;
 						stone_color[k] *= 1.0f + 0.22f * dots * dot_light;
-						stone_color[k] = mix_float(stone_color[k], 0.78f, vein * 0.55f);
+						stone_color[k] = mix_float(stone_color[k], 0.72f, vein * 0.32f);
 						stone_color[k] *= mix_float(1.0f, stain_color, stain) * (1.0f + 0.08f * (1.0f - down));
 					}
 				}
@@ -2246,27 +2226,31 @@ static bool make_drystone(const texture_settings_t *settings, field_t *field)
 					roughness = mix_float(roughness, 0.92f, cover);
 				}
 				// (its edge rounding down into the joint, a centimeter or two)
-				rim = (1.0f - smooth_step(0.0f, 0.016f, best_in)) * (pressed ? 0.75f : 1.0f);
+				rim = (1.0f - smooth_step(0.0f, 0.009f, best_in));
 				if (best_in > 0.0015f || stone_height >= earth_height)
 				{
 					for (int k = 0; k < 3; k++)
 					{
-						color[k] = stone_color[k] * (1.0f - 0.25f * rim * rim);
+						color[k] = stone_color[k] * (1.0f - 0.38f * rim * rim);
 					}
 					roughness = stone->limestone ? 0.85f : 0.62f;
 				}
 			}
-			// A little moss in the earth, along the stones
+			// A little moss in the joints
 			{
 				float moss = smooth_step(0.35f, 0.55f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.1f), 4.0f), 3, 0.5f, settings->seed + 31u));
 
-				if (height <= earth_height + 0.0005f && moss > 0.0f)
+				// (and creeping out over their edges)
+				moss *= 1.0f - smooth_step(0.002f, 0.016f, best_in - 0.008f * crumbs);
+				if (moss > 0.0f)
 				{
-					float moss_color[3] = { 0.16f, 0.2f, 0.07f };
+					float moss_color[3] = { 0.24f, 0.27f, 0.11f };
+
+					height += 0.004f * moss;
 
 					for (int k = 0; k < 3; k++)
 					{
-						color[k] = mix_float(color[k], moss_color[k] * (0.8f + 0.4f * (crumbs * 0.5f + 0.5f)), moss * 0.6f);
+						color[k] = mix_float(color[k], moss_color[k] * (0.8f + 0.4f * (crumbs * 0.5f + 0.5f)), moss * 0.75f);
 					}
 				}
 			}
