@@ -186,6 +186,16 @@ height, at the crown's edge). A picture's months: pictures beside it named
 cut to one box, so they lie on one another exactly). A plant made before
 (`.pobj` version 2 or 3) is drawn as any object, without the seasons:
 make it again.
+A small plant's levels of its own (kinds tuft, rosette, flower: weeds,
+herbs): only where its recipe gives them, `lod1` to `lod3` (plant editor:
+Levels of detail), else it is whole at every distance. Each: `distance`
+(meters, from there on), `sides` round its stems (3: prisms), `segments`
+(the share of the rings along them), `thinnest` (no stem of a smaller
+radius: 0.002 leaves out a mugwort's leaf stalks), `leaf_rows` (the share
+of the pieces along a leaf; 0: one flat piece), `foliage` (the share of the
+leaves kept), `card_scale` (those kept larger, from their foot). The
+flowers are kept whole at every level, the fruit up to the second.
+
 Levels of detail, for the distance (the game does not use them yet): a
 tree's branches are written in the order they go away, the trunk's
 branches first, so that the first part of them is the tree without its

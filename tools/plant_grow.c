@@ -2014,6 +2014,8 @@ typedef struct
 	// material's own indices, so many each (OBJECT_MATERIAL_LOD_MESHES;
 	// index_count the material's own), and their distances
 	bool lod_meshes;
+	bool leaves_fewer;                 // a small plant's level of detail being grown: its strips' rows only so many of (leaf_rows), all their vertices added all the same
+	float leaf_rows;                   // ...this share of them (0: one flat piece)
 	bool lod_mesh_of[MATERIAL_COUNT];  // or of that material alone (a tree's wood at half its sides: plant_mesh_t's wood_levels)
 	size_t lod_mesh_index_count[MATERIAL_COUNT][3];
 	float lod_meters[3];
@@ -2200,6 +2202,29 @@ static void strip_one_handed(mesh_t *mesh, uint32_t first_vertex)
 	}
 }
 
+//
+// Whether a strip of so many rows has triangles at this one (the first and
+// the last always): all of them, or at a level of detail (leaves_fewer)
+// that share, evenly
+static bool strip_row_kept(const mesh_t *mesh, int row, int count)
+{
+	int pieces = (int)lroundf((float)(count - 1) * mesh->leaf_rows);
+
+	if (!mesh->leaves_fewer || row == 0 || row == count - 1)
+	{
+		return true;
+	}
+	pieces = pieces < 1 ? 1 : pieces;
+	for (int j = 1; j < pieces; j++)
+	{
+		if ((int)lroundf((float)j * (float)(count - 1) / (float)pieces) == row)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 static void add_folded_strip(mesh_t *mesh, const vec3 *points, int count, vec3 across_unit, float width, vec3 normal,
 	const cell_place_t *place, float fold)
 {
@@ -2241,7 +2266,17 @@ static void add_folded_strip(mesh_t *mesh, const vec3 *points, int count, vec3 a
 			left = add_vertex(mesh, add(sub(points[i], half), lift), normal, side, scale(along, -1.0f), place->uv[0], v);
 			middle = add_vertex(mesh, points[i], normal, side, scale(along, -1.0f), (place->uv[0] + place->uv[2]) * 0.5f, v);
 			right = add_vertex(mesh, add(add(points[i], half), lift), normal, side, scale(along, -1.0f), place->uv[2], v);
-			if (i > 0)
+			if (!strip_row_kept(mesh, i, count))
+			{
+				continue;
+			}
+			// (one flat piece, edge to edge, its fold gone)
+			if (i > 0 && mesh->leaves_fewer && mesh->leaf_rows <= 0.0f)
+			{
+				add_triangle(mesh, MATERIAL_FOLIAGE, previous_left, previous_right, right);
+				add_triangle(mesh, MATERIAL_FOLIAGE, previous_left, right, left);
+			}
+			else if (i > 0)
 			{
 				add_triangle(mesh, MATERIAL_FOLIAGE, previous_left, previous_middle, middle);
 				add_triangle(mesh, MATERIAL_FOLIAGE, previous_left, middle, left);
@@ -2274,6 +2309,10 @@ static void add_folded_strip(mesh_t *mesh, const vec3 *points, int count, vec3 a
 		mesh->plant_along = t;
 		left = add_vertex(mesh, sub(points[i], half), normal, side, scale(along, -1.0f), place->uv[0], v);
 		right = add_vertex(mesh, add(points[i], half), normal, side, scale(along, -1.0f), place->uv[2], v);
+		if (!strip_row_kept(mesh, i, count))
+		{
+			continue;
+		}
 		if (i > 0)
 		{
 			add_triangle(mesh, MATERIAL_FOLIAGE, previous_left, previous_right, right);
@@ -5788,6 +5827,19 @@ static vec3 add_petiole(plant_t *plant, vec3 base, vec3 direction, float length,
 	branch_t branch;
 
 	trace_branch(&branch, base, direction, length, radius, 0.6f, 0.25f, 0.4f, length / 5.0f);
+	// (short and thin, a mugwort's, eighty of them: a prism, straight from
+	// end to end; round, they were two thirds of the plant's triangles)
+	if (length < 0.04f && radius < 0.002f && branch.count > 2)
+	{
+		vec3 top = branch.points[branch.count - 1];
+
+		branch.points[1] = top;
+		branch.directions[1] = branch.directions[branch.count - 1];
+		branch.radii[1] = branch.radii[branch.count - 1];
+		branch.count = 2;
+		add_tube(plant, &branch, 3, radius, MATERIAL_BARK);
+		return top;
+	}
 	add_tube(plant, &branch, 5, radius, MATERIAL_BARK);
 	return branch.points[branch.count - 1];
 }
@@ -12111,6 +12163,10 @@ static const plant_kind_t *kind_at(int kind)
 
 const char *plant_kind_name(int kind) { return kind_at(kind)->name; }
 bool plant_kind_is_tree(int kind) { return kind_at(kind)->shape == SHAPE_TREE; }
+bool plant_kind_is_small(int kind)
+{
+	return kind_at(kind)->shape == SHAPE_TUFT || kind_at(kind)->shape == SHAPE_ROSETTE || kind_at(kind)->shape == SHAPE_FLOWER;
+}
 bool plant_kind_is_mushroom(int kind) { return kind_at(kind)->shape == SHAPE_MUSHROOM; }
 bool plant_kind_is_stump(int kind) { return shape_is_dead_wood(kind_at(kind)->shape); }
 bool plant_kind_is_log(int kind) { return kind_at(kind)->shape == SHAPE_LOG; }
@@ -12250,6 +12306,7 @@ void plant_lod_defaults(plant_lod_t *lod)
 	lod->segments = 1.0f;
 	lod->foliage = 1.0f;
 	lod->card_scale = 1.0f;
+	lod->leaf_rows = 1.0f;
 }
 
 // A level of detail of its own from its recipe line: named numbers,
@@ -12285,6 +12342,7 @@ static void parse_lod(plant_lod_t *lod, const char *value)
 		else if (strcmp(name, "segments") == 0) { lod->segments = fminf(fmaxf(number, 0.0f), 1.0f); }
 		else if (strcmp(name, "foliage") == 0) { lod->foliage = fminf(fmaxf(number, 0.0f), 1.0f); }
 		else if (strcmp(name, "card_scale") == 0) { lod->card_scale = fminf(fmaxf(number, 0.1f), 5.0f); }
+		else if (strcmp(name, "leaf_rows") == 0) { lod->leaf_rows = fminf(fmaxf(number, 0.0f), 1.0f); }
 	}
 }
 
@@ -12844,10 +12902,16 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 	{
 		const plant_lod_t *lod = &recipe->lods[level];
 
-		fprintf(file, "lod%d = distance %g, levels %d, thinnest %g, sides %d, trunk_sides %d, segments %g, foliage %g, card_scale %g\n",
+		fprintf(file, "lod%d = distance %g, levels %d, thinnest %g, sides %d, trunk_sides %d, segments %g, foliage %g, card_scale %g",
 			level + 1,
 			(double)lod->distance_meters, lod->branch_levels, (double)lod->thinnest_meters, lod->sides, lod->trunk_sides, (double)lod->segments,
 			(double)lod->foliage, (double)lod->card_scale);
+		// (a small plant's alone)
+		if (lod->leaf_rows < 1.0f)
+		{
+			fprintf(file, ", leaf_rows %g", (double)lod->leaf_rows);
+		}
+		fprintf(file, "\n");
 	}
 	for (int k = 0; k < 2; k++)
 	{
@@ -13275,6 +13339,144 @@ static void spread_cards(size_t card_count, uint32_t *order, const vec3 *middles
 	free(nearest);
 }
 
+// Whether a triangle is painted with that picture of the atlas
+static bool uv_in_place(const mesh_t *mesh, const uint32_t *corners, const cell_place_t *place)
+{
+	float u = (mesh->vertices[corners[0]].uv[0] + mesh->vertices[corners[1]].uv[0] + mesh->vertices[corners[2]].uv[0]) / 3.0f;
+	float v = (mesh->vertices[corners[0]].uv[1] + mesh->vertices[corners[1]].uv[1] + mesh->vertices[corners[2]].uv[1]) / 3.0f;
+
+	return u > place->uv[0] && u < place->uv[2] && v > place->uv[1] && v < place->uv[3];
+}
+
+// A small plant's foliage at a level of detail of its own: its leaves (each
+// all the triangles in a row that share vertices), the level's share of
+// them, spread evenly over it, those of a farther level some of a nearer
+// one's; each kept one larger from its foot (it stays on its stem). Its
+// flowers all kept, as they are: they are its color
+static void thin_small_plant(plant_t *grown, const plant_lod_t *lod, const plant_mesh_t *whole)
+{
+	typedef struct
+	{
+		size_t first;                      // its triangles
+		size_t end;
+		bool head;
+		bool kept;
+		vec3 middle;
+	} leaf_t;
+	mesh_t *mesh = &grown->mesh;
+	uint32_t *indices = mesh->indices[MATERIAL_FOLIAGE];
+	size_t triangles = mesh->index_count[MATERIAL_FOLIAGE] / 3;
+	leaf_t *leaves = checked_realloc(NULL, sizeof(leaf_t) * (triangles > 0 ? triangles : 1));
+	// (those that are no flower, numbered in a row: which leaf, its middle)
+	uint32_t *thinned = checked_realloc(NULL, sizeof(uint32_t) * (triangles > 0 ? triangles : 1));
+	uint32_t *order = checked_realloc(NULL, sizeof(uint32_t) * (triangles > 0 ? triangles : 1));
+	vec3 *middles = checked_realloc(NULL, sizeof(vec3) * (triangles > 0 ? triangles : 1));
+	size_t leaf_count = 0;
+	size_t order_count = 0;
+	size_t keep_count;
+	size_t written = 0;
+	uint32_t highest = 0;
+
+	for (size_t t = 0; t < triangles; t++)
+	{
+		const uint32_t *corners = &indices[t * 3];
+		uint32_t lowest = corners[0];
+		leaf_t *leaf;
+
+		for (int k = 1; k < 3; k++)
+		{
+			lowest = corners[k] < lowest ? corners[k] : lowest;
+		}
+		if (t == 0 || lowest > highest)
+		{
+			leaf = &leaves[leaf_count++];
+			memset(leaf, 0, sizeof(*leaf));
+			leaf->first = t;
+			for (int h = 0; h < grown->head_count; h++)
+			{
+				leaf->head = leaf->head || uv_in_place(mesh, corners, &grown->heads[h])
+					|| (grown->head_has_under[h] && uv_in_place(mesh, corners, &grown->heads_under[h]));
+			}
+		}
+		leaf = &leaves[leaf_count - 1];
+		leaf->end = t + 1;
+		for (int k = 0; k < 3; k++)
+		{
+			const float *place = whole->vertices[corners[k]].position;
+
+			highest = corners[k] > highest ? corners[k] : highest;
+			leaf->middle = add(leaf->middle, v3(place[0], place[1], place[2]));
+		}
+	}
+	for (size_t l = 0; l < leaf_count; l++)
+	{
+		leaves[l].middle = scale(leaves[l].middle, 1.0f / (float)((leaves[l].end - leaves[l].first) * 3));
+		leaves[l].kept = leaves[l].head;
+		if (!leaves[l].head)
+		{
+			thinned[order_count] = (uint32_t)l;
+			middles[order_count] = leaves[l].middle;
+			order[order_count] = (uint32_t)order_count;
+			order_count++;
+		}
+	}
+	if (order_count > 0)
+	{
+		spread_cards(order_count, order, middles, sizeof(vec3));
+	}
+	keep_count = (size_t)lroundf((float)order_count * fminf(fmaxf(lod->foliage, 0.0f), 1.0f));
+	for (size_t c = 0; c < keep_count; c++)
+	{
+		leaves[thinned[order[c]]].kept = true;
+	}
+	for (size_t l = 0; l < leaf_count; l++)
+	{
+		const leaf_t *leaf = &leaves[l];
+		float size = !leaf->head && lod->card_scale > 0.0f ? lod->card_scale : 1.0f;
+		float least_along = 2.0f;
+		vec3 foot = v3(0.0f, 0.0f, 0.0f);
+		int feet = 0;
+
+		if (!leaf->kept)
+		{
+			continue;
+		}
+		for (size_t i = leaf->first * 3; i < leaf->end * 3; i++)
+		{
+			least_along = fminf(least_along, whole->plant_vertices[indices[i]].along);
+		}
+		for (size_t i = leaf->first * 3; i < leaf->end * 3; i++)
+		{
+			const float *place = whole->vertices[indices[i]].position;
+
+			if (whole->plant_vertices[indices[i]].along <= least_along + 0.02f)
+			{
+				foot = add(foot, v3(place[0], place[1], place[2]));
+				feet++;
+			}
+		}
+		foot = scale(foot, 1.0f / (float)(feet > 0 ? feet : 1));
+		// (from the whole plant's place: a vertex many triangles use, the
+		// same each time)
+		for (size_t i = leaf->first * 3; i < leaf->end * 3; i++)
+		{
+			const float *place = whole->vertices[indices[i]].position;
+			float *to = mesh->vertices[indices[i]].position;
+
+			to[0] = foot.x + (place[0] - foot.x) * size;
+			to[1] = foot.y + (place[1] - foot.y) * size;
+			to[2] = foot.z + (place[2] - foot.z) * size;
+		}
+		memmove(&indices[written], &indices[leaf->first * 3], (leaf->end - leaf->first) * 3 * sizeof(uint32_t));
+		written += (leaf->end - leaf->first) * 3;
+	}
+	mesh->index_count[MATERIAL_FOLIAGE] = written;
+	free(leaves);
+	free(thinned);
+	free(order);
+	free(middles);
+}
+
 // A level of detail of its own (a recipe's lod1 .., level 0 ..): the tree
 // grown again from before (as it was before it grew) at that level
 // (lod_tube: its wood), then of it: the bark's branches up to the level's
@@ -13297,8 +13499,12 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 	float bottom = mesh_out->minimum[1];
 	float span = fmaxf(mesh_out->maximum[1] - bottom, 1e-3f);
 
+	bool small = before->kind->shape != SHAPE_TREE;
+
 	grown = *before;
 	grown.lod = lod;
+	mesh->leaves_fewer = small;
+	mesh->leaf_rows = lod->leaf_rows;
 	grow_from_seed(&grown, recipe);
 	free(grown.boughs);
 	grown.boughs = NULL;
@@ -13315,7 +13521,13 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 		{
 			const plant_bone_t *bone = &mesh->bones[b];
 
-			if (bone->trunk && bone->level == 0)
+			// (a small plant's stems have no levels: by their thickness
+			// alone, its leaves' stalks the first to go)
+			if (small)
+			{
+				kept_bones[b] = bone->radius >= lod->thinnest_meters;
+			}
+			else if (bone->trunk && bone->level == 0)
 			{
 				kept_bones[b] = true;
 			}
@@ -13374,7 +13586,9 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 		free(kept_bones);
 		free(vertex_bones);
 	}
-	if (level > 0)
+	// (a small plant's fruit, a tomato's, a cotton's, is most of what one
+	// sees of it: gone at the last level alone)
+	if (level > (small ? 1 : 0))
 	{
 		mesh->index_count[MATERIAL_FRUIT] = 0;
 	}
@@ -13388,6 +13602,11 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 	// over. The same order at every level: a farther level's are some of a
 	// nearer one's. Each kept one larger from near its tip (card_scale),
 	// where the whole tree has it: into the crown, its outline kept
+	if (small)
+	{
+		thin_small_plant(&grown, lod, mesh_out);
+	}
+	else
 	{
 		typedef struct
 		{
@@ -13488,7 +13707,10 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 			memcpy(by_openness, merged, sizeof(uint32_t) * card_count);
 			free(merged);
 		}
-		spread_cards(card_count, by_openness, &cards[0].middle, sizeof(lod_card_t));
+		if (card_count > 0)
+		{
+			spread_cards(card_count, by_openness, &cards[0].middle, sizeof(lod_card_t));
+		}
 		{
 			size_t keep_count = (size_t)lroundf((float)card_count * share);
 
@@ -14114,7 +14336,7 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 		mesh_out->lod_mesh_count = PLANT_LOD_LEVELS;
 		mesh_out->lods_by_size = true;
 	}
-	else if (kind.shape == SHAPE_TREE && recipe->lod_count > 0)
+	else if ((kind.shape == SHAPE_TREE || kind.shape == SHAPE_TUFT || kind.shape == SHAPE_ROSETTE || kind.shape == SHAPE_FLOWER) && recipe->lod_count > 0)
 	{
 		int given = recipe->lod_count < PLANT_LOD_LEVELS ? recipe->lod_count : PLANT_LOD_LEVELS;
 

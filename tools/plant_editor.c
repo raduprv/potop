@@ -1307,11 +1307,13 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 	plant_recipe_t *recipe = &editor->recipe;
 	int count = recipe->lod_count;
 	int shown = lod_wanted(editor);
+	int kind = plant_kind_find(recipe->kind);
+	bool small = kind >= 0 && plant_kind_is_small(kind);
 	char text[160];
 
 	nk_layout_row_dynamic(context, ROW, 1);
 	label(context, "  Its own levels, each from its distance (meters, exactly)");
-	nk_property_int(context, "Levels of its own (0: the old way)", 0, &count, PLANT_LOD_LEVELS, 1, 0.2f);
+	nk_property_int(context, small ? "Levels of its own (0: none)" : "Levels of its own (0: the old way)", 0, &count, PLANT_LOD_LEVELS, 1, 0.2f);
 	// (a new one: already less than the one before, to start from; shown)
 	for (int k = recipe->lod_count; k < count; k++)
 	{
@@ -1334,6 +1336,26 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 		lod->segments = segments[k];
 		lod->foliage = foliage[k];
 		lod->card_scale = card_scale[k];
+		// (a weed's: near, and by what it is made of)
+		if (small)
+		{
+			static const float small_distances[PLANT_LOD_LEVELS] = { 3.0f, 8.0f, 20.0f };
+			static const float small_thinnest[PLANT_LOD_LEVELS] = { 0.0f, 0.002f, 0.002f };
+			static const float small_segments[PLANT_LOD_LEVELS] = { 0.6f, 0.4f, 0.25f };
+			static const float small_foliage[PLANT_LOD_LEVELS] = { 1.0f, 0.8f, 0.5f };
+			static const float small_scale[PLANT_LOD_LEVELS] = { 1.0f, 1.1f, 1.3f };
+			static const float small_rows[PLANT_LOD_LEVELS] = { 0.4f, 0.2f, 0.0f };
+
+			lod->distance_meters = k > 0 ? fmaxf(small_distances[k], recipe->lods[k - 1].distance_meters + 1.0f) : small_distances[k];
+			lod->branch_levels = 9;
+			lod->thinnest_meters = small_thinnest[k];
+			lod->sides = 3;
+			lod->trunk_sides = 0;
+			lod->segments = small_segments[k];
+			lod->foliage = small_foliage[k];
+			lod->card_scale = small_scale[k];
+			lod->leaf_rows = small_rows[k];
+		}
 		editor->lod_shown = k + 1;
 	}
 	recipe->lod_count = count;
@@ -1410,14 +1432,29 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 
 		SDL_snprintf(text, sizeof(text), "  LOD %d's settings:", SDL_clamp(level, 1, count));
 		label(context, text);
-		nk_property_float(context, "From distance (m)", least, &lod->distance_meters, 2000.0f, 1.0f, 0.5f);
-		nk_property_int(context, "Branch levels kept (0: trunk)", 0, &lod->branch_levels, 9, 1, 0.2f);
-		nk_property_float(context, "Thinnest branch kept (radius, m)", 0.0f, &lod->thinnest_meters, 0.5f, 0.002f, 0.001f);
-		nk_property_int(context, "Branches' sides (0: as grown)", 0, &lod->sides, 16, 1, 0.2f);
-		nk_property_int(context, "Trunk's sides (0: as branches)", 0, &lod->trunk_sides, 40, 1, 0.2f);
-		nk_property_float(context, "Rings along (share)", 0.05f, &lod->segments, 1.0f, 0.05f, 0.01f);
-		nk_property_float(context, "Foliage kept (share)", 0.0f, &lod->foliage, 1.0f, 0.05f, 0.01f);
-		nk_property_float(context, "Cards larger (times)", 0.5f, &lod->card_scale, 3.0f, 0.05f, 0.01f);
+		nk_property_float(context, "From distance (m)", least, &lod->distance_meters, 2000.0f, small ? 0.5f : 1.0f, small ? 0.05f : 0.5f);
+		if (small)
+		{
+			float thinnest = lod->thinnest_meters * 1000.0f;
+
+			nk_property_float(context, "Thinnest stem kept (radius, mm)", 0.0f, &thinnest, 50.0f, 0.25f, 0.02f);
+			lod->thinnest_meters = thinnest / 1000.0f;
+			nk_property_int(context, "Stems' sides (0: as grown)", 0, &lod->sides, 16, 1, 0.2f);
+			nk_property_float(context, "Rings along the stems (share)", 0.05f, &lod->segments, 1.0f, 0.05f, 0.01f);
+			nk_property_float(context, "Pieces along a leaf (share; 0: flat)", 0.0f, &lod->leaf_rows, 1.0f, 0.05f, 0.01f);
+			nk_property_float(context, "Leaves kept (share)", 0.0f, &lod->foliage, 1.0f, 0.05f, 0.01f);
+			nk_property_float(context, "Leaves larger (times)", 0.5f, &lod->card_scale, 3.0f, 0.05f, 0.01f);
+		}
+		else
+		{
+			nk_property_int(context, "Branch levels kept (0: trunk)", 0, &lod->branch_levels, 9, 1, 0.2f);
+			nk_property_float(context, "Thinnest branch kept (radius, m)", 0.0f, &lod->thinnest_meters, 0.5f, 0.002f, 0.001f);
+			nk_property_int(context, "Branches' sides (0: as grown)", 0, &lod->sides, 16, 1, 0.2f);
+			nk_property_int(context, "Trunk's sides (0: as branches)", 0, &lod->trunk_sides, 40, 1, 0.2f);
+			nk_property_float(context, "Rings along (share)", 0.05f, &lod->segments, 1.0f, 0.05f, 0.01f);
+			nk_property_float(context, "Foliage kept (share)", 0.0f, &lod->foliage, 1.0f, 0.05f, 0.01f);
+			nk_property_float(context, "Cards larger (times)", 0.5f, &lod->card_scale, 3.0f, 0.05f, 0.01f);
+		}
 		if (level > 1 && nk_button_label(context, "Copy from the level before"))
 		{
 			float distance = lod->distance_meters;
@@ -2135,6 +2172,11 @@ static void panel(editor_t *editor)
 	if (tree && nk_tree_push_id(context, NK_TREE_TAB, "Levels of detail", recipe->lod_count > 0 || recipe->leaf_triangles[0] > 0 || recipe->leaf_triangles[1] > 0 ? NK_MAXIMIZED : NK_MINIMIZED, 14))
 	{
 		far_leaves_section(editor, context);
+		lod_section(editor, context);
+		nk_tree_pop(context);
+	}
+	else if (kind >= 0 && plant_kind_is_small(kind) && nk_tree_push_id(context, NK_TREE_TAB, "Levels of detail", recipe->lod_count > 0 ? NK_MAXIMIZED : NK_MINIMIZED, 14))
+	{
 		lod_section(editor, context);
 		nk_tree_pop(context);
 	}

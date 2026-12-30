@@ -461,6 +461,7 @@ typedef struct
 	int trunk_sides;                   // ...and round the trunk, its stems and knees (0: as the branches)
 	float segments;                    // this share of the rings along each (0..1; 1: all)
 	float foliage;                     // this share of the foliage's cards kept (0..1), the same ones at every level
+	float leaf_rows;                   // small plants: this share of the pieces along each leaf (0..1; 0: one flat piece; 1: as grown)
 	float card_scale;                  // those kept this much larger, from near their tip (1: as grown)
 } plant_lod_t;
 
@@ -686,6 +687,7 @@ int plant_kind_count(void);
 const char *plant_kind_name(int kind);
 int plant_kind_find(const char *name);       // its name or alias; -1 if none
 bool plant_kind_is_tree(int kind);
+bool plant_kind_is_small(int kind);      // a tuft, a rosette, a flower (weeds, herbs, grass)
 bool plant_kind_is_stump(int kind);      // dead wood (a stump, a log): no leaves, its pictures its fruit
 bool plant_kind_is_log(int kind);        // made of the recipe's log shape (plant_log_t)
 bool plant_kind_is_cactus(int kind);     // made of the recipe's cactus shape (plant_cactus_t)
