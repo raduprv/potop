@@ -5,7 +5,7 @@
 
 kind = flower
 seed = 11
-height = 0.32
+height = 0.23
 output = data/objects/ramsons.pobj
 atlas = 
 
@@ -122,7 +122,7 @@ herb_stalk_petiole_thickness = 0
 herb_stalk_leaf_droop = 20
 herb_stalk_leaf_spiral = 1
 herb_stalk_leaf_scatter = 30
-herb_head_size = 0.19
+herb_head_size = 0.265
 herb_heads = 1
 herb_head_spike = 0
 herb_head_lean = 0
