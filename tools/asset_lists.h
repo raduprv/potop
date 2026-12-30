@@ -325,6 +325,10 @@ static const listed_twig_t listed_twigs[] =
 	{ "nettle_flowers", "nettle_flowers", 192, 0, 0 },
 	{ "plantain_leaf", "plantain_leaf", 256, 0, 0 },
 	{ "plantain_spike", "plantain_spike", 96, 0, 0 },
+	// Ramsons' leaf and its head (from above, from below beside it)
+	{ "ramsons_leaf", "ramsons_leaf", 256, 0, 0 },
+	{ "ramsons_head", "ramsons_head", 256, 0, 0 },
+	{ "ramsons_head_under", "ramsons_head_under", 256, 0, 0 },
 	// An ox-eye daisy's and a chicory's heads (from above, from below beside them; their leaves the rudbeckia's)
 	{ "daisy_head", "daisy_head", 256, 0, 0 },
 	{ "daisy_head_under", "daisy_under", 256, 0, 0 },
