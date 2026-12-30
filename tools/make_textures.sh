@@ -171,5 +171,7 @@ make_texture --house hay hay
 make_texture --house dung dung
 # A crib's corn
 make_texture --house corn tile_corn
+# The forge's chimney
+make_texture --house smithy smithy_chimney
 
 echo "Done: $data/textures"
