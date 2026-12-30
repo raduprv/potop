@@ -5315,6 +5315,142 @@ static void grow(plant_t *plant, int level, vec3 start, vec3 direction, float le
 	plant->tube_parent = parent;
 }
 
+// A conifer's twig near its very top: two cards crossed, along the way it
+// goes (not laid level as the others of a flat kind are)
+static void add_top_twig(plant_t *plant, vec3 foot, vec3 way, float length)
+{
+	const cell_place_t *place = &plant->twigs[random_index(plant->twig_count)];
+	vec3 across = rotated(perpendicular(way), way, random_between(0.0f, PI_F));
+	vec3 normal = crown_normal(plant, add(foot, scale(way, length * 0.5f)));
+
+	plant->mesh.foliage_group++;
+	plant->mesh.foliage_group_held = true;
+	add_picture(&plant->mesh, foot, way, across, length, normal, place);
+	add_picture(&plant->mesh, foot, way, cross(way, across), length, normal, place);
+	plant->mesh.foliage_group_held = false;
+}
+
+// A small branch near a conifer's top, length long with all its twigs (one
+// grown as the others are has twigs of their size on it, and many: the top
+// was a flat brush): thin wood bent up a little, twigs out of it to its
+// left and right in turn, one on at its end
+static void add_top_branch(plant_t *plant, vec3 foot, vec3 way, float length, float twig_length)
+{
+	branch_t wood = { 0 };
+	float wood_length = length - twig_length * 0.75f;
+	vec3 end_way = normalized(add(way, v3(0.0f, 0.25f, 0.0f)));
+	vec3 beside = cross(v3(0.0f, 1.0f, 0.0f), way);
+	int count = (int)(wood_length / (twig_length * 0.2f)) + 2;
+	int bark_level = plant->mesh.bark_level;
+
+	beside = dot(beside, beside) > 1e-3f ? normalized(beside) : perpendicular(way);
+	wood.count = 3;
+	wood.length = wood_length;
+	wood.points[0] = foot;
+	wood.points[1] = add(foot, scale(way, wood_length * 0.5f));
+	wood.points[2] = add(wood.points[1], scale(end_way, wood_length * 0.5f));
+	wood.directions[0] = way;
+	wood.directions[1] = normalized(add(way, end_way));
+	wood.directions[2] = end_way;
+	for (int i = 0; i < 3; i++)
+	{
+		wood.radii[i] = 0.004f + 0.007f * length * (1.0f - 0.4f * (float)i);
+	}
+	plant->mesh.bark_level = 1;
+	add_tube(plant, &wood, 3, wood.radii[0], MATERIAL_BARK);
+	plant->mesh.bark_level = (uint8_t)bark_level;
+	for (int i = 0; i < count; i++)
+	{
+		float t = 0.12f + 0.85f * ((float)i + random_between(0.2f, 0.8f)) / (float)count;
+		float hand = i % 2 == 0 ? 1.0f : -1.0f;
+		vec3 point;
+		vec3 heading;
+		float radius;
+
+		branch_at(&wood, t, &point, &heading, &radius);
+		add_top_twig(plant, point, normalized(add(add(heading, scale(beside, hand * random_between(0.7f, 1.2f))), v3(0.0f, random_between(-0.1f, 0.3f), 0.0f))),
+			twig_length * (1.0f - 0.3f * t) * random_between(0.8f, 1.1f));
+	}
+	add_top_twig(plant, wood.points[2], end_way, twig_length * 0.8f);
+}
+
+// A conifer's top (a crown that goes to a point): the trunk on to its tip
+// (straight, no collar where it goes on), and round it, from its last
+// branch (at last_t of the trunk, foot_length long) to the tip, branches
+// shorter and shorter and turned up more and more, the shortest single
+// twigs, one straight up at the tip. (Grown as one more branch on its top,
+// as other trees', it was a small tree on a bare pole.)
+static void grow_pointed_top(plant_t *plant, const branch_t *trunk, float last_t, float foot_length, float tip_length)
+{
+	const plant_kind_t *kind = plant->kind;
+	vec3 end = trunk->points[trunk->count - 1];
+	vec3 way = normalized(add(trunk->directions[trunk->count - 1], scale(random_direction(), 0.06f)));
+	float end_radius = trunk->radii[trunk->count - 1];
+	float bare = (1.0f - last_t) * trunk->length;
+	float whole = bare + tip_length;
+	// (as long as the kind's own twigs are, or a little shorter; nothing
+	// smaller than a hand)
+	bool sprays = kind->hanging_twigs > 0.0f;
+	float longest_twig = fminf(0.6f, 0.04f * plant->height) * (sprays ? 1.0f : 1.2f);
+	float shortest = longest_twig * (sprays ? 0.45f : 0.42f);
+	float azimuth = random_between(0.0f, 2.0f * PI_F);
+	float down = whole;
+	branch_t leader = { 0 };
+
+	leader.count = 4;
+	leader.length = tip_length;
+	for (int i = 0; i < leader.count; i++)
+	{
+		float t = (float)i / (float)(leader.count - 1);
+
+		leader.points[i] = add(end, scale(way, tip_length * t));
+		leader.directions[i] = way;
+		leader.radii[i] = fmaxf(end_radius * (1.0f - t), 0.003f);
+	}
+	plant->mesh.bark_level = 1;
+	add_tube(plant, &leader, end_radius < 0.03f ? 5 : 8, end_radius, MATERIAL_BARK);
+	// (down: how far under the tip)
+	while (down > shortest * 0.4f)
+	{
+		float share = down / whole;
+		float length = (shortest + fmaxf((sprays ? foot_length : fmaxf(foot_length, 0.09f * plant->height)) - shortest, 0.0f) * share) * random_between(0.85f, 1.15f);
+		float out_angle = (24.0f + 44.0f * sqrtf(share) + random_between(-6.0f, 6.0f)) * PI_F / 180.0f;
+		vec3 point;
+		vec3 heading;
+		vec3 out;
+		float radius;
+
+		if (down > tip_length)
+		{
+			branch_at(trunk, 1.0f - (down - tip_length) / trunk->length, &point, &heading, &radius);
+		}
+		else
+		{
+			point = add(end, scale(way, tip_length - down));
+			heading = way;
+			radius = end_radius * down / tip_length;
+		}
+		azimuth += GOLDEN_ANGLE_DEGREES * PI_F / 180.0f + random_between(-0.25f, 0.25f);
+		out = rotated(rotated(heading, perpendicular(heading), out_angle), heading, azimuth);
+		if (length > longest_twig * 1.3f && !sprays)
+		{
+			add_top_branch(plant, point, out, length, longest_twig);
+		}
+		else if (length > longest_twig * 1.3f)
+		{
+			plant->children_share = fminf(length / fmaxf(foot_length, 0.01f), 1.0f);
+			grow(plant, 1, point, out, length, fminf(radius * 0.5f, length * 0.02f), NULL);
+			plant->children_share = 1.0f;
+		}
+		else
+		{
+			add_top_twig(plant, point, out, length);
+		}
+		down -= fmaxf(length * (sprays ? 0.13f : 0.15f), 0.02f);
+	}
+	add_top_twig(plant, add(end, scale(way, tip_length - shortest * 0.5f)), way, shortest * 1.3f);
+}
+
 static void grow_branch_and_children(plant_t *plant, int level, vec3 start, vec3 direction, float length, float radius,
 	const branch_shape_t *trunk)
 {
@@ -5567,6 +5703,19 @@ static void grow_branch_and_children(plant_t *plant, int level, vec3 start, vec3
 		float leader_length = fminf(length * kind->length_ratio[0] * crown_shape(plant, 0.97f), length * 0.1f) * random_between(0.8f, 1.1f);
 
 		// (its collared foot a little down in the trunk, bent a little)
+		if ((kind->crown == CROWN_CONE || kind->crown == CROWN_SPIRE) && plant->twig_count > 0 && !kind->branch_cards)
+		{
+			float last_t = 0.0f;
+
+			for (int i = 0; i < count; i++)
+			{
+				last_t = child_t[i] <= 0.97f && child_t[i] > last_t ? child_t[i] : last_t;
+			}
+			last_t = fmaxf(last_t, 0.85f);
+			grow_pointed_top(plant, &branch, last_t, length * kind->length_ratio[0] * crown_shape(plant, last_t),
+				leader_length * (kind->hanging_twigs > 0.0f ? 1.0f : 1.5f));
+			return;
+		}
 		way = normalized(add(way, scale(random_direction(), 0.25f)));
 		plant->children_share = plant->leader_children;
 		grow(plant, 1, sub(end, scale(way, end_radius * 1.5f)), way, leader_length, end_radius * 0.9f, NULL);
