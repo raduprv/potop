@@ -13514,11 +13514,42 @@ static bool uv_in_place(const mesh_t *mesh, const uint32_t *corners, const cell_
 	return u > place->uv[0] && u < place->uv[2] && v > place->uv[1] && v < place->uv[3];
 }
 
+// The middle of a leaf's row that a vertex of it is in (those as far along
+// it, halfway between the farthest two): corners, its triangles'
+static vec3 leaf_row_middle(const plant_mesh_t *whole, const uint32_t *corners, size_t corner_count, uint32_t vertex)
+{
+	float along = whole->plant_vertices[vertex].along;
+	const float *here = whole->vertices[vertex].position;
+	vec3 own = v3(here[0], here[1], here[2]);
+	vec3 farthest[2] = { own, own };
+
+	// (the farthest from it, then the farthest from that one)
+	for (int pass = 0; pass < 2; pass++)
+	{
+		vec3 from = pass == 0 ? own : farthest[0];
+		float most = -1.0f;
+
+		for (size_t i = 0; i < corner_count; i++)
+		{
+			const float *place = whole->vertices[corners[i]].position;
+			vec3 away = sub(v3(place[0], place[1], place[2]), from);
+
+			if (fabsf(whole->plant_vertices[corners[i]].along - along) < 0.004f && dot(away, away) > most)
+			{
+				most = dot(away, away);
+				farthest[pass] = v3(place[0], place[1], place[2]);
+			}
+		}
+	}
+	return scale(add(farthest[0], farthest[1]), 0.5f);
+}
+
 // A small plant's foliage at a level of detail of its own: its leaves (each
 // all the triangles in a row that share vertices), the level's share of
 // them, spread evenly over it, those of a farther level some of a nearer
-// one's; each kept one larger from its foot (it stays on its stem). Its
-// flowers all kept, as they are: they are its color
+// one's; each kept one larger from its foot (it stays on its stem), a blade
+// (much longer than wide: grass) only wider, or a tuft grows out into spikes
+// taller than the plant. Its flowers all kept, as they are: they are its color
 static void thin_small_plant(plant_t *grown, const plant_lod_t *lod, const plant_mesh_t *whole)
 {
 	typedef struct
@@ -13602,6 +13633,11 @@ static void thin_small_plant(plant_t *grown, const plant_lod_t *lod, const plant
 		float least_along = 2.0f;
 		vec3 foot = v3(0.0f, 0.0f, 0.0f);
 		int feet = 0;
+		const uint32_t *corners = &indices[leaf->first * 3];
+		size_t corner_count = (leaf->end - leaf->first) * 3;
+		float widest = 0.0f;
+		float longest = 0.0f;
+		bool blade;
 
 		if (!leaf->kept)
 		{
@@ -13622,16 +13658,28 @@ static void thin_small_plant(plant_t *grown, const plant_lod_t *lod, const plant
 			}
 		}
 		foot = scale(foot, 1.0f / (float)(feet > 0 ? feet : 1));
+		for (size_t i = 0; i < corner_count; i++)
+		{
+			vec3 middle = leaf_row_middle(whole, corners, corner_count, corners[i]);
+			const float *place = whole->vertices[corners[i]].position;
+			vec3 out = sub(v3(place[0], place[1], place[2]), middle);
+			vec3 up = sub(middle, foot);
+
+			widest = fmaxf(widest, 2.0f * sqrtf(dot(out, out)));
+			longest = fmaxf(longest, sqrtf(dot(up, up)));
+		}
+		blade = widest < 0.2f * longest;
 		// (from the whole plant's place: a vertex many triangles use, the
 		// same each time)
 		for (size_t i = leaf->first * 3; i < leaf->end * 3; i++)
 		{
 			const float *place = whole->vertices[indices[i]].position;
 			float *to = mesh->vertices[indices[i]].position;
+			vec3 from = blade ? leaf_row_middle(whole, corners, corner_count, indices[i]) : foot;
 
-			to[0] = foot.x + (place[0] - foot.x) * size;
-			to[1] = foot.y + (place[1] - foot.y) * size;
-			to[2] = foot.z + (place[2] - foot.z) * size;
+			to[0] = from.x + (place[0] - from.x) * size;
+			to[1] = from.y + (place[1] - from.y) * size;
+			to[2] = from.z + (place[2] - from.z) * size;
 		}
 		memmove(&indices[written], &indices[leaf->first * 3], (leaf->end - leaf->first) * 3 * sizeof(uint32_t));
 		written += (leaf->end - leaf->first) * 3;

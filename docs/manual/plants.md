@@ -194,7 +194,8 @@ Levels of detail), else it is whole at every distance. Each: `distance`
 (the share of the rings along them), `thinnest` (no stem of a smaller
 radius: 0.002 leaves out a mugwort's leaf stalks), `leaf_rows` (the share
 of the pieces along a leaf; 0: one flat piece), `foliage` (the share of the
-leaves kept), `card_scale` (those kept larger, from their foot). The
+leaves kept), `card_scale` (those kept larger, from their foot; blades of grass only
+wider). The
 flowers are kept whole at every level, the fruit up to the second.
 
 Levels of detail, for the distance (the game does not use them yet): a
