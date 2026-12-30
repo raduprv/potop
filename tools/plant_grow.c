@@ -2527,6 +2527,11 @@ typedef struct
 	// numbered by the vertices so far comes out as the whole plant's
 	const plant_lod_t *lod;
 	bool tube_whole;                    // add_tube: this one as the whole plant has it, whatever the level (its layout read after: a knee's top)
+	// Its fruit and its flowers at a level of detail (1 ..; 0: whole): with
+	// fewer triangles between their vertices, all of these taken all the
+	// same (some elsewhere). fruit_hidden: the part now added none at all
+	int fruit_level;
+	bool fruit_hidden;
 	int tube_parent;                    // the branch the tubes now added grow out of: its bone's index + 1 (0: none)
 } plant_t;
 
@@ -3102,6 +3107,76 @@ static float fruit_profile(fruit_shape_t shape, float s)
 	}
 }
 
+// A plant up to so high is a small one, its fruit and flowers seen near:
+// levels of detail without a recipe's (small_plant_lods), its fruit kept in
+// them all
+#define SMALL_PLANT_METERS 4.0f
+// A fruit shorter than this is not seen at the last level of detail
+#define FRUIT_SEEN_METERS 0.04f
+
+// The triangles between a round thing's vertices, rows of sides + 1 of them
+// from first on, rings + 1 rows: all, or at a level of detail (fruit_level)
+// as many rows and sides as asked for level 1, then a box pointed at both
+// ends (long: longer than wide) or two pyramids
+static void add_fruit_grid(plant_t *plant, uint32_t first, int rings, int sides, int ring_count, int side_count, bool long_one)
+{
+	int rows[16];
+	int columns[16];
+
+	if (plant->fruit_hidden)
+	{
+		return;
+	}
+	if (plant->fruit_level >= 2)
+	{
+		ring_count = long_one ? 3 : 2;
+		side_count = 4;
+	}
+	if (plant->fruit_level == 0 || ring_count > rings)
+	{
+		ring_count = rings;
+	}
+	if (plant->fruit_level == 0 || side_count > sides)
+	{
+		side_count = sides;
+	}
+	for (int i = 0; i <= ring_count; i++)
+	{
+		rows[i] = (int)lroundf((float)(i * rings) / (float)ring_count);
+	}
+	for (int k = 0; k <= side_count; k++)
+	{
+		columns[k] = (int)lroundf((float)(k * sides) / (float)side_count);
+	}
+	for (int i = 0; i < ring_count; i++)
+	{
+		for (int k = 0; k < side_count; k++)
+		{
+			uint32_t a = first + (uint32_t)(rows[i] * (sides + 1) + columns[k]);
+			uint32_t b = first + (uint32_t)(rows[i] * (sides + 1) + columns[k + 1]);
+			uint32_t c = first + (uint32_t)(rows[i + 1] * (sides + 1) + columns[k]);
+			uint32_t d = first + (uint32_t)(rows[i + 1] * (sides + 1) + columns[k + 1]);
+
+			// (at a level: none without a surface, where a row is a point)
+			if (plant->fruit_level == 0 || i > 0)
+			{
+				add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
+			}
+			if (plant->fruit_level == 0 || i < ring_count - 1)
+			{
+				add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
+			}
+		}
+	}
+}
+
+// How much thicker a round thing is made at its level of detail, so that
+// with its few corners it covers as much
+static float fruit_thicker(const plant_t *plant)
+{
+	return plant->fruit_level >= 2 ? 1.22f : (plant->fruit_level == 1 ? 1.08f : 1.0f);
+}
+
 // A ball (an ellipsoid) of a fruit: round middle, up along axis (radius
 // up), out along side (radius out), across (radius across), lumpy by
 // that share of itself; the picture round it once, its top at the ball's top
@@ -3113,6 +3188,10 @@ static void add_fruit_ball(plant_t *plant, vec3 middle, vec3 axis, vec3 side, fl
 	float wave[3] = { random_between(0.0f, 6.3f), random_between(0.0f, 6.3f), random_between(0.0f, 6.3f) };
 	vec3 other = cross(axis, side);
 	uint32_t first = (uint32_t)plant->mesh.vertex_count;
+
+	up *= fruit_thicker(plant);
+	out *= fruit_thicker(plant);
+	across *= fruit_thicker(plant);
 
 	for (int i = 0; i <= rings; i++)
 	{
@@ -3136,19 +3215,7 @@ static void add_fruit_ball(plant_t *plant, vec3 middle, vec3 axis, vec3 side, fl
 			add_vertex(&plant->mesh, point, normal, add(scale(side, -sinf(angle)), scale(other, cosf(angle))), axis, u, v);
 		}
 	}
-	for (int i = 0; i < rings; i++)
-	{
-		for (int k = 0; k < sides; k++)
-		{
-			uint32_t a = first + (uint32_t)(i * (sides + 1) + k);
-			uint32_t b = a + 1;
-			uint32_t c = a + (uint32_t)(sides + 1);
-			uint32_t d = c + 1;
-
-			add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
-			add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
-		}
-	}
+	add_fruit_grid(plant, first, rings, sides, 3, 4, false);
 }
 
 // One of a boll's leaves (an open one's dry valve, a closed one's bract)
@@ -3207,14 +3274,22 @@ static void add_boll_leaf(plant_t *plant, vec3 foot, vec3 axis, vec3 side, float
 				add_vertex(&plant->mesh, points[i][k], face == 0 ? normal : scale(normal, -1.0f), across, along, u, v);
 			}
 		}
-		for (int i = 0; i < rows; i++)
+		// (its triangles: at a level of detail two pieces along, one across)
+		if (plant->fruit_hidden)
 		{
-			for (int k = 0; k < columns - 1; k++)
+			continue;
+		}
+		for (int i = 0; i < rows; i += plant->fruit_level > 0 && i == 0 ? 2 : 1)
+		{
+			int next = plant->fruit_level > 0 && i == 0 ? 2 : i + 1;
+			int wide = plant->fruit_level > 0 ? columns - 1 : 1;
+
+			for (int k = 0; k < columns - 1; k += wide)
 			{
 				uint32_t a = first + (uint32_t)(i * columns + k);
-				uint32_t b = a + 1;
-				uint32_t c = a + (uint32_t)columns;
-				uint32_t d = c + 1;
+				uint32_t b = a + (uint32_t)wide;
+				uint32_t c = first + (uint32_t)(next * columns + k);
+				uint32_t d = c + (uint32_t)wide;
 
 				if (face == 0)
 				{
@@ -3244,12 +3319,15 @@ static void add_cotton_boll(plant_t *plant, vec3 foot, vec3 axis, float length, 
 	const cell_place_t *skin = &plant->fruits[plant->fruit_count > 2 ? 2 : plant->fruit_count - 1];
 	vec3 side = perpendicular(axis);
 	float turn = random_between(0.0f, 2.0f * PI_F);
+	bool hidden = plant->fruit_hidden;
 
 	if (random_unit() < plant->fruit_open)
 	{
 		int valves = random_unit() < 0.7f ? 4 : 5;
 		float step = 2.0f * PI_F / (float)valves;
 
+		// (from its second level of detail on: one lump of lint)
+		plant->fruit_hidden = hidden || plant->fruit_level >= 2;
 		for (int n = 0; n < valves; n++)
 		{
 			add_boll_leaf(plant, foot, axis, side, turn + step * (float)n + random_between(-0.1f, 0.1f), step * 0.4f,
@@ -3262,9 +3340,16 @@ static void add_cotton_boll(plant_t *plant, vec3 foot, vec3 axis, float length, 
 			float size = length * random_between(0.9f, 1.1f);
 			vec3 middle = add(add(foot, scale(axis, size * 0.55f)), scale(out, size * (valves == 4 ? 0.2f : 0.23f)));
 
+			if (plant->fruit_level >= 2)
+			{
+				plant->fruit_hidden = hidden || n > 0;
+				add_fruit_ball(plant, add(foot, scale(axis, size * 0.55f)), axis, out, size * 0.36f, size * 0.46f, size * 0.46f, 0.0f, lint);
+				continue;
+			}
 			// (each lock a soft lump, round, into the next ones)
 			add_fruit_ball(plant, middle, axis, out, size * 0.32f, size * 0.33f, size * (valves == 4 ? 0.31f : 0.27f), 0.12f, lint);
 		}
+		plant->fruit_hidden = hidden;
 		return;
 	}
 	{
@@ -3278,7 +3363,7 @@ static void add_cotton_boll(plant_t *plant, vec3 foot, vec3 axis, float length, 
 		{
 			float t = (float)i / (float)rings;
 			// (an egg: fattest low, pointed at its tip)
-			float radius = 0.5f * thick * powf(fmaxf(sinf(PI_F * powf(t, 0.75f)), 0.0f), 0.65f);
+			float radius = 0.5f * thick * powf(fmaxf(sinf(PI_F * powf(t, 0.75f)), 0.0f), 0.65f) * fruit_thicker(plant);
 			float v = skin->uv[3] + (skin->uv[1] - skin->uv[3]) * t;
 
 			for (int k = 0; k <= sides; k++)
@@ -3291,24 +3376,14 @@ static void add_cotton_boll(plant_t *plant, vec3 foot, vec3 axis, float length, 
 					cross(axis, out), axis, u, v);
 			}
 		}
-		for (int i = 0; i < rings; i++)
-		{
-			for (int k = 0; k < sides; k++)
-			{
-				uint32_t a = first + (uint32_t)(i * (sides + 1) + k);
-				uint32_t b = a + 1;
-				uint32_t c = a + (uint32_t)(sides + 1);
-				uint32_t d = c + 1;
-
-				add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
-				add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
-			}
-		}
+		add_fruit_grid(plant, first, rings, sides, 3, 4, false);
+		plant->fruit_hidden = hidden || plant->fruit_level >= 2;
 		for (int n = 0; n < 3; n++)
 		{
 			add_boll_leaf(plant, foot, axis, side, turn + 2.0f * PI_F * (float)n / 3.0f, 0.75f, length * random_between(0.6f, 0.75f),
 				random_between(0.35f, 0.5f), random_between(0.1f, 0.4f), skin);
 		}
+		plant->fruit_hidden = hidden;
 	}
 }
 
@@ -3337,9 +3412,12 @@ static void add_fruit_body(plant_t *plant, vec3 foot, vec3 axis, float length, f
 	}
 	plant->mesh.plant_along = 1.0f;
 
+	// (too small to be seen that far)
+	plant->fruit_hidden = plant->fruit_level >= 3 && length < FRUIT_SEEN_METERS;
 	if (plant->fruit_shape == FRUIT_BOLL)
 	{
 		add_cotton_boll(plant, foot, axis, length, plant->fruit_width);
+		plant->fruit_hidden = false;
 		return;
 	}
 	if (plant->fruit_shape == FRUIT_CARD)
@@ -3352,6 +3430,7 @@ static void add_fruit_body(plant_t *plant, vec3 foot, vec3 axis, float length, f
 
 		add_card(&plant->mesh, base, scale(up, length), scale(side, width), normal, place);
 		add_card(&plant->mesh, base, scale(up, length), scale(other, width), normal, place);
+		plant->fruit_hidden = false;
 		return;
 	}
 	for (int i = 0; i <= rings; i++)
@@ -3360,7 +3439,7 @@ static void add_fruit_body(plant_t *plant, vec3 foot, vec3 axis, float length, f
 		// near its poles as round its middle; a rod's crowded to its ends,
 		// round them)
 		float s_value = plant->fruit_shape == FRUIT_SPHERE || plant->fruit_shape == FRUIT_ROD ? 0.5f - 0.5f * cosf(PI_F * (float)i / (float)rings) : (float)i / (float)rings;
-		float radius = 0.5f * width * fruit_profile(plant->fruit_shape, s_value);
+		float radius = 0.5f * width * fruit_profile(plant->fruit_shape, s_value) * fruit_thicker(plant);
 		float slope = 0.5f * width * (fruit_profile(plant->fruit_shape, fminf(s_value + 0.02f, 1.0f))
 			- fruit_profile(plant->fruit_shape, fmaxf(s_value - 0.02f, 0.0f))) / (0.04f * length);
 		// The picture's row: from the foot's end of it
@@ -3383,19 +3462,8 @@ static void add_fruit_body(plant_t *plant, vec3 foot, vec3 axis, float length, f
 				place->uv[0] + (place->uv[2] - place->uv[0]) * across, row);
 		}
 	}
-	for (int i = 0; i < rings; i++)
-	{
-		for (int k = 0; k < sides; k++)
-		{
-			uint32_t a = first + (uint32_t)(i * (sides + 1) + k);
-			uint32_t b = a + 1;
-			uint32_t c = a + (uint32_t)(sides + 1);
-			uint32_t d = c + 1;
-
-			add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
-			add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
-		}
-	}
+	add_fruit_grid(plant, first, rings, sides, rings / 2, sides > 6 ? 5 : 4, length > 1.6f * width);
+	plant->fruit_hidden = false;
 }
 
 // A fruit's stalk: a thin bark tube from a point along a direction
@@ -3435,17 +3503,22 @@ static void add_fruit_stalk_piece(plant_t *plant, vec3 start, vec3 direction, fl
 			add_vertex(&plant->mesh, add(center, scale(out, radius * (1.0f - 0.3f * t))), out, direction, cross(out, direction), u, row);
 		}
 	}
-	for (int i = 0; i < rings; i++)
+	// (its triangles: at the first level of detail one piece of three sides,
+	// further off none)
+	if (plant->fruit_level == 0)
 	{
-		for (int k = 0; k < sides; k++)
+		add_fruit_grid(plant, first, rings, sides, rings, sides, false);
+	}
+	else if (plant->fruit_level == 1)
+	{
+		for (int k = 0; k < 3; k++)
 		{
-			uint32_t a = first + (uint32_t)(i * (sides + 1) + k);
-			uint32_t b = a + 1;
-			uint32_t c = a + (uint32_t)(sides + 1);
-			uint32_t d = c + 1;
+			uint32_t a = first + (uint32_t)(k * sides / 3);
+			uint32_t b = first + (uint32_t)((k + 1) * sides / 3);
+			uint32_t up = (uint32_t)(rings * (sides + 1));
 
-			add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, c);
-			add_triangle(&plant->mesh, MATERIAL_FRUIT, b, d, c);
+			add_triangle(&plant->mesh, MATERIAL_FRUIT, a, b, a + up);
+			add_triangle(&plant->mesh, MATERIAL_FRUIT, b, b + up, a + up);
 		}
 	}
 	plant->mesh.plant_along = 1.0f;
@@ -6877,7 +6950,8 @@ static void add_flower_bell(plant_t *plant, const plant_herb_t *herb, const cell
 	place_round(place, 0.0f, 0.0f, &u, &v);
 	inside_middle = add_vertex(&plant->mesh, add(top, scale(axis, depth * 0.02f)), axis, first, second, u, v);
 	place_round(under, 0.0f, 0.0f, &u, &v);
-	outside_foot = add_vertex(&plant->mesh, top, scale(axis, -1.0f), first, second, u, v);
+	// (few corners, flat sides: farther out, not to show through the inside)
+	outside_foot = add_vertex(&plant->mesh, add(top, scale(axis, plant->fruit_level >= 2 ? -0.08f * radius : 0.0f)), scale(axis, -1.0f), first, second, u, v);
 	for (int r = 0; r <= BELL_ROWS; r++)
 	{
 		// (out along the picture: its throat, then the wall up to the rim)
@@ -6891,18 +6965,52 @@ static void add_flower_bell(plant_t *plant, const plant_herb_t *herb, const cell
 
 		for (int k = 0; k <= BELL_SIDES; k++)
 		{
-			float angle = 2.0f * PI_F * (float)k / (float)BELL_SIDES;
+			// (from the second level of detail on its rim is a square, the
+			// whole picture on it)
+			bool square = plant->fruit_level >= 2 && r == BELL_ROWS;
+			float angle = 2.0f * PI_F * (float)k / (float)BELL_SIDES + (square ? 0.25f * PI_F : 0.0f);
+			float wider = square ? 1.4142f / cover : 1.0f;
 			vec3 out = add(scale(first, cosf(angle)), scale(second, sinf(angle)));
 			// (the wall's normal, in: up out of the bell; out: away from it)
 			vec3 in_normal = normalized(add(scale(out, -height_slope), scale(axis, out_slope)));
-			vec3 point = add(top, add(scale(out, out_reach), scale(axis, height)));
+			vec3 point = add(top, add(scale(out, out_reach * wider), scale(axis, height)));
 
-			place_round(place, cosf(angle) * share, sinf(angle) * share, &u, &v);
+			place_round(place, cosf(angle) * share * wider, sinf(angle) * share * wider, &u, &v);
 			inside[r][k] = add_vertex(&plant->mesh, point, in_normal, first, second, u, v);
 			// (from outside its left is the other side: mirrored)
-			place_round(under, cosf(angle) * share, -sinf(angle) * share, &u, &v);
-			outside[r][k] = add_vertex(&plant->mesh, add(point, scale(in_normal, -radius * 0.02f)), scale(in_normal, -1.0f), first, second, u, v);
+			place_round(under, cosf(angle) * share * wider, -sinf(angle) * share * wider, &u, &v);
+			outside[r][k] = add_vertex(&plant->mesh, add(point, plant->fruit_level >= 2 ? scale(axis, -0.1f * radius) : scale(in_normal, -radius * 0.02f)), scale(in_normal, -1.0f), first, second, u, v);
 		}
+	}
+	// (at a level of detail: without its throat, then four sides alone)
+	if (plant->fruit_level > 0)
+	{
+		int step = plant->fruit_level >= 2 ? BELL_SIDES / 4 : 1;
+		int low = plant->fruit_level >= 2 ? BELL_ROWS : 1;
+
+		for (int k = 0; k < BELL_SIDES; k += step)
+		{
+			float round = 2.0f * PI_F * ((float)k + 0.5f * (float)step) / (float)BELL_SIDES + (plant->fruit_level >= 2 ? 0.25f * PI_F : 0.0f);
+			vec3 out = add(scale(first, cosf(round)), scale(second, sinf(round)));
+
+			facing_triangle(&plant->mesh, MATERIAL_FOLIAGE, inside_middle, inside[low][k], inside[low][k + step], axis);
+			if (low < BELL_ROWS)
+			{
+				facing_triangle(&plant->mesh, MATERIAL_FOLIAGE, inside[low][k], inside[low][k + step], inside[BELL_ROWS][k + step], add(axis, scale(out, -0.5f)));
+				facing_triangle(&plant->mesh, MATERIAL_FOLIAGE, inside[low][k], inside[BELL_ROWS][k + step], inside[BELL_ROWS][k], add(axis, scale(out, -0.5f)));
+			}
+			// (its outside: gone at the last)
+			if (plant->fruit_level < 3)
+			{
+				facing_triangle(&plant->mesh, MATERIAL_FRUIT, outside_foot, outside[low][k], outside[low][k + step], add(scale(axis, -1.0f), out));
+			}
+			if (low < BELL_ROWS)
+			{
+				facing_triangle(&plant->mesh, MATERIAL_FRUIT, outside[low][k], outside[low][k + step], outside[BELL_ROWS][k + step], add(scale(axis, -0.3f), out));
+				facing_triangle(&plant->mesh, MATERIAL_FRUIT, outside[low][k], outside[BELL_ROWS][k + step], outside[BELL_ROWS][k], add(scale(axis, -0.3f), out));
+			}
+		}
+		return;
 	}
 	for (int k = 0; k < BELL_SIDES; k++)
 	{
@@ -6934,7 +7042,7 @@ static void add_flower_ball(plant_t *plant, const cell_place_t *place, vec3 top,
 {
 	vec3 first = normalized(cross(axis, fabsf(axis.x) < 0.9f ? v3(1.0f, 0.0f, 0.0f) : v3(0.0f, 0.0f, 1.0f)));
 	vec3 second = cross(axis, first);
-	float radius = size * 0.5f;
+	float radius = size * 0.5f * (plant->fruit_level >= 2 ? 1.12f : 1.0f);
 	vec3 middle = add(top, scale(axis, radius * 0.75f));
 	uint32_t rows[FLOWER_BALL_ROWS + 1][FLOWER_BALL_SIDES + 1];
 	uint32_t pole;
@@ -6978,6 +7086,33 @@ static void add_flower_ball(plant_t *plant, const cell_place_t *place, vec3 top,
 			place_round(place, cosf(angle) * share, sinf(angle) * share, &u, &v);
 			rows[r][k] = add_vertex(&plant->mesh, point, normal, along_u, along_v, u, v);
 		}
+	}
+	if (plant->fruit_level > 0)
+	{
+		// (at a level of detail: five sides and three rows, then four and
+		// two)
+		int side_count = plant->fruit_level >= 2 ? 4 : 5;
+		int kept_rows[3] = { plant->fruit_level >= 2 ? 2 : 1, plant->fruit_level >= 2 ? FLOWER_BALL_ROWS : 3, FLOWER_BALL_ROWS };
+		int row_count = plant->fruit_level >= 2 ? 2 : 3;
+
+		for (int n = 0; n < side_count; n++)
+		{
+			int k = (int)lroundf((float)(n * FLOWER_BALL_SIDES) / (float)side_count);
+			int next = (int)lroundf((float)((n + 1) * FLOWER_BALL_SIDES) / (float)side_count);
+			float round = PI_F * (float)(k + next) / (float)FLOWER_BALL_SIDES;
+			vec3 out = add(scale(first, cosf(round)), scale(second, sinf(round)));
+
+			facing_triangle(&plant->mesh, MATERIAL_FRUIT, pole, rows[kept_rows[0]][k], rows[kept_rows[0]][next], axis);
+			for (int r = 0; r + 1 < row_count; r++)
+			{
+				const uint32_t *upper = rows[kept_rows[r]];
+				const uint32_t *lower = rows[kept_rows[r + 1]];
+
+				facing_triangle(&plant->mesh, MATERIAL_FRUIT, upper[k], upper[next], lower[next], out);
+				facing_triangle(&plant->mesh, MATERIAL_FRUIT, upper[k], lower[next], lower[k], out);
+			}
+		}
+		return;
 	}
 	for (int k = 0; k < FLOWER_BALL_SIDES; k++)
 	{
@@ -7037,7 +7172,11 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 	// (its rim round the picture's circle, not inside it: a polygon's edges
 	// between its corners cut in by this much, and with them the petals'
 	// tips)
-	float cover = 1.0f / cosf(PI_F / (float)HEAD_SEGMENTS);
+	// (at a level of detail: half the corners and no ring, then a square,
+	// the whole picture on it)
+	bool square = plant->fruit_level >= 2;
+	int step = plant->fruit_level == 0 ? 1 : (square ? HEAD_SEGMENTS / 4 : 2);
+	float cover = square ? 1.4142f : 1.0f / cosf(PI_F * (float)step / (float)HEAD_SEGMENTS);
 	uint32_t centre;
 	uint32_t rim[HEAD_SEGMENTS + 1];
 	uint32_t middle[HEAD_SEGMENTS + 1];
@@ -7068,12 +7207,22 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 		place_round(place, cosf(angle) * ring, sinf(angle) * ring, &u, &v);
 		middle[k] = add_vertex(&plant->mesh, add(disc, add(scale(out, radius * ring), scale(axis, ring_height))),
 			normalized(add(axis, scale(out, slope * ring))), first, second, u, v);
+		if (square)
+		{
+			angle += 0.25f * PI_F;
+			out = add(scale(first, cosf(angle)), scale(second, sinf(angle)));
+		}
 		place_round(place, cosf(angle) * cover, sinf(angle) * cover, &u, &v);
 		rim[k] = add_vertex(&plant->mesh, add(disc, add(scale(out, radius * cover), scale(axis, rim_height))),
 			normalized(add(axis, scale(out, slope))), first, second, u, v);
 	}
-	for (int k = 0; k < HEAD_SEGMENTS; k++)
+	for (int k = 0; k < HEAD_SEGMENTS; k += step)
 	{
+		if (plant->fruit_level > 0)
+		{
+			add_triangle(&plant->mesh, MATERIAL_FOLIAGE, centre, rim[k], rim[k + step]);
+			continue;
+		}
 		add_triangle(&plant->mesh, MATERIAL_FOLIAGE, centre, middle[k], middle[k + 1]);
 		add_triangle(&plant->mesh, MATERIAL_FOLIAGE, middle[k], rim[k], rim[k + 1]);
 		add_triangle(&plant->mesh, MATERIAL_FOLIAGE, middle[k], rim[k + 1], middle[k + 1]);
@@ -7086,6 +7235,12 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 	// flower from below on it as seen from below
 	{
 		vec3 sphere_middle = add(top, scale(axis, sphere));
+		// (at a level of detail the disc goes straight from its middle to
+		// its rim, lower than its dome: the cup as much lower under it)
+		float lower = plant->fruit_level > 0 ? fmaxf(dome, 0.0f) * ring * (1.0f - ring) + radius * 0.03f : 0.0f;
+		// (gone at the last level, a deep one, a burdock's, kept: it is what
+		// one sees of the flower)
+		bool cup_kept = plant->fruit_level < 3 || (cup_radius > radius * 0.6f && depth > cup_radius * 0.5f);
 		uint32_t rows[3][HEAD_SEGMENTS + 1];
 		uint32_t foot;
 		float u;
@@ -7102,13 +7257,31 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 				float angle = 2.0f * PI_F * (float)k / (float)HEAD_SEGMENTS;
 				vec3 out = add(scale(first, cosf(angle)), scale(second, sinf(angle)));
 				vec3 normal = add(scale(axis, -cosf(round_angle)), scale(out, sinf(round_angle)));
-				vec3 point = add(sphere_middle, scale(normal, sphere));
+				vec3 point = add(add(sphere_middle, scale(normal, sphere)), scale(axis, -lower * (float)(r + 1) / 3.0f));
 				float across = sphere * sinf(round_angle) / cup_radius * under_scale;
 
 				// (from below its left is the other side: mirrored)
 				place_round(under, cosf(angle) * across, -sinf(angle) * across, &u, &v);
 				rows[r][k] = add_vertex(&plant->mesh, point, normal, first, second, u, v);
 			}
+		}
+		// (at a level of detail: six sides and two rows, then four sides,
+		// one row; gone at the last)
+		if (plant->fruit_level > 0)
+		{
+			int cup_step = plant->fruit_level >= 2 ? HEAD_SEGMENTS / 4 : HEAD_SEGMENTS / 6;
+			int low = plant->fruit_level >= 2 ? 2 : 1;
+
+			for (int k = 0; k < HEAD_SEGMENTS && cup_kept; k += cup_step)
+			{
+				add_triangle(&plant->mesh, MATERIAL_FRUIT, foot, rows[low][k + cup_step], rows[low][k]);
+				if (low < 2)
+				{
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, rows[low][k], rows[low][k + cup_step], rows[2][k + cup_step]);
+					add_triangle(&plant->mesh, MATERIAL_FRUIT, rows[low][k], rows[2][k + cup_step], rows[2][k]);
+				}
+			}
+			return;
 		}
 		for (int k = 0; k < HEAD_SEGMENTS; k++)
 		{
@@ -13778,7 +13951,7 @@ static void thin_small_plant(plant_t *grown, const plant_lod_t *lod, const plant
 	for (size_t l = 0; l < leaf_count; l++)
 	{
 		const leaf_t *leaf = &leaves[l];
-		float size = !leaf->head && lod->card_scale > 0.0f ? lod->card_scale : 1.0f;
+		float size = lod->card_scale > 0.0f ? lod->card_scale : 1.0f;
 		float least_along = 2.0f;
 		vec3 foot = v3(0.0f, 0.0f, 0.0f);
 		int feet = 0;
@@ -13790,6 +13963,13 @@ static void thin_small_plant(plant_t *grown, const plant_lod_t *lod, const plant
 
 		if (!leaf->kept)
 		{
+			continue;
+		}
+		// (a flower: where its level of detail has it)
+		if (leaf->head)
+		{
+			memmove(&indices[written], &indices[leaf->first * 3], (leaf->end - leaf->first) * 3 * sizeof(uint32_t));
+			written += (leaf->end - leaf->first) * 3;
 			continue;
 		}
 		for (size_t i = leaf->first * 3; i < leaf->end * 3; i++)
@@ -13866,6 +14046,7 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 
 	grown = *before;
 	grown.lod = lod;
+	grown.fruit_level = level + 1;
 	mesh->leaves_fewer = small;
 	mesh->leaf_rows = lod->leaf_rows;
 	grow_from_seed(&grown, recipe);
@@ -13950,8 +14131,9 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 		free(vertex_bones);
 	}
 	// (a small plant's fruit, a tomato's, a cotton's, is most of what one
-	// sees of it: gone at the last level alone)
-	if (level > (small ? 1 : 0))
+	// sees of it: kept, of fewer triangles, add_fruit_grid; a tree's gone
+	// from the second level on)
+	if (level > 0 && !small && grown.height > SMALL_PLANT_METERS)
 	{
 		mesh->index_count[MATERIAL_FRUIT] = 0;
 	}
@@ -14208,10 +14390,10 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 			{
 				// (a card's place this level's: made larger)
 				mesh_out->lod_meshes[level].vertices[to] = mesh_out->vertices[v];
-				if (m == MATERIAL_FOLIAGE)
-				{
-					memcpy(mesh_out->lod_meshes[level].vertices[to].position, mesh->vertices[v].position, sizeof(float) * 3);
-				}
+				// (a fruit's or a flower's corners too: moved out, a flower's
+				// another place of its picture)
+				memcpy(mesh_out->lod_meshes[level].vertices[to].position, mesh->vertices[v].position, sizeof(float) * 3);
+				memcpy(mesh_out->lod_meshes[level].vertices[to].uv, mesh->vertices[v].uv, sizeof(mesh->vertices[v].uv));
 				mesh_out->lod_meshes[level].plant_vertices[to] = mesh_out->plant_vertices[v];
 			}
 			else
@@ -14244,11 +14426,9 @@ static void halve_wood(plant_mesh_t *mesh);
 
 // A bush, a low creeping shrub, a young tree (up to so high), its recipe
 // giving no levels of detail: levels of their own all the same, by its size
-// on screen (no distances). Fewer cards at each, those that are left larger,
+// on screen (no distances: SMALL_PLANT_METERS). Fewer cards at each, those that are left larger,
 // so that they cover about as much; its wood of fewer sides, its finest
 // branches gone from the second on
-#define SMALL_PLANT_METERS 4.0f
-
 static void small_plant_lods(plant_recipe_t *recipe, int branch_levels)
 {
 	static const float foliage[PLANT_LOD_LEVELS] = { 0.75f, 0.5f, 0.3f };

@@ -196,7 +196,13 @@ radius: 0.002 leaves out a mugwort's leaf stalks), `leaf_rows` (the share
 of the pieces along a leaf; 0: one flat piece), `foliage` (the share of the
 leaves kept), `card_scale` (those kept larger, from their foot; blades of grass only
 wider). The
-flowers are kept whole at every level, the fruit up to the second.
+flowers and the fruit are kept at every level, of fewer triangles by
+themselves: a flower's disc of 24 sides, then 12, then a square with its
+whole picture; a tomato a ball, a coarser one, then two pyramids; a cotton
+boll its locks and valves, fewer on them, then one lump. Fruit under 4 cm is
+gone at the last. The same for a bush up to 4 m high without levels in its
+recipe (cotton, tomato, cranberry); a taller tree's fruit is there at the
+first level alone.
 
 Levels of detail, for the distance (the game does not use them yet): a
 tree's branches are written in the order they go away, the trunk's
