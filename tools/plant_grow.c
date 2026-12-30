@@ -12705,6 +12705,60 @@ void plant_kind_wind(int kind, float height, float leaf_size, float wind_out[3])
 	}
 }
 
+bool plant_kind_grows_whole(int kind)
+{
+	shape_t shape = kind_at(kind)->shape;
+
+	return shape == SHAPE_TUFT || shape == SHAPE_ROSETTE || shape == SHAPE_FLOWER || shape == SHAPE_FERN;
+}
+
+void plant_recipe_set_height(plant_recipe_t *recipe, int kind, float height)
+{
+	float before = recipe->height > 0.0f ? recipe->height : plant_kind_height(kind);
+	float after = height > 0.0f ? height : plant_kind_height(kind);
+	float times = after / fmaxf(before, 1e-4f);
+	plant_herb_t *herb = &recipe->herb;
+
+	recipe->height = height;
+	if (!plant_kind_grows_whole(kind) || times == 1.0f)
+	{
+		return;
+	}
+	// (what is left at 0, its usual meters: given from now on)
+	recipe->leaf_size = (recipe->leaf_size > 0.0f ? recipe->leaf_size : plant_kind_leaf_size(kind)) * times;
+	if (herb->given)
+	{
+		if (herb->clumps > 1)
+		{
+			herb->clump_spread = (herb->clump_spread > 0.0f ? herb->clump_spread : 0.5f) * times;
+		}
+		if (herb->whorls > 0)
+		{
+			herb->whorl_length = (herb->whorl_length > 0.0f ? herb->whorl_length : 0.12f) * times;
+		}
+		herb->petiole *= times;
+		herb->petiole_thickness *= times;
+		herb->runner_length *= times;
+		herb->runner_thickness *= times;
+		herb->stalk_thickness *= times;
+		herb->stalk_petiole *= times;
+		herb->stalk_petiole_thickness *= times;
+		herb->stalk_rings *= times;
+		herb->ball *= times;
+	}
+	if (recipe->fruit.count > 0)
+	{
+		recipe->fruit_length *= times;
+		recipe->fruit_width *= times;
+		recipe->fruit_stalk *= times;
+	}
+	// (the same stalks gone at its levels of detail)
+	for (int level = 0; level < recipe->lod_count; level++)
+	{
+		recipe->lods[level].thinnest_meters *= times;
+	}
+}
+
 void plant_recipe_wind(const plant_recipe_t *recipe, int kind, float height, float leaf_size, float wind_out[3])
 {
 	plant_kind_wind(kind, height, leaf_size, wind_out);

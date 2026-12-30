@@ -294,6 +294,14 @@ alone). Every object of that model shows the new one at once. So
 game, the tree in view. The collision shape stays the old one until the
 game starts again (physics and the paths were built from it).
 
+In the editor, a small plant's Height (tuft, rosette, flower, fern) grows
+the whole plant: all its recipe gives in meters goes up or down with it
+(the leaf size, the leaves' stalks, how thick the stalks are, how far the
+clumps are apart, the runners, the fruit); not the depth of water under it
+(`herb_stems_down`). For taller flower stalks alone: "their height (of
+its)", `herb_stalk_height`. In the recipe's text `height` is as it was, the
+stalks and the heads alone.
+
 Small plants (tuft, rosette, flower) can be given a shape of their own
 (`herb_*` in a recipe; the editor's Shape section; `--herb KEY=VALUE`,
 `--herb-preset NAME`): the leaves round its foot (how many, how much their

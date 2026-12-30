@@ -1590,7 +1590,21 @@ static void panel(editor_t *editor)
 		nk_layout_row_end(context);
 		recipe->seed = (unsigned)seed;
 		nk_layout_row_dynamic(context, ROW, 1);
-		nk_property_float(context, "Height (0: the kind's)", 0.0f, &recipe->height, 60.0f, 0.1f, 0.05f);
+		if (plant_kind_grows_whole(kind))
+		{
+			// (the whole plant with it: its leaves and all)
+			float height = recipe->height;
+
+			nk_property_float(context, "Height (0: the kind's)", 0.0f, &height, 60.0f, 0.01f, 0.002f);
+			if (height != recipe->height)
+			{
+				plant_recipe_set_height(recipe, kind, height);
+			}
+		}
+		else
+		{
+			nk_property_float(context, "Height (0: the kind's)", 0.0f, &recipe->height, 60.0f, 0.1f, 0.05f);
+		}
 		snprintf(text, sizeof(text), "  grown: %.2f m (the kind: about %.1f)", editor->mesh_ok ? (double)editor->mesh.height : 0.0,
 			(double)plant_kind_height(kind));
 		label(context, text);

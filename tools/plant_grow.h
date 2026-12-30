@@ -600,6 +600,17 @@ typedef struct
 	float leaf_triangles_scale[2];
 } plant_recipe_t;
 
+// Whether the kind is a small plant (tuft, rosette, flower, fern), one that
+// grows as a whole with its height
+bool plant_kind_grows_whole(int kind);
+
+// A small plant's recipe made for another height (0: the kind's), the whole
+// plant with it: all that it gives in meters (its leaves, their stalks, how
+// thick its stalks are, how far its clumps are apart, its runners, its
+// fruit), what is a share of the height as it is. Not the water's depth
+// under it (herb stems_down), nor its levels' distances
+void plant_recipe_set_height(plant_recipe_t *recipe, int kind, float height);
+
 // A small plant's preset: its kind, its leaf size, its height and its
 // shape (plant_herb_t) into the recipe; false if there is none of that name
 bool plant_herb_preset(plant_recipe_t *recipe, const char *name);
