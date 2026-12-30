@@ -6,7 +6,8 @@
 //   tools/potop_house --all DIR            every recipe in DIR (house_plans/), variants and all
 //   tools/potop_house --list               the presets and every setting
 //   tools/potop_house --textures           the stand-in textures that are missing made
-//   tools/potop_house --texture NAME       one of them made again (plaster_sage, timber...)
+//   tools/potop_house --texture NAME       one of them made again (plaster_sage, timber...; details: the atlas of
+//                                          doors, windows, signs, with its glow)
 //
 // With no output named, the house goes to data/objects/<preset>.pobj (or
 // the recipe's output). --sections prints the objects.ini and layouts.ini
@@ -504,6 +505,17 @@ int main(int argument_count, char **arguments)
 	{
 		char made[4][HOUSE_PATH_LENGTH];
 
+		// (the details atlas: doors, windows, signs)
+		if (strcmp(one_texture, "details") == 0)
+		{
+			if (!house_atlas_stand_in(data_directory, true, made))
+			{
+				fprintf(stderr, "potop_house: could not make the details atlas\n");
+				return 1;
+			}
+			printf("%s: %s, %s, %s, %s\n", one_texture, made[0], made[1], made[2], made[3]);
+			return 0;
+		}
 		if (!house_stand_in_textures(one_texture, data_directory, true, made))
 		{
 			fprintf(stderr, "potop_house: no stand-in texture called %s\n", one_texture);

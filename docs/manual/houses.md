@@ -67,14 +67,15 @@ cross of four panes, crown glass roundels, grimy, boarded up, barred), four
 shutters (plain, with a heart cut out, louvred, braced), door leaves, the
 ends of joists and carvings, ornaments with a shape (a lantern, a flower
 box, a number plaque, a sundial, a horseshoe, a hook with rope) and eight
-hanging signs (inn, smith, baker, tailor, herbalist, boar, a blank board,
+hanging signs (inn, smith, baker, tailor, herbalist, a pan, a blank board,
 one free). A house picks its glass, its shutters and its joist ends by its
 seed, grimy or boarded lights now and then on a worn house, a horseshoe
 over the door or a plaque beside it on some, and an inn or a craftsman
 hangs a sign out over the street (`sign`: -1 by the kind, 0 none, or a
 cell's number). The atlas material is alpha tested (the shapes), its glass
-glows after dark through the emissive map. What is there now is a stand-in
-painted from nothing; `potop_house --atlas DIR` writes the template with
+glows after dark through the emissive map. It is painted from nothing
+(`potop_house --texture details`: wood, iron, glass and paint laid over one
+another with their heights, lit once for all); `potop_house --atlas DIR` writes the template with
 the cells framed and numbered (`house_details_template.png`) and the
 painter's guide (`house_details_atlas.md`: each cell's place, size in
 meters and what goes in it, and a prompt to start from) for a painted one

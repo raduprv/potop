@@ -16,10 +16,15 @@ set -e
 size=${1:-2048}
 data=${2:-data}
 tool=$(dirname "$0")/potop_texture
+house_tool=$(dirname "$0")/potop_house
 relief_size=$((size / 2))
 
 if [ ! -x "$tool" ]; then
 	echo "make_textures.sh: $tool not built (make tools/potop_texture)" >&2
+	exit 1
+fi
+if [ ! -x "$house_tool" ]; then
+	echo "make_textures.sh: $house_tool not built (make tools/potop_house)" >&2
 	exit 1
 fi
 mkdir -p "$data/textures"
@@ -183,5 +188,10 @@ make_texture --house weatherboard mill_weatherboard
 # Footings, the wells
 # (its relief too: the footings' and wells' faces are pushed out by it)
 make_texture --house --height drystone drystone
+
+# The houses' details: doors, shutters, windows and their glow, signs (always
+# 2048: its cells are where the houses look for them)
+echo "== details"
+"$house_tool" --data "$data" --texture details > /dev/null
 
 echo "Done: $data/textures"

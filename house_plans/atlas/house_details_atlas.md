@@ -49,9 +49,9 @@ template puts them (paint over a copy of the template, then remove its red frame
 | 22 | carving_free | 1536, 1024, 256, 256 | 0.30 x 0.30 | Free: another carving (a green man? a date stone?). |
 | 23 | carving_free_2 | 1792, 1024, 256, 256 | 0.30 x 0.30 | Free: another carving. |
 | 24 | lantern | 0, 1280, 256, 256 | 0.35 x 0.35 | A hanging iron lantern seen from the front, six sided, horn panes glowing warm, a ring on top; outside the lantern transparent (alpha 0). |
-| 25 | flower_box | 256, 1280, 256, 256 | 0.60 x 0.60 | The front of a wooden flower box with red and white geraniums spilling over; above the plants transparent (alpha 0). |
-| 26 | plaque | 512, 1280, 256, 256 | 0.35 x 0.35 | A small stone plaque with a carved house number (any two digits) and a border, mortared on. |
-| 27 | sundial | 768, 1280, 256, 256 | 0.50 x 0.50 | A stone sundial disc with hour lines and roman numerals and an iron gnomon casting a shadow; outside the disc transparent (alpha 0). |
+| 25 | flower_box | 256, 1280, 256, 256 | 0.60 x 0.60 | The front of a wooden flower box with holly and red berries spilling over; above the plants transparent (alpha 0). |
+| 26 | plaque | 512, 1280, 256, 256 | 0.35 x 0.35 | A small stone plaque with a border, its field blank, mortared on. |
+| 27 | sundial | 768, 1280, 256, 256 | 0.50 x 0.50 | A dial with roman hours and two iron hands in an iron ring; outside the disc transparent (alpha 0). |
 | 28 | horseshoe | 1024, 1280, 256, 256 | 0.25 x 0.25 | An iron horseshoe nailed up, open end up, rusty; outside it transparent (alpha 0). |
 | 29 | hook_rope | 1280, 1280, 256, 256 | 0.35 x 0.35 | An iron hook with a coil of hemp rope hung on it; outside transparent (alpha 0). |
 | 30 | ornament_free | 1536, 1280, 256, 256 | 0.35 x 0.35 | Free: another ornament (a bell? a wreath? a bird house?). |
@@ -61,7 +61,7 @@ template puts them (paint over a copy of the template, then remove its red frame
 | 34 | sign_baker | 1024, 1536, 512, 256 | 1.00 x 0.50 | Baker's sign: a board with a painted pretzel and a loaf. |
 | 35 | sign_tailor | 1536, 1536, 512, 256 | 1.00 x 0.50 | Tailor's sign: a board with painted shears and a spool. |
 | 36 | sign_herbalist | 0, 1792, 512, 256 | 1.00 x 0.50 | Herbalist's sign: a board with a painted mortar and pestle and a sprig. |
-| 37 | sign_boar | 512, 1792, 512, 256 | 1.00 x 0.50 | Tavern sign: a board with a painted boar's head, black on cream. |
+| 37 | sign_boar | 512, 1792, 512, 256 | 1.00 x 0.50 | Tavern kitchen's sign: a board with a painted frying pan, black. |
 | 38 | sign_blank | 1024, 1792, 512, 256 | 1.00 x 0.50 | A blank sign board: the weathered wood and the carved frame only, nothing painted (for lettering added later). |
 | 39 | sign_free | 1536, 1792, 512, 256 | 1.00 x 0.50 | Free: another sign of your choice. |
 
