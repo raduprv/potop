@@ -11204,63 +11204,175 @@ static bark_point_t deadwood_sample(float meters, uint32_t seed, float x, float 
 	return point;
 }
 
-// A date palm's trunk: the stubs of its old leaves' bases (boots) all over
-// it, in rows going round it, each row shifted half a stub from the last
-// (a diamond lattice up the trunk); each stub a broad wedge, bulging out,
-// its top a cut face (paler, the leaf's base sawn off), its rim ragged
-// with fibre; dark crevices between them full of brown fibre; gray brown,
-// weathered paler on the stubs' faces
+// A date palm's trunk: the bases of its old leaves (boots), one over the
+// other up it, in spirals (no rows round it: each a little higher than the
+// one beside it). Each clasps the trunk below, broad, its shoulders sloping
+// up to the stub of the leaf's stalk, which stands out and is cut off: a
+// pale crescent of end grain, dark dots in it, or, on many, weathered gray,
+// split and frayed. The lower ones lie over the feet of those above them;
+// on their shoulders and in the hollows between them the brown fibre of the
+// leaves' sheaths, woven as sackcloth, ragged
+#define PALM_BOOTS 50                       // to a square of PALM_SQUARE_METERS a side
+#define PALM_BOOTS_STEP 11                  // each so many fiftieths of it farther round than the last, a fiftieth of it lower
+#define PALM_SQUARE_METERS 0.8f
+
 static bark_point_t date_palm_bark_sample(float meters, uint32_t seed, float x, float y)
 {
 	float u = x / meters;
 	float v = y / meters;
 	bark_point_t point;
-	// (whole numbers of them across and down the picture, an even number of
-	// rows: it tiles)
-	int across = (int)fmaxf(roundf(meters / 0.13f), 2.0f);
-	int rows = 2 * (int)fmaxf(roundf(meters / 0.2f), 1.0f);
-	float warp_u = 0.012f * (tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), 3, 0.55f, seed + 1u) - 0.5f);
-	float warp_v = 0.012f * (tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.06f), 8.0f), 3, 0.55f, seed + 2u) - 0.5f);
-	float cell_u = (u + warp_u) * (float)across;
-	float cell_v = (v + warp_v) * (float)rows;
-	int row = (int)floorf(cell_v);
-	float in_v = cell_v - (float)row;
-	float shift = (row & 1) ? 0.5f : 0.0f;
-	int column = (int)floorf(cell_u - shift);
-	float in_u = cell_u - shift - (float)column;
-	int wrapped_row = ((row % rows) + rows) % rows;
-	int wrapped_column = ((column % across) + across) % across;
-	float own = hash_unit(wrapped_column, wrapped_row, seed + 3u);
-	float nudge_u = 0.12f * (hash_unit(wrapped_column, wrapped_row, seed + 8u) - 0.5f);
-	float nudge_v = 0.1f * (hash_unit(wrapped_column, wrapped_row, seed + 9u) - 0.5f);
-	// The stub: a wedge, wide at its top (the cut), narrowing down into
-	// the crevice under the row above's stubs (v down the picture: its top
-	// at in_v 0)
-	float half_width = 0.5f * (1.04f - 0.32f * in_v) * (0.9f + 0.15f * own);
-	float side = fabsf(in_u - 0.5f - nudge_u) / fmaxf(half_width, 0.05f);
-	float ragged = 0.12f * (stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.004f), 32.0f), (int)fmaxf(roundf(meters / 0.02f), 8.0f), 2, seed + 4u) - 0.5f);
-	float inside = clamp_unit((1.0f - side) * 3.0f + ragged * 3.0f) * clamp_unit((0.97f + nudge_v - in_v) * 6.0f + ragged * 2.0f);
-	float cut = (1.0f - smooth_step(0.0f, 0.22f, in_v)) * inside;
-	float bulge = inside * (0.4f + 0.6f * sinf(PI_F * fminf(in_v / 0.92f, 1.0f)));
-	float fibres = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.003f), 32.0f), (int)fmaxf(roundf(meters / 0.04f), 8.0f), 2, seed + 5u);
-	float mesh = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.008f), 16.0f), 3, 0.6f, seed + 6u);
-	float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.002f), 16.0f), 2, 0.6f, seed + 7u);
-	const float stub[3] = { 0.44f, 0.38f, 0.30f };
-	const float weathered[3] = { 0.58f, 0.54f, 0.47f };
-	const float cut_face[3] = { 0.66f, 0.58f, 0.44f };
-	const float crevice[3] = { 0.24f, 0.17f, 0.11f };
-	const float fibre[3] = { 0.46f, 0.34f, 0.21f };
+	// (whole squares of them across the picture: it tiles)
+	int squares = (int)fmaxf(roundf(meters / PALM_SQUARE_METERS), 1.0f);
+	float side_meters = meters / (float)squares;
+	float to_real = PALM_SQUARE_METERS / side_meters;
+	float wander_x = 0.014f * (tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.07f), 4.0f), 3, 0.5f, seed + 1u) - 0.5f);
+	float wander_y = 0.014f * (tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.07f), 4.0f), 3, 0.5f, seed + 2u) - 0.5f);
+	float ragged = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.004f), 32.0f), (int)fmaxf(roundf(meters / 0.025f), 8.0f), 2, seed + 3u) - 0.5f;
+	float px = (x * to_real) + wander_x;
+	float py = (y * to_real) + wander_y;
+	int square_x = (int)floorf(px / PALM_SQUARE_METERS);
+	int square_y = (int)floorf(py / PALM_SQUARE_METERS);
+	// The boot in front here: the one whose top is the nearest over the point
+	float best_down = 1e9f;
+	float best_side = 0.0f;
+	float best_across = 0.0f;
+	float best_half = 1.0f;
+	float best_edge = 0.0f;
+	int best_x = 0;
+	int best_y = 0;
+	// (how near the point is to the outline of one in front of it: its shade)
+	float over_next = 1.0f;
+	float near_down[16];
+	float near_shade[16];
+	int near_count = 0;
 
-	for (int k = 0; k < 3; k++)
+	for (int j = square_y - 1; j <= square_y + 1; j++)
 	{
-		float face = mix_float(stub[k], weathered[k], 0.15f + 0.7f * own) * (0.9f + 0.18f * fibres) * (1.0f + 0.06f * grit);
-		float gap = mix_float(crevice[k], fibre[k], smooth_step(0.4f, 0.8f, mesh)) * (0.85f + 0.3f * fibres);
-		float color = mix_float(gap, face, inside);
+		for (int k = 0; k < PALM_BOOTS; k++)
+		{
+			float row_y = ((float)j + ((float)k + 0.5f) / (float)PALM_BOOTS) * PALM_SQUARE_METERS;
 
-		point.color[k] = mix_float(color, cut_face[k] * (0.92f + 0.12f * grit), cut * 0.75f);
+			if (py - row_y < -0.06f || py - row_y > 0.27f)
+			{
+				continue;
+			}
+			for (int i = square_x - 1; i <= square_x + 1; i++)
+			{
+				float place_x = ((float)i + (float)((k * PALM_BOOTS_STEP) % PALM_BOOTS) / (float)PALM_BOOTS) * PALM_SQUARE_METERS;
+				int id_x = wrap_index(i, squares) * PALM_BOOTS + k;
+				int id_y = wrap_index(j, squares);
+				float size;
+				float dx;
+				float down;
+				float half_top;
+				float half;
+				float top_edge;
+
+				if (fabsf(px - place_x) > 0.16f)
+				{
+					continue;
+				}
+				size = 0.86f + 0.28f * hash_unit(id_x, id_y, seed + 11u);
+				dx = px - place_x - 0.022f * (hash_unit(id_x, id_y, seed + 12u) - 0.5f);
+				down = py - row_y - 0.026f * (hash_unit(id_x, id_y, seed + 13u) - 0.5f);
+				// (leaning a little to a side)
+				dx += down * 0.3f * (hash_unit(id_x, id_y, seed + 14u) - 0.5f);
+				half_top = 0.05f * size;
+				// Its top: an arch, frayed (how much, its own)
+				top_edge = 0.02f * (dx / half_top) * (dx / half_top) + ragged * (0.004f + 0.02f * smooth_step(0.6f, 1.0f, hash_unit(id_x, id_y, seed + 15u)));
+				down -= top_edge;
+				half = half_top + 0.058f * size * smooth_step(-0.01f, 0.085f, down) + 0.007f * ragged;
+				if (near_count < 16 && down < 0.16f && (down < 0.0f || fabsf(dx) > half))
+				{
+					float beyond = fmaxf(fabsf(dx) - half, 0.0f) / 0.022f;
+					float above = fmaxf(-down, 0.0f) / 0.04f;
+
+					near_down[near_count] = down;
+					near_shade[near_count] = sqrtf(beyond * beyond + above * above);
+					near_count++;
+				}
+				if (down < 0.0f || fabsf(dx) > half || down > 0.24f || down >= best_down)
+				{
+					continue;
+				}
+				best_down = down;
+				best_side = fabsf(dx) / half;
+				best_across = dx;
+				best_half = half_top;
+				best_edge = (half - fabsf(dx)) / 0.03f;
+				best_x = id_x;
+				best_y = id_y;
+			}
+		}
 	}
-	point.height = 0.02f * bulge + 0.002f * fibres * inside + 0.003f * mesh * (1.0f - inside) + 0.0005f * grit;
-	point.roughness = clamp_unit(0.85f + 0.1f * (1.0f - inside) - 0.1f * cut);
+	{
+		bool boot = best_down < 1.0f;
+
+		// (those in front alone: whose top is nearer the point, or under it)
+		for (int n = 0; n < near_count; n++)
+		{
+			if (near_down[n] < best_down)
+			{
+				over_next = fminf(over_next, near_shade[n]);
+			}
+		}
+		float own = hash_unit(best_x, best_y, seed + 16u);
+		float own_tone = hash_unit(best_x, best_y, seed + 17u);
+		float down = boot ? best_down : 0.2f;
+		// The cut: a crescent along its top, as thick as the stalk was
+		float cut_deep = 0.021f * (0.7f + 0.6f * own) * fmaxf(1.0f - (best_across / best_half) * (best_across / best_half), 0.0f);
+		float cut = boot ? smooth_step(0.0015f, -0.0015f, down - cut_deep) : 0.0f;
+		float rim = boot ? smooth_step(0.0045f, 0.0f, fabsf(down - cut_deep)) * smooth_step(1.1f, 0.8f, fabsf(best_across) / best_half) : 0.0f;
+		// The boot's back: ribs up it, drawing together to the stub
+		float rib_u = u + (boot ? -0.35f * best_across * smooth_step(0.1f, 0.0f, down) / meters : 0.0f);
+		float ribs = stretched_noise(rib_u, v, (int)fmaxf(roundf(meters / 0.0045f), 32.0f), (int)fmaxf(roundf(meters / 0.09f), 4.0f), 3, seed + 4u);
+		float fine = stretched_noise(rib_u, v, (int)fmaxf(roundf(meters / 0.0016f), 64.0f), (int)fmaxf(roundf(meters / 0.03f), 8.0f), 2, seed + 5u);
+		float crack_noise = stretched_noise(rib_u, v, (int)fmaxf(roundf(meters / 0.009f), 16.0f), (int)fmaxf(roundf(meters / 0.12f), 4.0f), 2, seed + 6u);
+		float crack = smooth_step(0.63f, 0.74f, crack_noise) * (0.35f + 0.65f * own);
+		float blotch = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.05f), 8.0f), 4, 0.6f, seed + 7u);
+		float grit = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.003f), 16.0f), 2, 0.6f, seed + 8u);
+		// The fibre: threads aslant both ways, one over the other, clumped
+		int slant = (int)fmaxf(roundf(meters / 0.011f), 8.0f);
+		float loose = 0.9f * tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.03f), 8.0f), 3, 0.55f, seed + 9u);
+		float one_way = fabsf(sinf(PI_F * ((float)slant * (u + v) + 2.0f * loose)));
+		float other_way = fabsf(sinf(PI_F * ((float)slant * (u - v) - 2.0f * loose)));
+		float hair = stretched_noise(u, v, (int)fmaxf(roundf(meters / 0.002f), 64.0f), (int)fmaxf(roundf(meters / 0.02f), 8.0f), 2, seed + 10u);
+		float woven = fmaxf(one_way * one_way, 0.85f * other_way * other_way) * (0.55f + 0.6f * hair);
+		// (on the shoulders' edges, low down on a boot, wherever there is none)
+		float shroud = boot ? clamp_unit(0.85f * smooth_step(0.7f, 0.0f, best_edge + 1.3f * (blotch - 0.5f) + 0.5f * ragged) * smooth_step(0.03f, 0.07f, down)
+			+ smooth_step(0.13f, 0.18f, down + 0.05f * (blotch - 0.5f))) : 1.0f;
+		// How far it stands out: the most at the stub, down to nothing at
+		// its foot, round across; the cut's face falling back to its top
+		float out = boot ? (1.0f - smooth_step(0.0f, 0.2f, down) * 0.95f) * (1.0f - 0.45f * best_side * best_side) + 0.12f : 0.0f;
+		float dots = tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.0032f), 32.0f), 1, 0.5f, seed + 18u);
+		float dot_dark = smooth_step(0.6f, 0.72f, dots);
+		float shade = 0.38f + 0.62f * smooth_step(-0.1f, 1.0f, over_next);
+		// (the cuts of many weathered as gray as the rest)
+		float fresh = 0.1f + 0.8f * smooth_step(0.45f, 0.95f, own_tone);
+		const float gray[3] = { 0.66f, 0.60f, 0.52f };
+		const float brown[3] = { 0.52f, 0.42f, 0.31f };
+		const float pale[3] = { 0.72f, 0.62f, 0.47f };
+		const float dark[3] = { 0.13f, 0.09f, 0.06f };
+		const float thread[3] = { 0.47f, 0.33f, 0.19f };
+
+		for (int k = 0; k < 3; k++)
+		{
+			float back = mix_float(brown[k], gray[k], clamp_unit(0.25f + 0.55f * own_tone + 0.9f * (blotch - 0.5f) + 0.25f * (1.0f - down / 0.12f)));
+			float face;
+			float color;
+
+			back *= (0.78f + 0.44f * ribs) * (0.88f + 0.22f * fine) * (0.95f + 0.1f * grit);
+			back = mix_float(back, dark[k], 0.75f * crack);
+			face = mix_float(gray[k] * 0.95f, pale[k], fresh) * (0.86f + 0.2f * grit) * (1.0f - 0.45f * dot_dark);
+			color = mix_float(back, face, cut);
+			color *= 1.0f + 0.22f * rim;
+			color = mix_float(color, mix_float(dark[k] * 1.15f, thread[k], clamp_unit(0.1f + woven)) * (0.8f + 0.4f * blotch), shroud * (1.0f - cut));
+			point.color[k] = fminf(color * shade * 1.13f, 1.0f);
+		}
+		point.height = 0.04f * out - 0.016f * cut * (1.0f - clamp_unit(down / fmaxf(cut_deep, 0.002f))) + 0.0016f * ribs * (1.0f - shroud) - 0.003f * crack * (1.0f - cut)
+			* (1.0f - shroud) + 0.0035f * woven * shroud + 0.0004f * fine - 0.0006f * dot_dark * cut + 0.0004f * grit;
+		point.roughness = clamp_unit(0.86f + 0.1f * shroud - 0.06f * cut);
+	}
 	return point;
 }
 

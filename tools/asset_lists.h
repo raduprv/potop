@@ -94,7 +94,7 @@ static const listed_texture_t listed_textures[] =
 	{ "bark_plane", "bark_plane", "--seed 1 --meters 1.5", NULL },
 	// A desert shrub's (creosote, sagebrush): thin gray stems, fine fibres and shallow dark fissures up them
 	{ "bark_shrub", "bark_shrub", "--seed 1 --meters 0.3", NULL },
-	// A date palm's trunk: its old leaves' stubs in rows round it, fibre between them
+	// A date palm's trunk: its old leaves' bases over one another in spirals, their stalks cut off, fibre between them
 	{ "bark_date_palm", "bark_date_palm", "--seed 1 --meters 0.8", NULL },
 	// Dead wood, long dead: bark gone, bleached silver gray, checked along its grain
 	{ "deadwood", "deadwood", "--seed 1 --meters 0.4", NULL },
