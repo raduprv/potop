@@ -424,7 +424,7 @@ static const plant_kind_t kinds[] =
 		// Its twig pictures: potop_twig's spruce_bough
 		.name = "norway_spruce", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 20.0f, .stems = 1, .stem_lean_degrees = 1.0f,
 		.levels = 1, .trunk_radius_ratio = 0.0135f, .taper = 0.15f, .trunk_taper = 0.06f, .bend = 0.05f, .crown_start = 0.08f,
-		.children = { 160, 0, 0 }, .length_ratio = { 0.205f, 0.0f, 0.0f }, .down_degrees = { 96.0f, 0.0f, 0.0f },
+		.children = { 190, 0, 0 }, .length_ratio = { 0.205f, 0.0f, 0.0f }, .down_degrees = { 96.0f, 0.0f, 0.0f },
 		.down_spread_degrees = 9.0f, .reach = { 0.0f, 0.0f, 0.0f }, .child_radius_ratio = 0.3f, .crown = CROWN_SPIRE,
 		.child_start = 0.05f, .leaves_per_branch = 5, .leaf_size = 0.45f,
 		.twig_scale = 1.0f, .side_twigs = 0.0f, .tip_twig = false, .twig_flat = 0.35f, .hanging_twigs = 6.0f, .rise_at_top = 45.0f, .uneven = 0.4f,
@@ -4918,61 +4918,124 @@ static void bake_snow(plant_t *plant, const atlas_t *atlas)
 	free(boxes);
 }
 
-// A big spruce's bough's twigs (kind hanging_twigs): in turn one out to its
-// left, one to its right, both forward and bent down over their length, and
-// one hanging under it; the longer the bough and the nearer its foot the
-// longer, and one on at its tip. Each one card, a sideways one in two
-// pieces
+// A spray of a big spruce: a card from its foot the way it goes, bent down
+// over its outer half where it is not hanging already
+static void add_spray(plant_t *plant, vec3 foot, vec3 way, vec3 across, float length, float bend, vec3 normal)
+{
+	const cell_place_t *place = &plant->twigs[random_index(plant->twig_count)];
+	vec3 points[3];
+
+	if (bend < 0.05f)
+	{
+		add_picture(&plant->mesh, foot, way, across, length, normal, place);
+		return;
+	}
+	points[0] = foot;
+	points[1] = add(foot, scale(way, length * 0.5f));
+	points[2] = add(points[1], scale(normalized(add(way, v3(0.0f, -bend, 0.0f))), length * 0.5f));
+	add_strip(&plant->mesh, points, 3, across, length * place->aspect, normal, place);
+}
+
+// A big spruce's bough as it grows (kind hanging_twigs): side branches out
+// of it, left and right in turn, forward and drooping, the longest a third
+// of the way out, each its own thin wood, with sprays along it: hanging from
+// it, in turn a little to its one side and to its other, and one on at its
+// end. The bough's own last bit has sprays of its own
 static void add_hanging_twigs(plant_t *plant, const branch_t *branch)
 {
 	float per_meter = plant->twig_density > 0.0f ? plant->twig_density : plant->kind->hanging_twigs;
 	int count = (int)(branch->length * per_meter + 0.5f);
-	const vec3 down = { 0.0f, -1.0f, 0.0f };
+	float spray = (plant->twig_size > 0.0f ? plant->twig_size : 0.42f) * plant->kind->twig_scale;
+	const vec3 up = { 0.0f, 1.0f, 0.0f };
 
-	count = count < 7 ? 7 : (count > 60 ? 60 : count);
+	count = count < 6 ? 6 : (count > 80 ? 80 : count);
 	for (int i = 0; i <= count; i++)
 	{
 		bool last = i == count;
-		float t = last ? 0.93f : 0.08f + 0.88f * ((float)i + random_between(0.1f, 0.9f)) / (float)count;
-		const cell_place_t *place = &plant->twigs[random_index(plant->twig_count)];
-		float size = plant->twig_size > 0.0f ? plant->twig_size : fminf(0.45f + 0.25f * branch->length * (1.0f - 0.6f * t), 1.35f);
-		float length = size * random_between(0.75f, 1.2f) * plant->kind->twig_scale;
+		float t = last ? 0.95f : 0.1f + 0.85f * ((float)i + random_between(0.1f, 0.9f)) / (float)count;
+		float hand = i % 2 == 0 ? 1.0f : -1.0f;
+		float reach = last ? 0.0f : branch->length * 0.34f * smooth_step(-0.15f, 0.35f, t) * (1.08f - t) * random_between(0.7f, 1.25f);
 		vec3 point;
 		vec3 heading;
-		float radius;
 		vec3 side;
+		vec3 end;
+		vec3 way;
 		vec3 normal;
+		float radius;
 
 		branch_at(branch, t, &point, &heading, &radius);
 		if (!foliage_here(plant, point))
 		{
 			continue;
 		}
-		side = cross(v3(0.0f, 1.0f, 0.0f), heading);
+		side = cross(up, heading);
 		side = dot(side, side) > 0.03f ? normalized(side) : rotated(perpendicular(heading), heading, random_between(0.0f, 2.0f * PI_F));
-		normal = crown_normal(plant, add(point, scale(heading, length * 0.3f)));
-		if (!last && i % 3 == 2)
+		normal = normalized(add(crown_normal(plant, point), v3(0.0f, 0.3f, 0.0f)));
+		way = last ? heading : normalized(add(add(heading, scale(side, hand * random_between(0.9f, 1.6f))), v3(0.0f, random_between(-0.35f, 0.05f), 0.0f)));
+		end = point;
+		if (reach > spray * 0.45f)
 		{
-			// Hanging: its face any way round
-			vec3 way = normalized(add(add(down, scale(heading, random_between(0.1f, 0.6f))), scale(side, random_between(-0.45f, 0.45f))));
-			vec3 across = rotated(perpendicular(way), way, random_between(0.0f, PI_F));
+			// The side branch: two pieces, the second drooping
+			branch_t wood = { 0 };
+			vec3 droop = normalized(add(way, v3(0.0f, -random_between(0.4f, 0.8f), 0.0f)));
+			int sprays = (int)(reach / (spray * 0.27f) + 0.5f);
+			vec3 elbow = add(point, scale(way, reach * 0.5f));
 
-			add_picture(&plant->mesh, point, way, across, length * 0.9f, normal, place);
+			end = add(elbow, scale(droop, reach * 0.5f));
+			wood.points[0] = point;
+			wood.points[1] = elbow;
+			wood.points[2] = end;
+			wood.directions[0] = way;
+			wood.directions[1] = normalized(add(way, droop));
+			wood.directions[2] = droop;
+			wood.radii[0] = fminf(0.003f + 0.004f * reach, fmaxf(radius * 0.6f, 0.003f));
+			wood.radii[1] = wood.radii[0] * 0.75f;
+			wood.radii[2] = wood.radii[0] * 0.45f;
+			wood.count = 3;
+			wood.length = reach;
+			plant->mesh.bark_level = (uint8_t)(plant->kind->levels + 1);
+			add_tube(plant, &wood, 3, wood.radii[0], MATERIAL_BARK);
+			// (clothed: sprays lying on the wood, one after the other)
+			for (int s = 0; s < 2; s++)
+			{
+				vec3 along = s == 0 ? way : droop;
+				vec3 beside = rotated(normalized(cross(up, along)), along, random_between(-0.35f, 0.35f));
+				vec3 over = cross(along, beside);
+
+				add_spray(plant, add(add(s == 0 ? point : elbow, scale(over, wood.radii[0] + 0.012f)), scale(along, -0.12f * spray)),
+					normalized(add(along, scale(beside, random_between(-0.2f, 0.2f)))), beside, fmaxf(reach * 0.62f, spray * 0.8f), 0.0f, normal);
+			}
+			for (int s = 0; s < sprays; s++)
+			{
+				float u = ((float)s + random_between(0.2f, 0.8f)) / (float)sprays;
+				vec3 at = u < 0.5f ? add(point, scale(sub(elbow, point), u * 2.0f)) : add(elbow, scale(sub(end, elbow), u * 2.0f - 1.0f));
+				vec3 along = u < 0.5f ? way : droop;
+				vec3 beside = normalized(cross(up, along));
+				float other = s % 2 == 0 ? 1.0f : -1.0f;
+				vec3 out = normalized(add(add(scale(along, random_between(0.35f, 0.8f)), scale(beside, other * random_between(0.25f, 0.95f))),
+					v3(0.0f, -random_between(0.45f, 1.1f), 0.0f)));
+				vec3 across = rotated(normalized(sub(along, scale(out, dot(along, out)))), out, random_between(-0.7f, 0.7f));
+
+				add_spray(plant, at, out, across, spray * random_between(0.7f, 1.15f), 0.0f, normal);
+			}
+			way = droop;
 		}
-		else
+		// The bough's own wood clothed too, but for its foot
+		if (!last && t > 0.3f && i % 2 == 0)
 		{
-			float turned = last ? random_between(-0.15f, 0.15f) : (i % 3 == 0 ? 1.0f : -1.0f) * random_between(0.6f, 1.25f);
-			vec3 out = normalized(add(add(heading, scale(side, turned)), scale(down, last ? 0.0f : random_between(0.05f, 0.45f))));
-			vec3 bent = normalized(add(out, scale(down, last ? 0.1f : random_between(0.35f, 0.8f))));
-			vec3 points[3];
-			vec3 across = cross(v3(0.0f, 1.0f, 0.0f), out);
+			vec3 beside = rotated(side, heading, random_between(-0.5f, 0.5f));
+
+			add_spray(plant, add(point, scale(up, radius + 0.012f)), normalized(add(add(heading, scale(up, 0.08f)), scale(beside, random_between(-0.35f, 0.35f)))),
+				beside, spray * random_between(0.9f, 1.3f), 0.15f, normal);
+		}
+		// The one on at the end (of the side branch, or of the bough; a short
+		// side branch is only this)
+		{
+			vec3 across = cross(up, way);
 
 			across = dot(across, across) > 1e-3f ? normalized(across) : side;
-			across = rotated(across, out, random_between(-0.5f, 0.5f));
-			points[0] = point;
-			points[1] = add(point, scale(out, length * 0.5f));
-			points[2] = add(points[1], scale(bent, length * 0.5f));
-			add_strip(&plant->mesh, points, 3, across, length * place->aspect, normalized(add(normal, v3(0.0f, 0.35f, 0.0f))), place);
+			across = rotated(across, way, random_between(-0.6f, 0.6f));
+			add_spray(plant, end, way, across, spray * random_between(0.85f, 1.25f), last ? 0.1f : random_between(0.3f, 0.7f), normal);
 		}
 	}
 	fruit_along(plant, branch->points[0], normalized(sub(branch->points[branch->count - 1], branch->points[0])), branch->length, 0.004f);

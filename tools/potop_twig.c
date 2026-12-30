@@ -1589,59 +1589,45 @@ static void draw_bough_shoot(canvas_t *canvas, random_t *random, shoot_t *shoot,
 	draw_spruce_needles(canvas, needles, made, true);
 }
 
-// A Norway spruce's bough, a meter or so of it, seen from above: a stem,
-// branchlets out of it both ways, close by one another, the longest a
-// third of the way up, each with shoots of its own, all clothed in needles
-// (small: a whole bough is far off when it is seen whole). What a big
-// spruce's crown is made of; the twig (norway_spruce) is a hand long
+// A spray of a Norway spruce's bough, not half a meter of it: a stem and
+// shoots out of it both ways, each a brush of needles, and between them gaps
+// as wide as they are. Those are what is left of it from afar: the gaps
+// between needles close in the picture's smaller levels, and a spray with no
+// others becomes one big leaf with a toothed edge. A big spruce's crown is
+// made of these; the twig (norway_spruce) is a hand long
 static void draw_spruce_bough(canvas_t *canvas, random_t *random)
 {
-	enum { MOST_NEEDLES = 900, PAIRS = 11 };
-	const float size = 0.31f;
+	enum { MOST_NEEDLES = 900, SHOOTS = 13 };
+	const float size = 0.36f;
 	spruce_needle_t *needles = malloc(sizeof(*needles) * MOST_NEEDLES);
 	paint_t bark = { .dark = { 0.20f, 0.12f, 0.06f }, .light = { 0.52f, 0.36f, 0.20f }, .tip = { 0.48f, 0.36f, 0.18f }, .tip_from = 0.7f,
 		.rough = 0.8f };
 	float length = canvas->tall * 0.93f;
-	shoot_t stem = { .fx = 0.5f, .fy = canvas->tall - 0.02f, .angle = random_range(random, -0.05f, 0.05f), .length = length, .radius = 0.012f,
-		.taper = 0.25f, .crook = 0.05f, .needles_from = 0.06f, .phase = random_range(random, 0.0f, 6.0f) };
+	shoot_t stem = { .fx = 0.5f, .fy = canvas->tall - 0.02f, .angle = random_range(random, -0.05f, 0.05f), .length = length, .radius = 0.013f,
+		.taper = 0.3f, .crook = 0.1f, .needles_from = 0.05f, .phase = random_range(random, 0.0f, 6.0f) };
 
 	if (needles == NULL)
 	{
 		return;
 	}
-	stem.bend = random_range(random, -0.1f, 0.1f) - stem.angle;
-	// From the foot up: each branchlet lies over the ones below it
-	for (int i = 0; i < PAIRS * 2; i++)
+	stem.bend = random_range(random, -0.12f, 0.12f) - stem.angle;
+	// From the foot up: each shoot lies over the ones below it
+	for (int i = 0; i < SHOOTS; i++)
 	{
 		float side = i % 2 == 0 ? 1.0f : -1.0f;
-		float along = 0.05f + 0.87f * ((float)i + random_range(random, -0.35f, 0.35f)) / (float)(PAIRS * 2 - 1);
-		float swell = smooth_step(-0.12f, 0.3f, along) * powf(fmaxf(1.0f - along, 0.0f), 0.72f);
-		float reach = 0.60f * swell * random_range(random, 0.74f, 1.1f) + 0.05f;
+		float along = 0.07f + 0.75f * ((float)i + random_range(random, -0.25f, 0.25f)) / (float)(SHOOTS - 1);
+		float reach = (0.30f + 0.36f * smooth_step(0.0f, 0.3f, along)) * (1.12f - 0.85f * along) * random_range(random, 0.75f, 1.12f);
 		float x;
 		float y;
 		float heading;
-		shoot_t branchlet;
-		int shoots = (int)(reach * 13.0f);
+		shoot_t shoot;
 
-		along = fmaxf(along, 0.03f);
 		shoot_point(&stem, along, &x, &y, &heading);
-		branchlet = (shoot_t){ .fx = x, .fy = y, .angle = heading + side * random_range(random, 0.78f, 1.02f), .bend = -side * random_range(random, 0.1f, 0.45f),
-			.length = reach, .radius = 0.0065f, .taper = 0.45f, .crook = 0.12f, .phase = random_range(random, 0.0f, 6.0f) };
-		for (int s = 0; s < shoots; s++)
-		{
-			float other = s % 2 == 0 ? side : -side;
-			float t = 0.16f + 0.62f * ((float)s + random_range(random, 0.1f, 0.9f)) / (float)shoots;
-			shoot_t shoot;
-
-			shoot_point(&branchlet, t, &x, &y, &heading);
-			shoot = (shoot_t){ .fx = x, .fy = y, .angle = heading + other * random_range(random, 0.6f, 0.9f), .bend = -other * random_range(random, 0.0f, 0.3f),
-				.length = reach * random_range(random, 0.28f, 0.42f) * (1.15f - 0.6f * t), .radius = 0.0045f, .taper = 0.5f, .crook = 0.1f,
-				.phase = random_range(random, 0.0f, 6.0f) };
-			draw_bough_shoot(canvas, random, &shoot, size * 0.92f, random_range(random, 0.62f, 0.78f), &bark, needles, MOST_NEEDLES);
-		}
-		draw_bough_shoot(canvas, random, &branchlet, size, random_range(random, 0.76f, 0.92f), &bark, needles, MOST_NEEDLES);
+		shoot = (shoot_t){ .fx = x, .fy = y, .angle = heading + side * random_range(random, 0.72f, 0.95f), .bend = -side * random_range(random, 0.05f, 0.4f),
+			.length = reach, .radius = 0.007f, .taper = 0.45f, .crook = 0.12f, .phase = random_range(random, 0.0f, 6.0f) };
+		draw_bough_shoot(canvas, random, &shoot, size * random_range(random, 0.92f, 1.05f), random_range(random, 0.66f, 0.9f), &bark, needles, MOST_NEEDLES);
 	}
-	draw_bough_shoot(canvas, random, &stem, size * 1.05f, 0.85f, &bark, needles, MOST_NEEDLES);
+	draw_bough_shoot(canvas, random, &stem, size * 1.05f, 0.8f, &bark, needles, MOST_NEEDLES);
 	free(needles);
 }
 

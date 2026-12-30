@@ -27,7 +27,7 @@ grows; the options below tune them):
 | `bush` | several stems, round |
 | `spruce` (`conifer`) | a tall cone, the branches hang and turn up at the tips |
 | `fir` | a cone, the branches level, the sprays flat |
-| `norway_spruce` | an old spruce, the one of every mountain picture: a full ragged cone to the ground, its boughs bent down and up again at their tips, their twigs hanging under them in curtains; its twig pictures `potop_twig spruce_bough` (whole boughs); `twig_density`: twigs a meter of bough (6), `twig_scale` their size |
+| `norway_spruce` | an old spruce, the one of every mountain picture: a full ragged cone to the ground, its boughs bent down and up again at their tips, their twigs hanging under them in curtains; its twig pictures `potop_twig spruce_bough` (sprays with wide gaps); `twig_density`: side branches a meter of bough (6), each with its sprays, `twig_scale` the sprays' size |
 | `fir_squares` | the fir of whole boughs: each bough out of the trunk one picture of a whole bough seen from above along it, and a second one a few centimeters under it (turned over), arched; its own atlas (`fir_branches`: 2048, squares of 1024); a test |
 | `pine` | a long bare trunk, a high crown of few long branches |
 | `thuja` | a narrow column of short branches pointing up |
