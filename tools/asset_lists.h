@@ -389,9 +389,11 @@ static const char *const listed_animals[] =
 };
 
 // What nothing makes yet, and the game asks for by name in its code
+// (not the decals' atlas: without its pictures the engine draws it itself,
+// engine/decals.c)
 static const char *const listed_unmade[] =
 {
-	"textures/moon.png", "props/textures/decals_color.png", "props/textures/decals_normal.png"
+	"textures/moon.png"
 };
 
 #endif
