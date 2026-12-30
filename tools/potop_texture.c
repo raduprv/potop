@@ -210,7 +210,7 @@
 //   --splinters A      old_timber: how much its flakes stand up (0..1; 0.5)
 //   --soot A           smithy: how much soot (0..1; 1)
 //   --stones A         smithy: the share of field stones among the bricks
-//                      (0..1; 0.5)
+//                      (0..1; 0.48)
 //   --smear A          smithy: how much mortar is smeared over the faces
 //                      (0..1; 1)
 //   --moss A           rock, granite: how much moss or lichen; weatherboard:
@@ -13497,9 +13497,10 @@ static bool make_slate(const texture_settings_t *settings, field_t *field)
 // soft dark stretches with crumbs of brick and lime showing through. After
 // a photograph.
 
-#define SMITHY_MAX_BLOCKS 2048
+#define SMITHY_MAX_BRICKS 2048
+#define SMITHY_MAX_STONES 256
 #define SMITHY_MAX_ROWS 128
-#define SMITHY_MAX_COLUMNS 512
+#define SMITHY_STONE_SIDES 7
 
 typedef struct
 {
@@ -13508,6 +13509,9 @@ typedef struct
 	float half_width;
 	float half_height;
 	bool stone;
+	float side_x[SMITHY_STONE_SIDES];  // a stone's sides: which way each looks,
+	float side_y[SMITHY_STONE_SIDES];  // how far it is from the middle (meters)
+	float side_far[SMITHY_STONE_SIDES];
 	float color[3];
 	float crust;                       // how much of its face the gray crust hides (0 .. 1)
 	float proud;                       // how far it stands out (meters)
@@ -13517,132 +13521,141 @@ typedef struct
 typedef struct
 {
 	int rows;
-	int columns;
-	int count;
-	int owner[SMITHY_MAX_ROWS][SMITHY_MAX_COLUMNS];
-	smithy_block_t blocks[SMITHY_MAX_BLOCKS];
+	float row_top[SMITHY_MAX_ROWS + 1];
+	int row_first[SMITHY_MAX_ROWS + 1]; // its first brick
+	int brick_count;
+	int stone_count;
+	smithy_block_t bricks[SMITHY_MAX_BRICKS];
+	smithy_block_t stones[SMITHY_MAX_STONES];
 } smithy_wall_t;
 
-static void smithy_add(smithy_wall_t *wall, float meters, int row, int column, int high, int wide, bool stone, uint32_t *draw)
+static void smithy_dress(smithy_block_t *block, bool stone, uint32_t *draw)
 {
-	static const float stones[5][3] = { { 0.47f, 0.42f, 0.33f }, { 0.41f, 0.37f, 0.30f }, { 0.48f, 0.38f, 0.24f }, { 0.52f, 0.47f, 0.40f }, { 0.43f, 0.37f, 0.27f } };
-	static const float bricks[5][3] = { { 0.55f, 0.25f, 0.12f }, { 0.45f, 0.24f, 0.15f }, { 0.57f, 0.30f, 0.12f }, { 0.35f, 0.22f, 0.15f }, { 0.46f, 0.28f, 0.19f } };
-	float row_meters = meters / (float)wall->rows;
-	float column_meters = meters / (float)wall->columns;
-	smithy_block_t *block = &wall->blocks[wall->count];
-	int pick = (int)(drystone_next(draw) * 4.999f);
-	float tone = 0.86f + 0.28f * drystone_next(draw);
+	static const float stones[5][3] = { { 0.46f, 0.40f, 0.31f }, { 0.41f, 0.36f, 0.28f }, { 0.46f, 0.37f, 0.25f }, { 0.48f, 0.43f, 0.36f }, { 0.44f, 0.37f, 0.27f } };
+	static const float bricks[6][3] = { { 0.52f, 0.25f, 0.14f }, { 0.45f, 0.23f, 0.15f }, { 0.51f, 0.29f, 0.15f }, { 0.34f, 0.23f, 0.16f }, { 0.44f, 0.29f, 0.20f }, { 0.40f, 0.33f, 0.25f } };
+	int pick = (int)(drystone_next(draw) * (stone ? 4.999f : 5.999f));
+	float tone = 0.88f + 0.22f * drystone_next(draw);
 
-	if (wall->count >= SMITHY_MAX_BLOCKS)
-	{
-		return;
-	}
-	block->x = ((float)column + 0.5f * (float)wide) * column_meters;
-	block->y = ((float)row + 0.5f * (float)high) * row_meters;
-	block->half_width = 0.5f * (float)wide * column_meters;
-	block->half_height = 0.5f * (float)high * row_meters;
 	block->stone = stone;
 	block->crust = drystone_next(draw);
-	block->proud = (stone ? 0.006f : 0.0f) + 0.008f * drystone_next(draw);
+	block->proud = (stone ? 0.007f : 0.0f) + 0.010f * drystone_next(draw);
 	block->seed = hash_u32(*draw);
 	for (int k = 0; k < 3; k++)
 	{
 		block->color[k] = (stone ? stones[pick][k] : bricks[pick][k]) * tone;
 	}
-	for (int j = 0; j < high; j++)
-	{
-		for (int i = 0; i < wide; i++)
-		{
-			wall->owner[wrap_index(row + j, wall->rows)][wrap_index(column + i, wall->columns)] = wall->count;
-		}
-	}
-	wall->count++;
 }
 
-// The stones first, where they find room; then each course's gaps filled
-// with bricks
+// The courses of bricks run all the way across; the stones, crooked, no two
+// sides level, lie over them (so a stone's cut corners show bits of brick)
 static void smithy_build(const texture_settings_t *settings, float meters, smithy_wall_t *wall)
 {
 	uint32_t draw = settings->seed * 1811u + 29u;
-	float share = settings->stones >= 0.0f ? settings->stones : 0.50f;
-	int covered = 0;
+	float share = settings->stones >= 0.0f ? settings->stones : 0.48f;
+	float covered = 0.0f;
+	float sum = 0.0f;
 
-	wall->rows = (int)fminf(fmaxf(roundf(meters / 0.104f), 4.0f), (float)SMITHY_MAX_ROWS);
-	wall->columns = (int)fminf(fmaxf(roundf(meters / 0.02f), 16.0f), (float)SMITHY_MAX_COLUMNS);
-	wall->count = 0;
+	wall->rows = (int)fminf(fmaxf(roundf(meters / 0.098f), 4.0f), (float)SMITHY_MAX_ROWS);
+	wall->brick_count = 0;
+	wall->stone_count = 0;
 	for (int row = 0; row < wall->rows; row++)
 	{
-		for (int column = 0; column < wall->columns; column++)
+		wall->row_top[row] = sum;
+		sum += 0.70f + 0.60f * drystone_next(&draw);
+	}
+	for (int row = 0; row < wall->rows; row++)
+	{
+		wall->row_top[row] *= meters / sum;
+	}
+	wall->row_top[wall->rows] = meters;
+	for (int row = 0; row < wall->rows; row++)
+	{
+		float start = drystone_next(&draw) * meters;
+		float at = 0.0f;
+
+		wall->row_first[row] = wall->brick_count;
+		while (at < meters - 0.001f && wall->brick_count < SMITHY_MAX_BRICKS)
 		{
-			wall->owner[row][column] = -1;
+			smithy_block_t *brick = &wall->bricks[wall->brick_count++];
+			float wide = drystone_next(&draw) < 0.16f ? 0.12f + 0.07f * drystone_next(&draw) : 0.27f + 0.18f * drystone_next(&draw);
+
+			if (meters - at - wide < 0.10f)
+			{
+				wide = meters - at;
+			}
+			brick->x = start + at + 0.5f * wide;
+			brick->y = 0.5f * (wall->row_top[row] + wall->row_top[row + 1]);
+			brick->half_width = 0.5f * wide;
+			brick->half_height = 0.5f * (wall->row_top[row + 1] - wall->row_top[row]);
+			smithy_dress(brick, false, &draw);
+			at += wide;
 		}
 	}
-	for (int attempt = 0; attempt < 6000 && (float)covered < share * (float)(wall->rows * wall->columns); attempt++)
+	wall->row_first[wall->rows] = wall->brick_count;
+	for (int attempt = 0; attempt < 9000 && covered < share * meters * meters && wall->stone_count < SMITHY_MAX_STONES; attempt++)
 	{
 		// (the great ones while there is room for them)
-		float size = drystone_next(&draw);
-		int high = attempt < 60 ? 3 + (int)(size * 1.99f) : (attempt < 1500 ? 2 + (int)(size * 1.3f) : 1 + (int)(size * 1.6f));
-		int wide = (int)((float)high * (6.0f + 6.5f * drystone_next(&draw)));
-		int row = (int)(drystone_next(&draw) * (float)wall->rows);
-		int column = (int)(drystone_next(&draw) * (float)wall->columns);
-		bool room = high < wall->rows && wide < wall->columns / 2;
+		smithy_block_t *stone = &wall->stones[wall->stone_count];
+		float most = attempt < 160 ? 0.215f : (attempt < 1200 ? 0.140f : 0.075f);
+		float turn = 0.16f * (drystone_next(&draw) - 0.5f);
+		bool room = true;
 
-		for (int j = 0; j < high && room; j++)
+		stone->half_height = most * (0.62f + 0.38f * drystone_next(&draw));
+		stone->half_width = stone->half_height * (1.15f + 1.15f * drystone_next(&draw));
+		stone->x = drystone_next(&draw) * meters;
+		stone->y = drystone_next(&draw) * meters;
+		for (int i = 0; i < wall->stone_count && room; i++)
 		{
-			for (int i = 0; i < wide && room; i++)
+			const smithy_block_t *other = &wall->stones[i];
+
+			room = fabsf(wrap_difference(stone->x, other->x, meters)) > 0.97f * (stone->half_width + other->half_width)
+				|| fabsf(wrap_difference(stone->y, other->y, meters)) > 0.97f * (stone->half_height + other->half_height);
+		}
+		if (!room)
+		{
+			continue;
+		}
+		for (int i = 0; i < SMITHY_STONE_SIDES; i++)
+		{
+			// Four sides, each a little out of true, and three corners knocked off
+			int quarter = i < 4 ? i : (int)(drystone_next(&draw) * 3.999f);
+			float angle = turn + 0.5f * PI_F * (float)quarter + 0.30f * (drystone_next(&draw) - 0.5f);
+			float far_x;
+			float far_y;
+
+			if (i >= 4)
 			{
-				room = wall->owner[wrap_index(row + j, wall->rows)][wrap_index(column + i, wall->columns)] < 0;
+				float to_corner = atan2f(stone->half_height, stone->half_width);
+
+				angle = turn + (quarter == 0 ? 1.0f : (quarter == 1 ? -1.0f : (quarter == 2 ? 1.0f : -1.0f))) * (0.5f * PI_F - to_corner)
+					+ (quarter >= 2 ? PI_F : 0.0f) + 0.55f * (drystone_next(&draw) - 0.5f);
 			}
+			stone->side_x[i] = cosf(angle);
+			stone->side_y[i] = sinf(angle);
+			far_x = fabsf(stone->side_x[i]) * stone->half_width;
+			far_y = fabsf(stone->side_y[i]) * stone->half_height;
+			stone->side_far[i] = i < 4 ? fmaxf(far_x, far_y) * (0.94f + 0.10f * drystone_next(&draw)) : (far_x + far_y) * (0.70f + 0.20f * drystone_next(&draw));
 		}
-		if (room)
-		{
-			smithy_add(wall, meters, row, column, high, wide, true, &draw);
-			covered += high * wide;
-		}
+		smithy_dress(stone, true, &draw);
+		covered += 3.4f * stone->half_width * stone->half_height;
+		wall->stone_count++;
 	}
-	for (int row = 0; row < wall->rows; row++)
+}
+
+// How far inside its edge a point is (meters from its middle; below 0 out of it)
+static float smithy_stone_inside(const smithy_block_t *stone, float from_x, float from_y)
+{
+	float inside = 1e9f;
+
+	for (int i = 0; i < SMITHY_STONE_SIDES; i++)
 	{
-		int start = (int)(drystone_next(&draw) * (float)wall->columns);
-		int column;
+		// (the corners rounded a little: a smooth least)
+		float side = stone->side_far[i] - from_x * stone->side_x[i] - from_y * stone->side_y[i];
+		float blend = clamp_unit(0.5f + 0.5f * (inside - side) / 0.022f);
 
-		// (from a stone's edge, if there is one in this course)
-		for (int i = 0; i < wall->columns; i++)
-		{
-			if (wall->owner[row][wrap_index(start + i, wall->columns)] >= 0)
-			{
-				start = wrap_index(start + i, wall->columns);
-				break;
-			}
-		}
-		column = 0;
-		while (column < wall->columns)
-		{
-			int run = 0;
-			int left;
-			int bricks;
-
-			while (column + run < wall->columns && wall->owner[row][wrap_index(start + column + run, wall->columns)] < 0)
-			{
-				run++;
-			}
-			if (run == 0)
-			{
-				column++;
-				continue;
-			}
-			left = run;
-			bricks = (int)fmaxf(roundf((float)run * meters / (float)wall->columns / 0.33f), 1.0f);
-			for (int i = 0; i < bricks; i++)
-			{
-				int wide = i == bricks - 1 ? left : (int)((float)left / (float)(bricks - i) * (0.72f + 0.56f * drystone_next(&draw)));
-
-				wide = wide < 1 ? 1 : wide;
-				smithy_add(wall, meters, row, wrap_index(start + column + run - left, wall->columns), 1, wide, wide < 6, &draw);
-				left -= wide;
-			}
-			column += run;
-		}
+		inside = i == 0 ? side : mix_float(inside, side, blend) - 0.022f * blend * (1.0f - blend);
 	}
+	return inside;
 }
 
 static int smithy_period(float meters, float cell_meters)
@@ -13665,7 +13678,7 @@ static bool make_smithy(const texture_settings_t *settings, field_t *field)
 		return false;
 	}
 	smithy_build(settings, meters, wall);
-	printf("  %d stones and bricks\n", wall->count);
+	printf("  %d stones, %d bricks\n", wall->stone_count, wall->brick_count);
 #pragma omp parallel for schedule(dynamic, 8)
 	for (int y = 0; y < size; y++)
 	{
@@ -13675,23 +13688,73 @@ static bool make_smithy(const texture_settings_t *settings, field_t *field)
 			float u = ((float)x + 0.5f) / (float)size;
 			float v = ((float)y + 0.5f) / (float)size;
 			// The courses sag and the edges wander
-			float wx = u * meters + 0.022f * tiling_fractal(u, v, smithy_period(meters, 0.42f), 2, 0.5f, seed + 1u)
+			float wx = u * meters + 0.026f * tiling_fractal(u, v, smithy_period(meters, 0.42f), 2, 0.5f, seed + 1u)
 				+ 0.007f * tiling_fractal(u, v, smithy_period(meters, 0.05f), 3, 0.55f, seed + 2u);
-			float wy = v * meters + 0.040f * tiling_fractal(u, v, smithy_period(meters, 0.50f), 2, 0.5f, seed + 3u)
+			float wy = v * meters + 0.046f * tiling_fractal(u, v, smithy_period(meters, 0.50f), 2, 0.5f, seed + 3u)
 				+ 0.006f * tiling_fractal(u, v, smithy_period(meters, 0.05f), 3, 0.55f, seed + 4u);
-			int row = wrap_index((int)floorf(wy / meters * (float)wall->rows), wall->rows);
-			int column = wrap_index((int)floorf(wx / meters * (float)wall->columns), wall->columns);
-			const smithy_block_t *block = &wall->blocks[wall->owner[row][column]];
-			float from_x = wrap_difference(wx, block->x, meters);
-			float from_y = wrap_difference(wy, block->y, meters);
-			float shorter = fminf(block->half_width, block->half_height);
-			// (no two corners of a stone alike)
-			float corner = hash_unit(from_x > 0.0f ? 1 : 0, from_y > 0.0f ? 1 : 0, block->seed + 3u);
-			float radius = block->stone ? (0.14f + 0.62f * corner * corner) * shorter : 0.010f + 0.012f * corner;
-			float corner_x = fmaxf(fabsf(from_x) - block->half_width + radius, 0.0f);
-			float corner_y = fmaxf(fabsf(from_y) - block->half_height + radius, 0.0f);
-			float inside = corner_x > 0.0f && corner_y > 0.0f ? radius - sqrtf(corner_x * corner_x + corner_y * corner_y)
-				: fminf(block->half_width - fabsf(from_x), block->half_height - fabsf(from_y));
+			const smithy_block_t *block = &wall->bricks[0];
+			float place_y = wy - floorf(wy / meters) * meters;
+			float over = -1.0f;            // how far in the stone over it is, or how near the nearest
+			float edge = 0.012f * tiling_fractal(u, v, smithy_period(meters, 0.09f), 3, 0.55f, seed + 17u);
+			float from_y;
+			float inside;
+			int row = 0;
+			int covering = -1;
+
+			for (int i = 0; i < wall->stone_count; i++)
+			{
+				const smithy_block_t *stone = &wall->stones[i];
+				float dx = wrap_difference(wx, stone->x, meters);
+				float dy = wrap_difference(wy, stone->y, meters);
+
+				if (fabsf(dx) < 1.35f * stone->half_width + 0.03f && fabsf(dy) < 1.35f * stone->half_height + 0.03f)
+				{
+					float in = smithy_stone_inside(stone, dx, dy) + edge;
+
+					if (in > over)
+					{
+						over = in;
+						covering = i;
+					}
+				}
+			}
+			if (over > 0.0f)
+			{
+				block = &wall->stones[covering];
+				inside = over;
+				from_y = wrap_difference(wy, block->y, meters);
+			}
+			else
+			{
+				float nearest = 1e9f;
+				float from_x;
+				float corner_x;
+				float corner_y;
+				float radius;
+
+				while (row < wall->rows - 1 && place_y >= wall->row_top[row + 1])
+				{
+					row++;
+				}
+				for (int i = wall->row_first[row]; i < wall->row_first[row + 1]; i++)
+				{
+					float away = fabsf(wrap_difference(wx, wall->bricks[i].x, meters)) - wall->bricks[i].half_width;
+
+					if (away < nearest)
+					{
+						nearest = away;
+						block = &wall->bricks[i];
+					}
+				}
+				from_x = wrap_difference(wx, block->x, meters);
+				from_y = wrap_difference(wy, block->y, meters);
+				radius = 0.010f + 0.014f * hash_unit(from_x > 0.0f ? 1 : 0, from_y > 0.0f ? 1 : 0, block->seed + 3u);
+				corner_x = fabsf(from_x) - block->half_width + radius;
+				corner_y = fabsf(from_y) - block->half_height + radius;
+				inside = corner_x > 0.0f && corner_y > 0.0f ? radius - sqrtf(corner_x * corner_x + corner_y * corner_y)
+					: fminf(block->half_width - fabsf(from_x), block->half_height - fabsf(from_y));
+				inside = fminf(inside + 0.35f * edge, -over);
+			}
 			// The crust: ridges and crumbs of a few sizes
 			float lumps = tiling_fractal(u, v, smithy_period(meters, 0.045f), 3, 0.6f, seed + 5u);
 			float push = tiling_fractal(u, v, smithy_period(meters, 0.030f), 3, 0.6f, seed + 15u) * 0.012f / meters;
@@ -13700,54 +13763,56 @@ static bool make_smithy(const texture_settings_t *settings, field_t *field)
 			float cloud = tiling_fractal(u, v, smithy_period(meters, 0.16f), 4, 0.6f, seed + 8u);
 			float streaky = stretched_noise(u, v, smithy_period(meters, 0.05f), smithy_period(meters, 0.012f), 3, seed + 9u);
 			float rough = 0.50f * lumps + 0.75f * (ridges - 0.45f) + 0.60f * grit;
-			float joint = 0.0045f + 0.003f * cloud + (block->stone ? 0.012f * lumps : 0.004f * lumps);
+			float joint = 0.0045f + 0.003f * cloud + 0.004f * lumps;
 			float solid = smooth_step(joint - 0.0022f, joint + 0.0030f, inside + 0.0022f * grit);
 			// (here and there a joint fallen out, dark and deep)
-			float open = smooth_step(0.12f, 0.45f, tiling_fractal(u, v, smithy_period(meters, 0.22f), 3, 0.5f, seed + 10u) + 0.25f * lumps)
+			float open = smooth_step(0.12f, 0.45f, tiling_fractal(u, v, smithy_period(meters, 0.22f), 3, 0.5f, seed + 10u) + 0.25f * lumps + (block->stone && from_y > 0.0f ? 0.20f : 0.0f))
 				* (1.0f - smooth_step(0.0005f, 0.0055f, fabsf(inside - 0.0012f) + 0.0030f * grit + 0.0030f * lumps));
 			// (mortar lies on over the edges, and in films over the faces)
 			float film = smear_amount * smooth_step(-0.10f, 0.50f, 1.1f * cloud + 0.60f * rough + 0.35f * (block->crust - 0.5f) + 0.50f * (1.0f - smooth_step(0.0f, 0.03f, inside)));
-			float crusted = (block->stone ? 0.30f : 0.80f) * smooth_step(-0.35f, 0.45f, 0.8f * lumps + 0.9f * cloud + 0.5f * rough + 1.5f * (block->crust - 0.62f));
+			float crusted = (block->stone ? 0.30f : 0.80f) * smooth_step(-0.35f, 0.45f, 0.8f * lumps + 0.9f * cloud + 0.5f * rough + 1.8f * (block->crust - 0.72f));
 			float smoke = 1.30f * tiling_fractal(u, v, smithy_period(meters, 0.95f), 3, 0.45f, seed + 12u)
 				+ 0.95f * stretched_noise(u, v, smithy_period(meters, 0.80f), smithy_period(meters, 0.26f), 3, seed + 13u);
-			float soot = soot_amount * smooth_step(-0.42f, 0.50f, smoke + 0.24f * lumps + 0.22f * rough + 0.12f * (hash_unit(5, 0, block->seed) - 0.5f));
+			float soot = soot_amount * smooth_step(-0.42f, 0.50f, smoke + 0.24f * lumps + 0.22f * rough + 0.34f * (hash_unit(5, 0, block->seed) - 0.5f));
 			float crumbs = smooth_step(0.30f, 0.62f, 0.75f * streaky + 0.45f * grit + 0.42f * ridges - 0.12f + 0.20f * (1.0f - smooth_step(0.0f, 0.012f, inside)));
 			float warm = tiling_fractal(u, v, smithy_period(meters, 0.12f), 3, 0.55f, seed + 14u);
 			float height;
+			// (the crust thick in places, worn smooth in others)
+			float worn = smooth_step(-0.35f, 0.35f, tiling_fractal(u, v, smithy_period(meters, 0.28f), 3, 0.55f, seed + 18u) + 0.5f * (hash_unit(6, 0, block->seed) - 0.5f));
 			// (paler where the crust has come away)
 			float pale = smooth_step(0.12f, 0.42f, tiling_fractal(u + push, v + push, smithy_period(meters, 0.10f), 4, 0.62f, seed + 16u) + 0.12f * rough);
-			float tone = fmaxf(1.0f + 0.62f * rough + 0.20f * cloud, 0.35f);
+			float tone = fmaxf(1.0f + (0.38f + 0.40f * worn) * rough + 0.24f * cloud, 0.32f);
 			float own_shade = tiling_fractal(u, v, smithy_period(meters, 0.09f), 3, 0.6f, block->seed);
 
 			for (int k = 0; k < 3; k++)
 			{
 				static const float mortar[3] = { 0.52f, 0.42f, 0.30f };
 				static const float gray_crust[3] = { 0.44f, 0.37f, 0.30f };
-				static const float ocher[3] = { 0.53f, 0.34f, 0.15f };
+				static const float ocher[3] = { 0.49f, 0.33f, 0.17f };
 				static const float black[3] = { 0.185f, 0.168f, 0.150f };
 				static const float crumb_warm[3] = { 0.66f, 0.38f, 0.19f };
 				static const float crumb_pale[3] = { 0.66f, 0.58f, 0.47f };
-				float face = block->color[k] * (1.0f + 0.62f * own_shade);
+				float face = block->color[k] * (1.0f + (block->stone ? 0.40f : 0.55f) * own_shade);
 				float color;
 
 				face = mix_float(face, gray_crust[k], crusted);
-				face = mix_float(face, ocher[k], 0.42f * smooth_step(0.05f, 0.55f, warm + 0.3f * lumps));
-				face = mix_float(face, mortar[k] * 0.94f, (block->stone ? 0.45f : 0.62f) * film);
+				face = mix_float(face, ocher[k], 0.34f * smooth_step(0.05f, 0.55f, warm + 0.3f * lumps));
+				face = mix_float(face, mortar[k] * 0.94f, (block->stone ? 0.60f : 0.75f * smooth_step(0.10f, 0.70f, block->crust + 0.4f * cloud)) * film);
 				color = mix_float(mortar[k] * 0.88f, face, solid) * tone;
-				color = mix_float(color, crumb_pale[k] * tone, 0.36f * pale * (1.0f - 0.6f * soot));
+				color = mix_float(color, crumb_pale[k] * tone, (block->stone ? 0.26f : 0.36f) * pale * (1.0f - 0.6f * soot));
 				// (the smoke: a brown stain first, then the black)
 				color *= 1.0f - (0.16f + 0.05f * (float)k) * soot;
 				color = mix_float(color, black[k] * (1.0f + 0.60f * rough), 0.82f * soot);
 				color = mix_float(color, ocher[k] * 0.62f, 0.34f * soot * smooth_step(0.10f, 0.45f, warm + 0.35f * streaky));
-				color = mix_float(color, mix_float(crumb_warm[k], crumb_pale[k], smooth_step(-0.15f, 0.35f, cloud - warm)), crumbs * (0.62f + 0.10f * soot));
+				color = mix_float(color, mix_float(crumb_warm[k], crumb_pale[k], smooth_step(-0.25f, 0.25f, cloud - warm + (block->stone ? 0.15f : 0.0f))), crumbs * (block->stone ? 0.42f + 0.22f * soot : 0.62f + 0.10f * soot));
 				color *= 1.0f - 0.80f * open;
 				field->color[index * 3 + k] = fmaxf(color, 0.02f);
 			}
-			height = solid * (0.0045f + block->proud * smooth_step(0.0f, block->stone ? 0.040f : 0.014f, inside)) + 0.0030f * lumps + 0.0026f * ridges + 0.0010f * grit;
+			height = solid * (0.0045f + block->proud * smooth_step(0.0f, block->stone ? 0.040f : 0.014f, inside)) + 0.0034f * lumps + (0.0016f + 0.0018f * worn) * ridges + 0.0010f * grit;
 			height = mix_float(height, height * 0.6f + 0.0020f, 0.5f * film) - 0.011f * open + 0.0006f * crumbs;
 			if (block->stone)
 			{
-				height += 0.0045f * own_shade * solid;
+				height += 0.0100f * own_shade * solid;
 			}
 			field->height[index] = height;
 			field->roughness[index] = clamp_unit(0.90f + 0.05f * soot - 0.05f * solid * (1.0f - crusted));
