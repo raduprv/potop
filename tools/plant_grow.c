@@ -12653,7 +12653,8 @@ const char *plant_kind_name(int kind) { return kind_at(kind)->name; }
 bool plant_kind_is_tree(int kind) { return kind_at(kind)->shape == SHAPE_TREE; }
 bool plant_kind_is_small(int kind)
 {
-	return kind_at(kind)->shape == SHAPE_TUFT || kind_at(kind)->shape == SHAPE_ROSETTE || kind_at(kind)->shape == SHAPE_FLOWER;
+	return kind_at(kind)->shape == SHAPE_TUFT || kind_at(kind)->shape == SHAPE_ROSETTE || kind_at(kind)->shape == SHAPE_FLOWER
+		|| kind_at(kind)->shape == SHAPE_PALM;
 }
 bool plant_kind_is_mushroom(int kind) { return kind_at(kind)->shape == SHAPE_MUSHROOM; }
 bool plant_kind_is_stump(int kind) { return shape_is_dead_wood(kind_at(kind)->shape); }
@@ -13997,7 +13998,8 @@ static void thin_small_plant(plant_t *grown, const plant_lod_t *lod, const plant
 			widest = fmaxf(widest, 2.0f * sqrtf(dot(out, out)));
 			longest = fmaxf(longest, sqrtf(dot(up, up)));
 		}
-		blade = widest < 0.2f * longest;
+		// (a palm's frond too: its crown no larger)
+		blade = widest < 0.2f * longest || grown->kind->shape == SHAPE_PALM;
 		// (from the whole plant's place: a vertex many triangles use, the
 		// same each time)
 		for (size_t i = leaf->first * 3; i < leaf->end * 3; i++)
@@ -14452,6 +14454,32 @@ static void small_plant_lods(plant_recipe_t *recipe, int branch_levels)
 	}
 	recipe->lod_count = PLANT_LOD_LEVELS;
 }
+
+// A palm's, its recipe giving none, two, by its size on screen too: its
+// fronds of fewer pieces, then fewer of them, wider; its trunk of fewer
+// sides and rings
+static void palm_lods(plant_recipe_t *recipe)
+{
+	static const float leaf_rows[2] = { 0.5f, 0.25f };
+	static const float foliage[2] = { 1.0f, 0.65f };
+	static const float card_scale[2] = { 1.0f, 1.3f };
+	static const int sides[2] = { 8, 5 };
+	static const float segments[2] = { 0.5f, 0.25f };
+
+	for (int k = 0; k < 2; k++)
+	{
+		plant_lod_t *lod = &recipe->lods[k];
+
+		plant_lod_defaults(lod);
+		lod->distance_meters = 0.0f;
+		lod->sides = sides[k];
+		lod->segments = segments[k];
+		lod->leaf_rows = leaf_rows[k];
+		lod->foliage = foliage[k];
+		lod->card_scale = card_scale[k];
+	}
+	recipe->lod_count = 2;
+}
 static void simplify_solid(plant_mesh_t *mesh, const cell_place_t *spines, int spine_places, int spine_cards);
 
 bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_mesh_t *mesh_out)
@@ -14866,20 +14894,28 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	// given than three: the last given stands for the rest too (never
 	// reached: so far off it is its picture), the shadows' coarsest
 	// included
-	if (kind.shape == SHAPE_TREE && recipe->lod_count == 0 && plant.height <= SMALL_PLANT_METERS)
+	if (recipe->lod_count == 0 && (kind.shape == SHAPE_PALM || (kind.shape == SHAPE_TREE && plant.height <= SMALL_PLANT_METERS)))
 	{
 		static plant_recipe_t with_levels;
 
 		with_levels = *recipe;
-		small_plant_lods(&with_levels, kind.levels);
-		for (int level = 0; level < PLANT_LOD_LEVELS; level++)
+		if (kind.shape == SHAPE_PALM)
+		{
+			palm_lods(&with_levels);
+		}
+		else
+		{
+			small_plant_lods(&with_levels, kind.levels);
+		}
+		for (int level = 0; level < with_levels.lod_count; level++)
 		{
 			grow_lod(&before_growing, &with_levels, level, mesh_out);
 		}
-		mesh_out->lod_mesh_count = PLANT_LOD_LEVELS;
+		mesh_out->lod_mesh_count = with_levels.lod_count;
 		mesh_out->lods_by_size = true;
 	}
-	else if ((kind.shape == SHAPE_TREE || kind.shape == SHAPE_TUFT || kind.shape == SHAPE_ROSETTE || kind.shape == SHAPE_FLOWER) && recipe->lod_count > 0)
+	else if ((kind.shape == SHAPE_TREE || kind.shape == SHAPE_TUFT || kind.shape == SHAPE_ROSETTE || kind.shape == SHAPE_FLOWER
+		|| kind.shape == SHAPE_PALM) && recipe->lod_count > 0)
 	{
 		int given = recipe->lod_count < PLANT_LOD_LEVELS ? recipe->lod_count : PLANT_LOD_LEVELS;
 

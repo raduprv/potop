@@ -201,7 +201,9 @@ themselves: a flower's disc of 24 sides, then 12, then a square with its
 whole picture; a tomato a ball, a coarser one, then two pyramids; a cotton
 boll its locks and valves, fewer on them, then one lump. Fruit under 4 cm is
 gone at the last. The same for a bush up to 4 m high without levels in its
-recipe (cotton, tomato, cranberry); a taller tree's fruit is there at the
+recipe (cotton, tomato, cranberry). A palm without levels in its recipe has
+two, by its size on screen: its fronds of 4 pieces, then two thirds of them,
+of 2 pieces, wider. A taller tree's fruit is there at the
 first level alone.
 
 Levels of detail, for the distance (the game does not use them yet): a
