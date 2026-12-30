@@ -184,6 +184,8 @@
 //   dung    a dung heap: clods pressed one on another, chopped straw and
 //           fibers matted in between, the wet ones darker and glossier
 //           (1.3 m; --house dung dung)
+//   corn    a crib's corn: husked ears heaped every way, their kernels in
+//           rows, stalks, silk (2.2 m; --house corn tile_corn)
 //   smithy  a forge's chimney and wall: old thin bricks in rough courses,
 //           field stones built in among them, lime mortar, soot
 //
@@ -9309,6 +9311,7 @@ typedef struct
 	float joint;                       // where its joint is along it (-1 .. 1; beyond: none)
 	bool flat;                         // split open: a groove down it, not a round stalk
 	bool ear;                          // its grains at its end
+	float shade;                       // how dark its shade is on what lies under it (0 .. 1)
 	bool lying;                        // on what is there already, its height over it (else by its level)
 	uint32_t seed;
 } straw_t;
@@ -9386,7 +9389,7 @@ static void draw_straw(field_t *field, const straw_t *straw)
 			color = &field->color[index * 3];
 			for (int k = 0; k < 3; k++)
 			{
-				color[k] *= 1.0f - 0.46f * shadow * shadow * (1.0f - cover);
+				color[k] *= 1.0f - straw->shade * shadow * shadow * (1.0f - cover);
 			}
 			if (cover <= 0.0f)
 			{
@@ -9456,6 +9459,7 @@ static bool make_hay(const texture_settings_t *settings, field_t *field)
 		straw.flat = false;
 		straw.ear = false;
 		straw.lying = false;
+		straw.shade = 0.46f;
 		if (kind < 0.50f)
 		{
 			// Thin grass, curled
@@ -9653,6 +9657,7 @@ static bool make_dung(const texture_settings_t *settings, field_t *field)
 		straw.seed = hash_u32((uint32_t)i + seed);
 		straw.level = 1.0f;
 		straw.lying = true;
+		straw.shade = 0.46f;
 		straw.ear = false;
 		straw.joint = 2.0f;
 		straw.flat = whole && pick < 0.4f;
@@ -9699,6 +9704,281 @@ static bool make_dung(const texture_settings_t *settings, field_t *field)
 	shade_hollows(field, (int)fminf(fmaxf(0.012f / pixel, 4.0f), 24.0f), 0.0035f, 0.62f);
 	bake_light(field, settings->baked_light * 0.55f);
 	sharpen_color(field, 1, 0.5f);
+	match_average(field, settings->color);
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Corn in its crib (2.2 m): husked ears thrown in every way, six deep,
+// each laid where it finds room; their kernels in rows round them, a stub of
+// stalk at one end, dry silk at the other on some. After a photograph
+
+#define CORN_MAX_EARS 4096
+#define CORN_KERNEL_ROWS 14
+
+typedef struct
+{
+	float x;                           // its middle (meters)
+	float y;
+	float angle;
+	float half_length;                 // meters, its stalk included
+	float radius;                      // where it is thickest (meters)
+	float level;                       // how high it lies (meters)
+	float roll;                        // how far it is turned round itself (rows)
+	float tone;
+	uint32_t seed;
+} corn_ear_t;
+
+// How near two ears' middle lines come (meters; the picture wraps round)
+static float corn_apart(const corn_ear_t *one, const corn_ear_t *other, float meters)
+{
+	float nearest = 1e9f;
+
+	for (int i = -2; i <= 2; i++)
+	{
+		for (int j = -2; j <= 2; j++)
+		{
+			float one_along = (float)i * 0.4f * one->half_length;
+			float other_along = (float)j * 0.4f * other->half_length;
+			float dx = wrap_difference(one->x + one_along * cosf(one->angle), other->x + other_along * cosf(other->angle), meters);
+			float dy = wrap_difference(one->y + one_along * sinf(one->angle), other->y + other_along * sinf(other->angle), meters);
+
+			nearest = fminf(nearest, dx * dx + dy * dy);
+		}
+	}
+	return sqrtf(nearest);
+}
+
+static void draw_corn_ear(field_t *field, const corn_ear_t *ear)
+{
+	int size = field->size;
+	float pixel = field->meters / (float)size;
+	float way_x = cosf(ear->angle);
+	float way_y = sinf(ear->angle);
+	float shade_reach = 0.45f * ear->radius;
+	int reach = (int)ceilf((ear->half_length + shade_reach) / pixel) + 2;
+	int middle_x = (int)floorf(ear->x / pixel);
+	int middle_y = (int)floorf(ear->y / pixel);
+
+	for (int step_y = -reach; step_y <= reach; step_y++)
+	{
+		for (int step_x = -reach; step_x <= reach; step_x++)
+		{
+			float px = ((float)(middle_x + step_x) + 0.5f) * pixel - ear->x;
+			float py = ((float)(middle_y + step_y) + 0.5f) * pixel - ear->y;
+			float along = px * way_x + py * way_y;
+			float across = -px * way_y + py * way_x;
+			// (0 where the kernels begin, over the stalk .. 1 its tip)
+			float share = (along / ear->half_length + 0.80f) / 1.80f;
+			float body = 0.0f;
+			float stalk = 0.0f;
+			float thick;
+			float cover;
+			float shadow;
+			float q;
+			float up;
+			float lit;
+			float color[3];
+			float height;
+			float *under;
+			int index;
+
+			if (fabsf(across) > ear->radius + shade_reach || fabsf(along) > ear->half_length + shade_reach)
+			{
+				continue;
+			}
+			if (share > 0.0f && share < 1.0f)
+			{
+				float near_stalk = fmaxf(1.0f - share / 0.30f, 0.0f);
+				float near_tip = fmaxf((share - 0.42f) / 0.58f, 0.0f);
+
+				body = ear->radius * (1.0f - 0.14f * share) * sqrtf(fmaxf(1.0f - 0.66f * near_stalk * near_stalk, 0.0f)) * sqrtf(fmaxf(1.0f - powf(near_tip, 2.9f), 0.0f));
+			}
+			if (along > -ear->half_length * (0.88f + 0.12f * hash_unit(3, 0, ear->seed)) && share < 0.10f)
+			{
+				stalk = ear->radius * (0.34f + 0.07f * smooth_step(0.02f, 0.11f, -share));
+			}
+			thick = fmaxf(body, stalk);
+			cover = thick > 0.0f ? clamp_unit((thick - fabsf(across)) / pixel + 0.5f) * clamp_unit((ear->half_length - fabsf(along)) / pixel + 0.5f) : 0.0f;
+			index = wrap_index(middle_y + step_y, size) * size + wrap_index(middle_x + step_x, size);
+			under = &field->color[index * 3];
+			// Its shade on those under it, all round, more down and right
+			{
+				float shifted_x = px - 0.12f * ear->radius;
+				float shifted_y = py - 0.12f * ear->radius;
+				float beyond = fmaxf(fabsf(shifted_x * way_x + shifted_y * way_y) - 0.80f * ear->half_length, 0.0f);
+				float aside = fabsf(-shifted_x * way_y + shifted_y * way_x);
+				float out = sqrtf(aside * aside + beyond * beyond) - ear->radius * 0.88f;
+
+				shadow = 1.0f - clamp_unit(out / shade_reach);
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				under[k] *= 1.0f - (0.50f + 0.06f * (float)k) * shadow * shadow * (1.0f - cover);
+			}
+			if (cover <= 0.0f)
+			{
+				continue;
+			}
+			q = fminf(fmaxf(across / thick, -1.0f), 1.0f);
+			up = sqrtf(1.0f - q * q);
+			if (body >= stalk)
+			{
+				// The kernels: which row round it, which one along the row
+				float round_at = asinf(q) / (2.0f * PI_F) * (float)CORN_KERNEL_ROWS + ear->roll + 0.10f * cell_noise(along / 0.030f + 64.0f, 0.5f, 4096, ear->seed);
+				float row = floorf(round_at);
+				float kernel_long = 0.0074f + 0.0014f * hash_unit(1, 0, ear->seed);
+				float along_at = along / kernel_long + 0.75f * hash_unit((int)row + 64, 2, ear->seed) + 0.12f * cell_noise(along / 0.012f + 64.0f, row + 64.5f, 4096, ear->seed + 1u);
+				float number = floorf(along_at);
+				float fx = (round_at - row - 0.5f) * 2.0f;
+				float fy = (along_at - number - 0.5f) * 2.0f;
+				float out = powf(powf(fabsf(fx), 3.2f) + powf(fabsf(fy), 3.2f), 1.0f / 3.2f);
+				float dome = sqrtf(fmaxf(1.0f - 0.92f * out * out, 0.0f));
+				float seam = fmaxf(smooth_step(0.66f, 1.0f, fabsf(fx)), 0.42f * smooth_step(0.60f, 1.0f, fabsf(fy)));
+				float own = hash_unit((int)row + 64, (int)number + 512, ear->seed + 2u);
+				float dry = smooth_step(0.90f, 1.0f, share + 0.05f * own);
+				// (a kernel's glint, up and to its left)
+				float glint_x = fx * -way_y + fy * way_x;
+				float glint_y = fx * way_x + fy * way_y;
+				float glint = expf(-((glint_x + 0.34f) * (glint_x + 0.34f) + (glint_y + 0.34f) * (glint_y + 0.34f)) * 7.0f);
+				float slant = -0.50f * (q * -way_y + 0.5f * fx * -way_y + 0.35f * fy * way_x) - 0.50f * (q * way_x + 0.5f * fx * way_x + 0.35f * fy * way_y);
+
+				lit = (0.60f + 0.40f * up + 0.26f * slant) * (0.80f + 0.22f * dome) * (0.93f + 0.14f * own) * ear->tone;
+				for (int k = 0; k < 3; k++)
+				{
+					static const float yellow[3] = { 0.965f, 0.690f, 0.115f };
+					static const float orange[3] = { 0.945f, 0.590f, 0.050f };
+					static const float cleft[3] = { 0.660f, 0.355f, 0.025f };
+					static const float dried[3] = { 0.780f, 0.620f, 0.300f };
+					static const float shine[3] = { 1.000f, 0.850f, 0.440f };
+					float kernel = mix_float(orange[k], yellow[k], clamp_unit(0.30f + 0.6f * own + 0.35f * dome));
+
+					kernel = mix_float(kernel, dried[k], 0.7f * dry);
+					kernel = mix_float(kernel, shine[k], 0.50f * glint * up);
+					color[k] = mix_float(kernel, cleft[k], 0.66f * seam) * lit;
+				}
+				height = thick * up + 0.0013f * dome;
+				field->roughness[index] = mix_float(field->roughness[index], 0.46f + 0.25f * seam, cover);
+			}
+			else
+			{
+				float lines = cell_noise(q * 6.0f + 64.0f, along / 0.02f + 64.0f, 4096, ear->seed + 3u);
+				float cut = smooth_step(ear->half_length * 0.965f, ear->half_length * 0.99f, -along);
+
+				lit = (0.62f + 0.38f * up - 0.18f * q * (way_x - way_y)) * (1.0f + 0.22f * lines);
+				for (int k = 0; k < 3; k++)
+				{
+					static const float stem[3] = { 0.660f, 0.560f, 0.270f };
+					static const float cut_end[3] = { 0.780f, 0.690f, 0.420f };
+
+					color[k] = mix_float(stem[k], cut_end[k], cut) * lit;
+				}
+				height = thick * up;
+				field->roughness[index] = mix_float(field->roughness[index], 0.80f, cover);
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				under[k] = mix_float(under[k], color[k], cover);
+			}
+			field->height[index] = mix_float(field->height[index], ear->level + 0.62f * height, cover);
+		}
+	}
+}
+
+static bool make_corn(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	float pixel = meters / (float)size;
+	uint32_t draw = settings->seed * 1709u + 107u;
+	corn_ear_t *ears = malloc(sizeof(corn_ear_t) * CORN_MAX_EARS);
+	int count = 0;
+
+	if (ears == NULL)
+	{
+		return false;
+	}
+	for (int i = 0; i < size * size; i++)
+	{
+		field->color[i * 3 + 0] = 0.30f;
+		field->color[i * 3 + 1] = 0.18f;
+		field->color[i * 3 + 2] = 0.03f;
+		field->roughness[i] = 0.90f;
+	}
+	// Six layers, each ear tried somewhere until it lies on none of its
+	// own layer, or nearly
+	for (int layer = 0; layer < 6; layer++)
+	{
+		int first = count;
+		int tries = (int)(meters * meters * 4200.0f);
+
+		for (int attempt = 0; attempt < tries && count < CORN_MAX_EARS; attempt++)
+		{
+			corn_ear_t *ear = &ears[count];
+			bool room = true;
+			// (less and less particular as the layer fills)
+			float close = 0.98f - 0.30f * (float)attempt / (float)tries;
+
+			ear->x = drystone_next(&draw) * meters;
+			ear->y = drystone_next(&draw) * meters;
+			ear->angle = drystone_next(&draw) * 2.0f * PI_F;
+			ear->half_length = 0.076f + 0.024f * drystone_next(&draw);
+			ear->radius = 0.0262f + 0.0050f * drystone_next(&draw);
+			ear->level = 0.012f * (float)layer + 0.010f * drystone_next(&draw);
+			ear->roll = 64.0f + drystone_next(&draw);
+			ear->tone = (0.95f + 0.10f * drystone_next(&draw)) * (0.75f + 0.05f * (float)layer);
+			ear->seed = hash_u32(draw);
+			for (int other = first; other < count && room; other++)
+			{
+				room = corn_apart(ear, &ears[other], meters) > close * (ear->radius + ears[other].radius);
+			}
+			count += room ? 1 : 0;
+		}
+	}
+	printf("  %d ears\n", count);
+	for (int i = 0; i < count; i++)
+	{
+		const corn_ear_t *ear = &ears[i];
+
+		draw_corn_ear(field, ear);
+		// Its silk: a wisp of dry threads from its tip, over what is there
+		if (hash_unit(5, 0, ear->seed) < 0.34f)
+		{
+			int threads = 44 + (int)(40.0f * hash_unit(6, 0, ear->seed));
+
+			for (int n = 0; n < threads; n++)
+			{
+				straw_t thread;
+				float fan = 1.7f * (hash_unit(n, 7, ear->seed) - 0.5f);
+				float from = ear->half_length * (0.86f + 0.10f * hash_unit(n, 8, ear->seed));
+				float aside = 0.45f * ear->radius * (hash_unit(n, 9, ear->seed) - 0.5f);
+				float half = 0.5f * (0.022f + 0.042f * hash_unit(n, 10, ear->seed));
+
+				thread.angle = ear->angle + fan;
+				thread.x = (ear->x + cosf(ear->angle) * from - sinf(ear->angle) * aside + cosf(thread.angle) * half) / pixel;
+				thread.y = (ear->y + sinf(ear->angle) * from + cosf(ear->angle) * aside + sinf(thread.angle) * half) / pixel;
+				thread.half_length = half / pixel;
+				thread.half_width = fmaxf(0.00042f / pixel, 0.50f);
+				thread.bend = 0.75f * (hash_unit(n, 11, ear->seed) - 0.5f);
+				thread.level = 1.0f;
+				thread.lying = true;
+				thread.shade = 0.07f;
+				thread.flat = false;
+				thread.ear = false;
+				thread.joint = 2.0f;
+				thread.seed = ear->seed + (uint32_t)n * 13u;
+				for (int k = 0; k < 3; k++)
+				{
+					static const float silk[3] = { 0.960f, 0.760f, 0.420f };
+					static const float brown_silk[3] = { 0.800f, 0.560f, 0.270f };
+
+					thread.color[k] = mix_float(silk[k], brown_silk[k], hash_unit(n, 12, ear->seed)) * ear->tone;
+				}
+				draw_straw(field, &thread);
+			}
+		}
+	}
+	free(ears);
 	match_average(field, settings->color);
 	return true;
 }
@@ -14527,6 +14807,7 @@ int main(int argument_count, char **arguments)
 			{ "sailcloth", 1.68f, { 0.714f, 0.644f, 0.551f } },
 			{ "hay", 1.4f, { 0.705f, 0.553f, 0.341f } },
 			{ "dung", 1.3f, { 0.355f, 0.263f, 0.168f } },
+			{ "corn", 2.2f, { 0.810f, 0.560f, 0.100f } },
 			{ "hewn_log_dark", 2.7f, { 0.241f, 0.210f, 0.186f } },
 			{ "clay_daub", 2.0f, { 0.725f, 0.624f, 0.496f } },
 			{ "cactus_ribbed", 0.1f, { 0.30f, 0.42f, 0.25f } },
@@ -14567,7 +14848,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron, sailcloth, hay, dung)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron, sailcloth, hay, dung, corn)\n", kind);
 			return 1;
 		}
 	}
@@ -14865,6 +15146,10 @@ int main(int argument_count, char **arguments)
 	{
 		ok = make_dung(&settings, &field);
 	}
+	else if (strcmp(kind, "corn") == 0)
+	{
+		ok = make_corn(&settings, &field);
+	}
 	else if (strcmp(kind, "hewn_log_dark") == 0)
 	{
 		ok = make_hewn(&settings, &field);
@@ -14896,7 +15181,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || strcmp(kind, "sailcloth") == 0 || strcmp(kind, "hay") == 0 || strcmp(kind, "dung") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || strcmp(kind, "sailcloth") == 0 || strcmp(kind, "hay") == 0 || strcmp(kind, "dung") == 0 || strcmp(kind, "corn") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);

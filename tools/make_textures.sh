@@ -169,5 +169,7 @@ make_texture --house sailcloth mill_sail_canvas
 make_texture --house hay hay
 # The dung heap
 make_texture --house dung dung
+# A crib's corn
+make_texture --house corn tile_corn
 
 echo "Done: $data/textures"
