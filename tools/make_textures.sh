@@ -185,6 +185,8 @@ make_texture --house timber house_timber
 make_texture --house old_timber house_timber_old
 # The mills' walls, the sheds' gables
 make_texture --house weatherboard mill_weatherboard
+# The town houses' roofs
+make_texture --house slate_roof house_roof_slate
 # Footings, the wells
 # (its relief too: the footings' and wells' faces are pushed out by it)
 make_texture --house --height drystone drystone

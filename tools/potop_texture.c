@@ -188,6 +188,8 @@
 //           rows, stalks, silk (2.2 m; --house corn tile_corn)
 //   granite_stone  granite in the hand: a split block's crystals (1 m;
 //           --house granite_stone granite)
+//   slate_roof  a whole roof of slates in courses, riven, their corners
+//           broken away in shells (2 m; --house slate_roof house_roof_slate)
 //   smithy  a forge's old chimney: field stones and thin bricks built in
 //           round them, a rough crust, smoke (2.5 m; --house smithy
 //           smithy_chimney)
@@ -13352,6 +13354,220 @@ static bool make_slate(const texture_settings_t *settings, field_t *field)
 }
 
 // ---------------------------------------------------------------------------
+// A slate roof (2 m): twelve courses, each slate's foot over the heads of the
+// two under it, no two as wide, set as straight as a good slater could.
+// Each is split stone: wrinkled aslant along its cleavage, its lower corners
+// broken away in shells, layer by layer, its foot ragged; a few with an
+// ocher bloom. After a photograph
+
+#define SLATE_ROOF_COURSES 64
+#define SLATE_ROOF_ACROSS 64
+
+typedef struct
+{
+	float left;                        // meters
+	float right;
+	float hang;                        // how much lower than its course its foot is (meters)
+	float askew;                       // its foot's slope
+	float proud;                       // how far it stands out (meters)
+	float tone;
+	float slant;                       // which way its wrinkles run (radians)
+	float shell[2];                    // how big the piece gone from its left and right corner is (0: none)
+	float bloom;                       // how much ocher (0 .. 1)
+	uint32_t seed;
+} roof_slate_t;
+
+typedef struct
+{
+	int count;
+	roof_slate_t slates[SLATE_ROOF_ACROSS];
+} slate_course_t;
+
+static bool make_slate_roof(const texture_settings_t *settings, field_t *field)
+{
+	int size = field->size;
+	float meters = field->meters;
+	float pixel = meters / (float)size;
+	int courses = (int)fminf(fmaxf(roundf(meters / 0.1667f), 2.0f), (float)SLATE_ROOF_COURSES);
+	int across = (int)fminf(fmaxf(roundf(meters / 0.33f), 2.0f), (float)SLATE_ROOF_ACROSS);
+	float high = meters / (float)courses;
+	uint32_t draw = settings->seed * 2143u + 37u;
+	slate_course_t *roof = calloc((size_t)courses, sizeof(slate_course_t));
+
+	if (roof == NULL)
+	{
+		return false;
+	}
+	for (int c = 0; c < courses; c++)
+	{
+		slate_course_t *course = &roof[c];
+		float start = ((c % 2 == 0 ? 0.0f : 0.5f) + 0.22f * (drystone_next(&draw) - 0.5f)) * meters / (float)across;
+		float edges[SLATE_ROOF_ACROSS + 1];
+
+		course->count = across;
+		for (int k = 0; k < across; k++)
+		{
+			edges[k] = start + ((float)k + 0.26f * (drystone_next(&draw) - 0.5f)) * meters / (float)across;
+		}
+		edges[across] = edges[0] + meters;
+		for (int k = 0; k < across; k++)
+		{
+			roof_slate_t *slate = &course->slates[k];
+
+			slate->left = edges[k];
+			slate->right = edges[k + 1];
+			slate->hang = 0.0045f * (drystone_next(&draw) - 0.5f);
+			slate->askew = 0.012f * (drystone_next(&draw) - 0.5f);
+			slate->proud = 0.0030f * drystone_next(&draw);
+			slate->tone = 0.92f + 0.16f * drystone_next(&draw);
+			slate->slant = 0.95f + 0.40f * (drystone_next(&draw) - 0.5f);
+			slate->shell[0] = drystone_next(&draw) < 0.45f ? 0.45f + 0.75f * drystone_next(&draw) : 0.0f;
+			slate->shell[1] = drystone_next(&draw) < 0.70f ? 0.55f + 0.85f * drystone_next(&draw) : 0.0f;
+			slate->bloom = drystone_next(&draw) < 0.15f ? 0.50f + 0.40f * drystone_next(&draw) : 0.0f;
+			slate->seed = hash_u32(draw);
+		}
+	}
+#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < size; y++)
+	{
+		for (int x = 0; x < size; x++)
+		{
+			int index = y * size + x;
+			float px = ((float)x + 0.5f) * pixel;
+			float py = ((float)y + 0.5f) * pixel;
+			const roof_slate_t *slate = NULL;
+			float left = 0.0f;
+			float right = 0.0f;
+			float up = 0.0f;                   // from its foot
+			float down = 1.0f;                 // from the foot of the ones above
+			float height;
+			float color[3];
+			int number = (int)floorf(py / high) - 1;
+
+			// The topmost slate here: the first course whose foot is below
+			for (int n = number; n <= number + 2; n++)
+			{
+				const slate_course_t *course = &roof[wrap_index(n, courses)];
+
+				for (int k = 0; k < course->count; k++)
+				{
+					const roof_slate_t *other = &course->slates[k];
+					float middle = 0.5f * (other->left + other->right);
+					float from = wrap_difference(middle, px, meters);
+					float half = 0.5f * (other->right - other->left);
+					float foot;
+
+					if (fabsf(from) > half)
+					{
+						continue;
+					}
+					foot = (float)(n + 1) * high + other->hang + other->askew * from
+						+ 0.0022f * slab_fractal((from + 9.0f) / 0.020f, 3.5f, 4, 0.6f, other->seed + 1u) - 0.0035f * smooth_step(0.25f, 0.6f, slab_fractal((from + 9.0f) / 0.035f, 8.5f, 2, 0.5f, other->seed + 2u));
+					if (py < foot)
+					{
+						slate = other;
+						left = from + half;
+						right = half - from;
+						up = foot - py;
+					}
+					else
+					{
+						down = fminf(down, py - foot);
+					}
+					break;
+				}
+				if (slate != NULL)
+				{
+					break;
+				}
+			}
+			{
+				float side = fminf(left, right) - 0.0012f - 0.0009f * slab_fractal((up + 5.0f) / 0.018f, left < right ? 1.5f : 4.5f, 3, 0.6f, slate->seed + 3u);
+				float c = cosf(slate->slant);
+				float s = sinf(slate->slant);
+				float along = (left + 7.0f) * c - (py - floorf(py / high) * high + 7.0f) * s;
+				float beside = (left + 7.0f) * s + (py - floorf(py / high) * high + 7.0f) * c;
+				float bend = slab_fractal(along / 0.09f + 60.0f, beside / 0.09f + 60.0f, 2, 0.5f, slate->seed + 4u);
+				float wrinkle = slab_fractal(along / 0.060f + 60.0f, beside / 0.024f + 1.6f * bend + 90.0f, 4, 0.64f, slate->seed + 5u);
+				float crest = 1.0f - smooth_step(0.0f, 0.16f, fabsf(wrinkle));
+				float crest_here = smooth_step(-0.10f, 0.45f, slab_fractal(along / 0.11f + 30.0f, beside / 0.045f + 30.0f, 3, 0.55f, slate->seed + 6u));
+				float crinkle = 1.0f - 2.4f * fabsf(slab_fractal((left + 7.0f) / 0.010f, (up + 7.0f) / 0.010f, 3, 0.6f, slate->seed + 7u));
+				float grit = slab_fractal((left + 7.0f) / 0.0028f, (up + 7.0f) / 0.0028f, 2, 0.6f, slate->seed + 8u);
+				float broad = slab_fractal((left + 7.0f) / 0.09f, (up + 7.0f) / 0.09f, 3, 0.5f, slate->seed + 9u);
+				float shell_noise = 0.19f * slab_fractal((left + 7.0f) / 0.040f, (up + 7.0f) / 0.040f, 4, 0.52f, slate->seed + 10u);
+				float gone = 2.0f;
+				float steps = 0.0f;
+				float lip = 0.0f;
+				float crack = 0.0f;
+				float solid = smooth_step(-0.0004f, 0.0009f, side);
+
+				// The shells gone from its corners, and a sliver all along its
+				// foot: how far out of the nearest one (1 its rim, less within)
+				for (int k = 0; k < 2; k++)
+				{
+					if (slate->shell[k] > 0.0f)
+					{
+						float beyond = k == 0 ? left : right;
+						float across_shell = beyond / (0.088f * slate->shell[k]);
+						float up_shell = up / (0.052f * slate->shell[k]);
+
+						// (a hollow curve from its side to its foot)
+						gone = fminf(gone, powf(fmaxf(across_shell, 0.0f), 0.72f) * 0.62f + powf(fmaxf(up_shell, 0.0f), 0.72f) * 0.62f + shell_noise);
+					}
+				}
+				gone = fminf(gone, up / 0.0100f + 3.2f * shell_noise + 0.42f);
+				for (int k = 0; k < 4; k++)
+				{
+					static const float rims[4] = { 1.0f, 0.86f, 0.60f, 0.47f };
+					float rim = rims[k] - 0.07f * hash_unit(k, 1, slate->seed);
+					// (each line there in places only)
+					float there = smooth_step(-0.30f, 0.35f, slab_fractal((left + 7.0f) / 0.045f + 9.0f * (float)k, (up + 7.0f) / 0.045f, 2, 0.5f, slate->seed + 12u + (uint32_t)k) + (k == 0 ? 0.25f : 0.0f));
+
+					steps += (1.0f - smooth_step(rim - 0.05f, rim, gone)) * (0.35f + 0.65f * there);
+					lip = fmaxf(lip, smooth_step(rim - 0.01f, rim + 0.03f, gone) * (1.0f - smooth_step(rim + 0.04f, rim + 0.16f, gone)) * there);
+					crack = fmaxf(crack, smooth_step(rim - 0.055f, rim - 0.028f, gone) * (1.0f - smooth_step(rim - 0.022f, rim + 0.002f, gone)) * there);
+				}
+				{
+					static const float gray[3] = { 0.400f, 0.408f, 0.422f };
+					static const float pale[3] = { 0.590f, 0.595f, 0.590f };
+					static const float ocher[3] = { 0.500f, 0.430f, 0.345f };
+					static const float rust[3] = { 0.470f, 0.360f, 0.290f };
+					float bloom = slate->bloom * smooth_step(0.05f, 0.50f, slab_fractal(along / 0.14f + 20.0f, beside / 0.055f + 20.0f, 4, 0.6f, slate->seed + 11u) + 0.25f * crinkle);
+					float tone = slate->tone * (1.0f + 0.13f * broad + 0.17f * wrinkle + 0.13f * crinkle + 0.13f * grit) * (1.0f - 0.05f * steps);
+					// (dark under the ones above, darker still close in)
+					float shade = (1.0f - 0.86f * expf(-down * down / (0.0085f * 0.0085f))) * (1.0f - 0.34f * expf(-down / 0.022f));
+
+					for (int k = 0; k < 3; k++)
+					{
+						color[k] = mix_float(gray[k], mix_float(ocher[k], rust[k], smooth_step(0.1f, 0.5f, bend)), 0.75f * bloom) * tone;
+						color[k] = mix_float(color[k], pale[k], clamp_unit(0.80f * crest * crest_here + 0.45f * lip + 0.16f * smooth_step(0.55f, 1.0f, crinkle)));
+						color[k] *= (1.0f - 0.46f * crack) * shade;
+						// (its cut edges, and the gap beside it)
+						color[k] *= 0.52f + 0.48f * smooth_step(0.0f, 0.0060f, side);
+						color[k] = mix_float(0.085f * (k == 2 ? 1.05f : 1.0f), color[k], solid);
+					}
+				}
+				height = 0.0085f * (1.0f - fminf(up / high, 1.0f)) + slate->proud + 0.0015f * wrinkle + 0.0010f * crest * crest_here + 0.0007f * crinkle + 0.00018f * grit + 0.0010f * broad
+					- 0.0013f * steps - 0.0008f * crack - 0.0015f * (1.0f - smooth_step(0.0f, 0.0040f, side));
+				height = mix_float(-0.0035f, height, solid);
+				field->height[index] = height;
+				field->roughness[index] = clamp_unit(mix_float(0.95f, 0.68f + 0.05f * grit - 0.05f * crest * crest_here, solid));
+				for (int k = 0; k < 3; k++)
+				{
+					field->color[index * 3 + k] = fmaxf(color[k], 0.01f);
+				}
+			}
+		}
+	}
+	free(roof);
+	shade_hollows(field, (int)fminf(fmaxf(0.003f / pixel, 2.0f), 8.0f), 0.002f, 0.35f);
+	bake_light(field, settings->baked_light);
+	sharpen_color(field, 1, 0.5f);
+	match_average(field, settings->color);
+	return true;
+}
+
+// ---------------------------------------------------------------------------
 // Smithy masonry (2.5 m): a forge's old chimney: field stones of every size
 // and thin bricks built in round them, the joints thin, flush and half worn
 // away, open and black in places; over all of it a rough crust, and smoke:
@@ -14689,6 +14905,7 @@ int main(int argument_count, char **arguments)
 			{ "old_timber", 2.4f, { 0.518f, 0.45f, 0.391f } },
 			{ "batten", 1.2f, { 0.366f, 0.297f, 0.241f } },
 			{ "granite_stone", 1.0f, { 0.500f, 0.482f, 0.460f } },
+			{ "slate_roof", 2.0f, { 0.397f, 0.403f, 0.413f } },
 			{ "smithy", 2.5f, { 0.369f, 0.304f, 0.232f } },
 			{ "terracotta", 0.6f, { 0.6f, 0.3f, 0.19f } },
 			{ "slate", 1.0f, { 0.3f, 0.315f, 0.335f } },
@@ -14765,7 +14982,7 @@ int main(int argument_count, char **arguments)
 		}
 		if (!known)
 		{
-			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron, sailcloth, hay, dung, corn, granite_stone)\n", kind);
+			fprintf(stderr, "potop_texture: no kind '%s' (sand, clay, red_earth, mud, grass, rock, canyon, granite, granite_face, basalt_face, sandstone_face, stone, dirt, relief, wet_sand, wet_dirt, needles, leaves, trampled, earth, turf, arid, road_dirt, pebbles, snow, drystone, coursed, weatherboard, timber, planks, old_timber, batten, smithy, terracotta, slate, bark_cypress, bark_pine, bark_spruce, bark_thuja, bark_willow, bark_cherry, bark_dead, bark_oak, bark_chestnut, bark_linden, bark_poplar, bark_hornbeam, bark_birch, bark_maple, bark_plane, bark_shrub, bark_date_palm, bark_beech, deadwood, rotten_wood, cactus_ribbed, cactus_pad, plaster, plaster_salmon, plaster_sage, plaster_ochre, plaster_blue, plaster_cream, plaster_pink, roof_shingle_dark, roof_shingle, clay_daub, hewn_log_dark, forged_iron, carved_oak, log_bark, earth_floor, board_wall, ceiling_boards, lauze, field_stone, rusty_iron, sailcloth, hay, dung, corn, granite_stone, slate_roof)\n", kind);
 			return 1;
 		}
 	}
@@ -14913,6 +15130,10 @@ int main(int argument_count, char **arguments)
 	else if (strcmp(kind, "granite_stone") == 0)
 	{
 		ok = make_granite_stone(&settings, &field);
+	}
+	else if (strcmp(kind, "slate_roof") == 0)
+	{
+		ok = make_slate_roof(&settings, &field);
 	}
 	else if (strcmp(kind, "smithy") == 0)
 	{
@@ -15102,7 +15323,7 @@ int main(int argument_count, char **arguments)
 			|| strcmp(kind, "smithy") == 0 || strcmp(kind, "terracotta") == 0 || strcmp(kind, "slate") == 0 || strncmp(kind, "bark_", 5) == 0
 			|| strcmp(kind, "rotten_wood") == 0 || strncmp(kind, "cactus_", 7) == 0 || strcmp(kind, "granite_face") == 0
 			|| strcmp(kind, "basalt_face") == 0 || strcmp(kind, "sandstone_face") == 0
-			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || strcmp(kind, "sailcloth") == 0 || strcmp(kind, "hay") == 0 || strcmp(kind, "dung") == 0 || strcmp(kind, "corn") == 0 || strcmp(kind, "granite_stone") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
+			|| strcmp(kind, "clay_daub") == 0 || strcmp(kind, "hewn_log_dark") == 0 || strcmp(kind, "forged_iron") == 0 || strcmp(kind, "carved_oak") == 0 || strcmp(kind, "log_bark") == 0 || strcmp(kind, "earth_floor") == 0 || strcmp(kind, "board_wall") == 0 || strcmp(kind, "ceiling_boards") == 0 || strcmp(kind, "lauze") == 0 || strcmp(kind, "field_stone") == 0 || strcmp(kind, "rusty_iron") == 0 || strcmp(kind, "sailcloth") == 0 || strcmp(kind, "hay") == 0 || strcmp(kind, "dung") == 0 || strcmp(kind, "corn") == 0 || strcmp(kind, "granite_stone") == 0 || strcmp(kind, "slate_roof") == 0 || plaster_style_by_kind(kind) != NULL || shingle_style_by_kind(kind) != NULL;
 
 		ok = ok && write_field(&field, data_directory, name, settings.write_height || (drystone && !for_model) || strcmp(kind, "relief") == 0,
 			strcmp(kind, "relief") != 0 && !drystone, drystone, for_model);
