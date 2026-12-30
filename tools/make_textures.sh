@@ -178,5 +178,7 @@ make_texture --house granite_stone granite
 # Beams and logs
 make_texture --house timber house_timber
 make_texture --house old_timber house_timber_old
+# The mills' walls, the sheds' gables
+make_texture --house weatherboard mill_weatherboard
 
 echo "Done: $data/textures"
