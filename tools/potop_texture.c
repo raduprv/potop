@@ -72,7 +72,7 @@
 //           edge over the next: the grain round its knots, checks, hand
 //           made nails and their rust, lichen along the edges, mold (and
 //           NAME_height.png, NAME_arm.png; --color: the wood's)
-//   timber  one face of worked wood (a beam's, a log's): fibers along it,
+//   timber  one face of old wood (a beam's, a log's): fibers along it,
 //           lighter and darker bands, knots, long checks, a worm's holes
 //           (and NAME_height.png, NAME_arm.png; --color: the wood's)
 //   planks  an old floor's planks down the picture: several widths, butt
@@ -5162,6 +5162,9 @@ typedef struct
 	float waviness;                    // how much the grain winds (1: the timber's)
 	float contrast;                    // how far its tones are from the wood's own (1: the timber's)
 	float planed;                      // how much of the plane's trails shows (1: the timber's; 0: none, a weathered face)
+	float torn;                        // how much of the slivers the plane tore up shows (0 .. 1)
+	float ragged;                      // how much its checks step from fiber to fiber (0 .. 1)
+	bool golden;                       // its light fibers yellow, not pink, its weathered patches beige
 	float knot_strength;               // how dark its knots are against the wood (the contrast's, unless set after)
 	float knot_swirl;                  // how far round a knot the grain is pushed aside (1: the timber's)
 	float worm_holes;                  // the share of its 9 cm cells with a worm's hole (0 .. 1)
@@ -5184,6 +5187,9 @@ static void timber_lay(timber_face_t *face, const texture_settings_t *settings, 
 	face->waviness = waviness;
 	face->contrast = contrast;
 	face->planed = planed;
+	face->torn = 1.0f;
+	face->ragged = 1.0f - planed;
+	face->golden = false;
 	face->knot_strength = contrast;
 	face->knot_swirl = 1.0f;
 	face->worm_holes = 0.3f;
@@ -5338,12 +5344,12 @@ static void timber_sample(const timber_face_t *face, const float wood[3], float 
 		width = crack->width * powf(1.0f - part * part, 0.7f);
 		// (a weathered face's checks ragged: stepping from fiber to fiber,
 		// wider and narrower)
-		if (face->planed < 1.0f)
+		if (face->ragged > 0.0f)
 		{
 			float ragged = cell_noise(dx / 0.014f + 100.0f, (float)k + 0.5f, 4096, seed + 70u) + 0.5f * cell_noise(dx / 0.005f + 100.0f, (float)k + 0.5f, 4096, seed + 71u);
 
-			width *= 1.0f + 0.5f * (1.0f - face->planed) * cell_noise(dx / 0.03f + 100.0f, (float)k + 0.5f, 4096, seed + 72u);
-			jag = 0.0022f * (1.0f - face->planed) * ragged;
+			width *= 1.0f + 0.5f * face->ragged * cell_noise(dx / 0.03f + 100.0f, (float)k + 0.5f, 4096, seed + 72u);
+			jag = 0.0022f * face->ragged * ragged;
 		}
 		off = fabsf(wrap_difference(crack->y, grain, meters) - crack->bend * (part * part - 0.4f) - crack->sway * sinf(2.5f * part + crack->phase) - jag);
 		check = fmaxf(check, 1.0f - smooth_step(0.25f * width, width, off));
@@ -5392,7 +5398,7 @@ static void timber_sample(const timber_face_t *face, const float wood[3], float 
 		// cutting it, slivers lifted and left pale (short, along the
 		// grain, in patches: where the grain ran against the iron)
 		float torn = smooth_step(0.42f, 0.56f, staggered_noise(u, grain_v, (int)fmaxf(roundf(meters / 0.014f), 8.0f), (int)fmaxf(roundf(meters / 0.0026f), 16.0f),
-			1, seed + 27u)) * smooth_step(0.0f, 0.45f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), 3, 0.55f, seed + 28u));
+			1, seed + 27u)) * smooth_step(0.0f, 0.45f, tiling_fractal(u, v, (int)fmaxf(roundf(meters / 0.3f), 2.0f), 3, 0.55f, seed + 28u)) * face->torn;
 		// (each long dark line's lit side: the edge under it catches the
 		// light, as every furrow's does in a photograph)
 		float line_below = staggered_noise(u, grain_v + 0.0012f / meters, (int)fmaxf(roundf(meters / 1.4f), 1.0f), (int)fmaxf(roundf(meters / 0.022f), 8.0f), 4,
@@ -5433,14 +5439,28 @@ static void timber_sample(const timber_face_t *face, const float wood[3], float 
 		float luminance;
 
 		tone = powf(fmaxf(tone, 0.05f), 1.2f * face->contrast);
-		color[0] = wood[0] * powf(tone, 1.0f - 0.15f * face->warmth) * (1.0f + 0.22f * strokes * open);
-		color[1] = wood[1] * tone * (1.0f + 0.16f * strokes * open);
-		color[2] = wood[2] * powf(tone, 1.0f + 0.3f * face->warmth) * (1.0f - 0.02f * strokes * open);
-		// (weathered pale in patches: toward a dull straw)
-		luminance = color[0] * 0.3f + color[1] * 0.59f + color[2] * 0.11f;
-		color[0] = mix_float(color[0], luminance * mix_float(1.08f, 1.32f, face->warmth), 0.5f * pale);
-		color[1] = mix_float(color[1], luminance * mix_float(1.08f, 1.12f, face->warmth), 0.5f * pale);
-		color[2] = mix_float(color[2], luminance * mix_float(1.08f, 0.86f, face->warmth), 0.5f * pale);
+		if (face->golden)
+		{
+			// (measured off a photograph)
+			color[0] = wood[0] * powf(tone, 0.84f);
+			color[1] = wood[1] * powf(tone, 1.08f);
+			color[2] = wood[2] * powf(tone, 1.36f);
+			luminance = color[0] * 0.3f + color[1] * 0.59f + color[2] * 0.11f;
+			color[0] = mix_float(color[0], luminance * 1.27f * 1.24f, 0.70f * pale);
+			color[1] = mix_float(color[1], luminance * 0.93f * 1.24f, 0.70f * pale);
+			color[2] = mix_float(color[2], luminance * 0.64f * 1.24f, 0.70f * pale);
+		}
+		else
+		{
+			color[0] = wood[0] * powf(tone, 1.0f - 0.15f * face->warmth) * (1.0f + 0.22f * strokes * open);
+			color[1] = wood[1] * tone * (1.0f + 0.16f * strokes * open);
+			color[2] = wood[2] * powf(tone, 1.0f + 0.3f * face->warmth) * (1.0f - 0.02f * strokes * open);
+			// (weathered pale in patches: toward a dull straw)
+			luminance = color[0] * 0.3f + color[1] * 0.59f + color[2] * 0.11f;
+			color[0] = mix_float(color[0], luminance * mix_float(1.08f, 1.32f, face->warmth), 0.5f * pale);
+			color[1] = mix_float(color[1], luminance * mix_float(1.08f, 1.12f, face->warmth), 0.5f * pale);
+			color[2] = mix_float(color[2], luminance * mix_float(1.08f, 0.86f, face->warmth), 0.5f * pale);
+		}
 		height = 0.0015f * bands + 0.001f * streaks + 0.0007f * fibers + 0.0002f * fine + 0.0001f * grit - 0.0006f * dark_streaks
 			- (0.0008f * long_lines * (0.35f + 0.65f * broken) + 0.0003f * short_lines + 0.0006f * furrow + 0.0004f * dashes - 0.0003f * light_lines) * open
 			+ 0.00008f * coarse + (0.0003f * torn + 0.0002f * lit_edge + 0.00012f * strokes) * open + 0.0005f * check_lip - 0.004f * check - 0.002f * pit
@@ -5480,7 +5500,21 @@ static bool make_timber(const texture_settings_t *settings, field_t *field)
 		fprintf(stderr, "potop_texture: out of memory\n");
 		return false;
 	}
-	timber_lay(face, settings, field->meters, 0.55f, 2.2f, 1.0f, 1.0f, 1.0f, 1.0f);
+	// (split and weathered, no plane's marks on it; straight grained, its knots small in it; the checks are what
+	// winds)
+	timber_lay(face, settings, field->meters, 0.55f, 3.0f, 1.0f, 0.32f, 0.86f, 0.0f);
+	face->torn = 0.0f;
+	face->ragged = 0.12f;
+	face->golden = true;
+	face->knot_strength = 0.75f;
+	face->knot_swirl = 0.62f;
+	face->worm_holes = 0.05f;
+	for (int i = 0; i < face->check_count; i++)
+	{
+		face->checks[i].bend *= 2.6f;
+		face->checks[i].sway *= 1.6f;
+		face->checks[i].width *= 0.80f;
+	}
 	// (each pixel the average of four points in it: the fibers and the
 	// checks are finer than a pixel)
 #pragma omp parallel for schedule(dynamic, 8)
