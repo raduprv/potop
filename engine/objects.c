@@ -4416,7 +4416,7 @@ typedef struct
 	int32_t capacity;
 	int32_t highlight_slot;
 	int32_t has_frustum;
-	float not_used;                    // (the block's layout: the matrix below starts on a multiple of 16)
+	float far_beyond;                  // the far shadow map: nothing farther from the eye than its draw distance and so much, less one (0: however far)
 	float impostor_factor;
 	float least_height;
 	int32_t free_filter;               // the near shadow map's layers: objects_shadow_layer_t
@@ -7017,6 +7017,7 @@ static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum
 
 	SDL_zero(uniforms);
 	uniforms.least_height = pass == PASS_FAR_SHADOW ? SDL_max(objects->far_shadow_least_height, objects->far_shadow_small_meters) : 0.0f;
+	uniforms.far_beyond = pass == PASS_FAR_SHADOW && objects->far_shadow_limited ? SDL_max(objects->far_shadow_beyond_meters, 0.0f) + 1.0f : 0.0f;
 	uniforms.free_filter = pass_kind(pass) == PASS_NEAR_SHADOW ? objects->shadow_free_filter : OBJECTS_SHADOW_ALL;
 	if (frustum != NULL)
 	{
@@ -9112,7 +9113,9 @@ void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shado
 	// layers in the air want the crown itself; and its debugging's none)
 	float impostor_meters = objects->far_shadow_impostor_meters;
 	bool no_plants = objects->far_shadow_no_plants;
+	bool limited = objects->far_shadow_limited;
 
+	objects->far_shadow_limited = false;
 	objects->far_shadow_impostor_meters = -1.0f;
 	objects->far_shadow_no_plants = false;
 	objects->far_shadow_least_height = SDL_max(least_height, 0.0f);
@@ -9120,6 +9123,7 @@ void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shado
 	objects->far_shadow_least_height = 0.0f;
 	objects->far_shadow_impostor_meters = impostor_meters;
 	objects->far_shadow_no_plants = no_plants;
+	objects->far_shadow_limited = limited;
 }
 
 bool objects_prepare_shadow_still(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera)

@@ -839,6 +839,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		world->objects.far_shadow_small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
 		world->objects.far_shadow_impostor_meters = world->settings->render.far_shadow_impostor_meters;
 		world->objects.far_shadow_eye = camera->eye_position;
+		world->objects.far_shadow_limited = false;
 		frame_profile_count(FRAME_SHADOW_REDRAWS, 1);
 		frame_profile_count(FRAME_FAR_SHADOW_FOR_TERRAIN, (world->far_shadow_reasons & FAR_SHADOW_FOR_TERRAIN) != 0u);
 		frame_profile_count(FRAME_FAR_SHADOW_FOR_OBJECTS, (world->far_shadow_reasons & FAR_SHADOW_FOR_OBJECTS) != 0u);
@@ -1167,8 +1168,13 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		{
 			bool sun_moved = vec3_length(vec3_subtract(light, world->far_shadow_light)) > 0.0003f;
 			bool due = world->elapsed_seconds - world->last_shadow_render_seconds >= world->lit_render.shadow_update_interval_seconds;
+			// (what is in it goes by how far the eye is: again once that
+			// went half the meters it has to spare, the sun still or not)
+			float beyond_meters = world->settings->render.far_shadow_beyond_meters;
+			bool eye_moved = beyond_meters >= 0.0f
+				&& vec3_length(vec3_subtract(camera->eye_position, world->far_list_eye)) > SDL_max(0.5f * beyond_meters, 10.0f);
 
-			if ((world->shadow.needs_render || sun_moved) && due)
+			if ((world->shadow.needs_render || sun_moved || eye_moved) && due)
 			{
 				world->far_next_view = world->shadow;
 				if (world->settings->render.far_shadow_pinned)
@@ -1192,6 +1198,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					&& world->far_list_center_x == world->far_shadow_center_x && world->far_list_center_z == world->far_shadow_center_z
 					&& world->far_list_half_side == world->far_shadow_half_side && vec3_dot(light, world->far_list_light) >= SDL_cosf(turn)
 					&& vec3_length(vec3_subtract(camera->eye_position, world->far_list_eye)) <= eye_meters
+					&& !eye_moved && world->far_list_beyond_meters == beyond_meters
 					&& world->far_list_small_meters == small_meters && world->far_list_impostor_meters == impostor_meters
 					&& world->far_list_no_plants == no_plants && world->far_list_pinned == world->settings->render.far_shadow_pinned;
 
@@ -1201,6 +1208,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					world->objects.far_shadow_impostor_meters = impostor_meters;
 					world->objects.far_shadow_eye = camera->eye_position;
 					world->objects.far_shadow_no_plants = no_plants;
+					world->objects.far_shadow_limited = beyond_meters >= 0.0f;
+					world->objects.far_shadow_beyond_meters = beyond_meters;
 					kept = objects_prepare_shadow_far(&world->objects, &world->far_next_view);
 					world->far_list_kept = kept;
 					world->far_list_tables_serial = objects_shadow_still_serial(&world->objects);
@@ -1211,6 +1220,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					world->far_list_eye = camera->eye_position;
 					world->far_list_small_meters = small_meters;
 					world->far_list_impostor_meters = impostor_meters;
+					world->far_list_beyond_meters = beyond_meters;
 					world->far_list_no_plants = no_plants;
 					world->far_list_pinned = world->settings->render.far_shadow_pinned;
 				}

@@ -412,6 +412,12 @@ typedef struct
 	// Its plants as their impostors (two triangles a tree, its picture from
 	// the sun's side) from so far from the eye on; below 0: their meshes
 	float far_shadow_impostor_meters;
+	// What is farther from the eye than its type's draw distance and so
+	// many meters casts no shadow in the far shadow map (the meters: for
+	// the way the eye goes until the map is drawn again; only when it is
+	// drawn a part a frame, far_shadow_draw_seconds); below 0: all do,
+	// however far
+	float far_shadow_beyond_meters;
 	// The far shadow map drawn again every so many seconds, whatever the
 	// sun did (to see what drawing it costs; 0: only when it must be)
 	float debug_far_shadow_every_seconds;

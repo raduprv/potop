@@ -210,6 +210,7 @@ typedef struct
 	vec3_t far_list_eye;
 	float far_list_small_meters;
 	float far_list_impostor_meters;
+	float far_list_beyond_meters;
 	bool far_list_no_plants;
 	bool far_list_pinned;
 	bool far_next_drawing;

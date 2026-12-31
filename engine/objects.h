@@ -448,6 +448,12 @@ typedef struct
 	// (render.far_shadow_impostor_meters; below 0: as their meshes)
 	float far_shadow_impostor_meters;
 	vec3_t far_shadow_eye;
+	// ...and nothing in it farther from far_shadow_eye than its own draw
+	// distance and far_shadow_beyond_meters (render.far_shadow_beyond_meters);
+	// false: all, however far (the whole map drawn at once: it is not
+	// drawn again as the eye goes)
+	bool far_shadow_limited;
+	float far_shadow_beyond_meters;
 	bool far_shadow_tell;              // the far map's draws written to the log, the next time they are begun (the console's farshadow)
 	bool far_shadow_impostors_drawn;   // the far pass's culling told them apart (objects_render_shadow draws them)
 	float far_shadow_small_meters;     // ...and always what is lower than this (stones, bushes: the near map has them)
