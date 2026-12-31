@@ -11,9 +11,9 @@ atlas =
 
 bark = data/textures/spruce_bark.png | data/textures/spruce_bark_normal.png | data/textures/spruce_bark_arm.png
 bark_meters = 1.5
-twig = plant_plans/twigs/spruce_bough_1.png
-twig = plant_plans/twigs/spruce_bough_2.png
-twig = plant_plans/twigs/spruce_bough_3.png
+twig = plant_plans/twigs/spruce_bough_1.png | 1024
+twig = plant_plans/twigs/spruce_bough_2.png | 1024
+twig = plant_plans/twigs/spruce_bough_3.png | 1024
 
 leaf_size = 0
 leaves_per_branch = -1
