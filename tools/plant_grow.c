@@ -21,19 +21,16 @@
 // The same seed grows the same plant; another seed, another of the kind.
 // The plant stands on the origin, its foot at 0, in meters, Y up.
 //
-// The leaves, sprigs, fronds, blades and heads all live in atlases shared
-// by every plant of the game: data/textures/conifers, broadleaved (trees,
-// bushes) and small_plants (the rest), each a .dds (BC7, a layer for each
-// part of the year that looks its own: engine/plant_atlas_file.h) with an
-// .ini that lists what is in which cell. A picture's months are pictures
-// of their own beside it (twig_m1.png .. twig_m12.png: a month shows its
-// own, or the latest one before it round the year), all of one size, cut
-// to one box so they lie on one another exactly. A leaf given here that is not in its atlas yet goes in
-// the first free cell that fits (square ones, and tall ones for long
-// leaves: see the .ini); one that is there already keeps its cell. The
-// atlases are made again from the .ini's list each time (so a line taken
-// out frees its cell, a source drawn again shows), and written only if
-// they changed. The objects name the atlases and the bark rather than
+// The leaves, sprigs, fronds, blades and heads all live in one atlas shared
+// by every plant of the game, and by what else is painted with pictures on
+// alpha: data/textures/pictures (picture_atlas.h). A picture's months are
+// pictures of their own beside it (twig_m1.png .. twig_m12.png: a month
+// shows its own, or the latest one before it round the year), all of one
+// size, cut to one box so they lie on one another exactly. A picture given
+// here that is not in the atlas yet goes in the first place that is free;
+// one that is there already keeps its own. The atlas's texture is put
+// together after the plants (plant_atlas_compose, tools/potop_atlas).
+// The objects name the atlas and the bark rather than
 // carry their pixels: the game loads each once for every plant, and again
 // when it is written while the game runs (so a plant made again shows at
 // once beside the open game).
@@ -52,11 +49,8 @@
 
 #include <stdarg.h>
 
-#include <pthread.h>
-
-#include "bc7enc/bc7enc.h"
-#include "plant_atlas_file.h"
 #include "mesh_simplify.h"
+#include "picture_atlas.h"
 #include "plant_grow.h"
 #include "stb_image.h"
 #include "stb_image_write.h"
@@ -157,7 +151,8 @@ typedef struct
 	const char *name;
 	const char *alias;                  // an older name for it
 	shape_t shape;
-	const char *atlas;
+	int cell;                           // its pictures' cells in the atlas: pixels a side (a long one's: half as wide)
+	bool long_cells;                    // all of them long ones (the conifers' sprays)
 	float height_meters;
 	// Trees
 	int stems;                          // trunks out of the ground (bushes have several)
@@ -294,11 +289,14 @@ typedef struct
 // Each kind is a species, roughly; trees take their twigs (or leaves) from
 // the options. A first guess at each, from how they grow: tune with the
 // options (--branches, --leaves-per-branch, --twig-scale, --branch-length)
+#define TREE_CELL 512
+#define SMALL_PLANT_CELL 256
+#define BOUGH_CELL 1024                 // whole boughs: always square
 static const plant_kind_t kinds[] =
 {
 	// Broadleaved
 	{
-		.name = "oak", .alias = "deciduous", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 11.0f, .stems = 1,
+		.name = "oak", .alias = "deciduous", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 11.0f, .stems = 1,
 		.stem_lean_degrees = 3.0f, .levels = 3, .trunk_radius_ratio = 0.03f, .taper = 0.35f, .bend = 0.18f, .crown_start = 0.3f,
 		.children = { 9, 7, 6 }, .length_ratio = { 0.6f, 0.45f, 0.4f }, .down_degrees = { 58.0f, 48.0f, 40.0f },
 		.down_spread_degrees = 14.0f, .reach = { 0.03f, 0.02f, 0.0f }, .child_radius_ratio = 0.6f, .crown = CROWN_ROUND,
@@ -310,7 +308,7 @@ static const plant_kind_t kinds[] =
 		.snow_sag = 0.030f,
 	},
 	{
-		.name = "birch", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 14.0f, .stems = 1, .stem_lean_degrees = 4.0f,
+		.name = "birch", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 14.0f, .stems = 1, .stem_lean_degrees = 4.0f,
 		.levels = 3, .trunk_radius_ratio = 0.016f, .taper = 0.3f, .bend = 0.15f, .crown_start = 0.35f,
 		.children = { 11, 8, 7 }, .length_ratio = { 0.42f, 0.5f, 0.55f }, .down_degrees = { 38.0f, 45.0f, 55.0f },
 		.down_spread_degrees = 10.0f, .reach = { 0.04f, -0.06f, -0.2f }, .child_radius_ratio = 0.55f, .crown = CROWN_ROUND,
@@ -325,7 +323,7 @@ static const plant_kind_t kinds[] =
 	// branches up and out, then spreading level; its twigs flat sprays
 	// layered to the light; a dense oval crown; copper brown in the autumn
 	{
-		.name = "beech", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 18.0f, .stems = 1, .stem_lean_degrees = 2.0f,
+		.name = "beech", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 18.0f, .stems = 1, .stem_lean_degrees = 2.0f,
 		.levels = 3, .trunk_radius_ratio = 0.022f, .taper = 0.35f, .bend = 0.12f, .crown_start = 0.32f,
 		.children = { 10, 7, 6 }, .length_ratio = { 0.5f, 0.5f, 0.45f }, .down_degrees = { 42.0f, 50.0f, 55.0f },
 		.down_spread_degrees = 12.0f, .reach = { 0.05f, -0.02f, -0.08f }, .child_radius_ratio = 0.55f, .crown = CROWN_ROUND,
@@ -337,7 +335,7 @@ static const plant_kind_t kinds[] =
 		.snow_sag = 0.030f,
 	},
 	{
-		.name = "willow", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 10.0f, .stems = 1, .stem_lean_degrees = 6.0f,
+		.name = "willow", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 10.0f, .stems = 1, .stem_lean_degrees = 6.0f,
 		.levels = 3, .trunk_radius_ratio = 0.035f, .taper = 0.4f, .bend = 0.2f, .crown_start = 0.28f,
 		.children = { 8, 7, 9 }, .length_ratio = { 0.6f, 0.5f, 0.8f }, .down_degrees = { 50.0f, 40.0f, 30.0f },
 		.down_spread_degrees = 12.0f, .reach = { 0.06f, -0.1f, -0.6f }, .child_radius_ratio = 0.55f, .crown = CROWN_ROUND,
@@ -351,7 +349,7 @@ static const plant_kind_t kinds[] =
 	{
 		// Salcie pletoasa: by the water, its thick limbs arch out and long thin
 		// whips hang from them almost to the ground, leafy all along
-		.name = "weeping_willow", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 11.0f, .stems = 1,
+		.name = "weeping_willow", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 11.0f, .stems = 1,
 		.stem_lean_degrees = 5.0f, .levels = 3, .trunk_radius_ratio = 0.04f, .taper = 0.15f, .bend = 0.15f, .crown_start = 0.25f,
 		.children = { 7, 6, 10 }, .length_ratio = { 0.55f, 0.55f, 1.6f }, .down_degrees = { 45.0f, 40.0f, 70.0f },
 		.down_spread_degrees = 12.0f, .reach = { 0.05f, -0.15f, -2.5f }, .child_radius_ratio = 0.5f, .crown = CROWN_ROUND,
@@ -365,7 +363,7 @@ static const plant_kind_t kinds[] =
 	{
 		// Salcie capatanata: cut back year after year, a short thick gnarled
 		// trunk with a knob for a head and a broom of straight shoots out of it
-		.name = "pollard_willow", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 3.0f, .stems = 1,
+		.name = "pollard_willow", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 3.0f, .stems = 1,
 		.stem_lean_degrees = 8.0f, .levels = 2, .trunk_radius_ratio = 0.1f, .taper = 0.85f, .bend = 0.2f, .crown_start = 0.84f,
 		.children = { 34, 10, 0 }, .length_ratio = { 1.0f, 0.22f, 0.0f }, .down_degrees = { 24.0f, 50.0f, 0.0f },
 		.down_spread_degrees = 14.0f, .reach = { 0.0f, 0.0f, 0.0f }, .child_radius_ratio = 0.05f, .crown = CROWN_COLUMN,
@@ -378,7 +376,7 @@ static const plant_kind_t kinds[] =
 		.snow_sag = 0.010f,
 	},
 	{
-		.name = "bush", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 1.8f, .stems = 6, .stem_lean_degrees = 28.0f,
+		.name = "bush", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 1.8f, .stems = 6, .stem_lean_degrees = 28.0f,
 		.levels = 2, .trunk_radius_ratio = 0.012f, .taper = 0.3f, .bend = 0.6f, .crown_start = 0.2f,
 		.children = { 6, 5, 0 }, .length_ratio = { 0.5f, 0.45f, 0.0f }, .down_degrees = { 40.0f, 40.0f, 0.0f },
 		.down_spread_degrees = 15.0f, .reach = { 0.1f, 0.05f, 0.0f }, .child_radius_ratio = 0.7f, .crown = CROWN_ROUND,
@@ -393,7 +391,7 @@ static const plant_kind_t kinds[] =
 	// bigger than the branch they stand for, so the crown closes
 	{
 		// Molid: a tall cone, the branches hang and turn up at their tips
-		.name = "spruce", .alias = "conifer", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 16.0f, .stems = 1,
+		.name = "spruce", .alias = "conifer", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 16.0f, .stems = 1,
 		.stem_lean_degrees = 1.0f, .levels = 2, .trunk_radius_ratio = 0.02f, .taper = 0.08f, .bend = 0.05f, .crown_start = 0.1f,
 		.children = { 50, 14, 0 }, .length_ratio = { 0.28f, 0.32f, 0.0f }, .down_degrees = { 98.0f, 62.0f, 0.0f },
 		.down_spread_degrees = 6.0f, .reach = { 0.05f, -0.12f, 0.0f }, .child_radius_ratio = 0.35f, .crown = CROWN_CONE,
@@ -406,7 +404,7 @@ static const plant_kind_t kinds[] =
 	},
 	{
 		// Brad: a cone, the branches level in tiers, the sprays flat
-		.name = "fir", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 15.0f, .stems = 1, .stem_lean_degrees = 1.0f,
+		.name = "fir", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 15.0f, .stems = 1, .stem_lean_degrees = 1.0f,
 		.levels = 2, .trunk_radius_ratio = 0.022f, .taper = 0.08f, .bend = 0.03f, .crown_start = 0.1f,
 		.children = { 45, 12, 0 }, .length_ratio = { 0.3f, 0.3f, 0.0f }, .down_degrees = { 88.0f, 60.0f, 0.0f },
 		.down_spread_degrees = 4.0f, .reach = { 0.02f, 0.0f, 0.0f }, .child_radius_ratio = 0.35f, .crown = CROWN_CONE,
@@ -422,7 +420,7 @@ static const plant_kind_t kinds[] =
 		// its boughs bent down and up again at their tips, their twigs
 		// hanging from them in curtains; the top ones short and reaching up.
 		// Its twig pictures: potop_twig's spruce_bough
-		.name = "norway_spruce", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 20.0f, .stems = 1, .stem_lean_degrees = 1.0f,
+		.name = "norway_spruce", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 20.0f, .stems = 1, .stem_lean_degrees = 1.0f,
 		.levels = 1, .trunk_radius_ratio = 0.0135f, .taper = 0.15f, .trunk_taper = 0.06f, .bend = 0.05f, .crown_start = 0.08f,
 		.children = { 190, 0, 0 }, .length_ratio = { 0.205f, 0.0f, 0.0f }, .down_degrees = { 96.0f, 0.0f, 0.0f },
 		.down_spread_degrees = 9.0f, .reach = { 0.0f, 0.0f, 0.0f }, .child_radius_ratio = 0.3f, .crown = CROWN_SPIRE,
@@ -438,7 +436,7 @@ static const plant_kind_t kinds[] =
 		// Brad of whole boughs: the fir's tiers, each bough out of the trunk
 		// one picture of a whole bough seen from above (and one under it,
 		// add_branch_card), its own atlas of big squares
-		.name = "fir_squares", .shape = SHAPE_TREE, .atlas = "fir_branches", .height_meters = 15.0f, .stems = 1, .stem_lean_degrees = 1.0f,
+		.name = "fir_squares", .shape = SHAPE_TREE, .cell = BOUGH_CELL, .height_meters = 15.0f, .stems = 1, .stem_lean_degrees = 1.0f,
 		.levels = 1, .trunk_radius_ratio = 0.022f, .taper = 0.08f, .bend = 0.03f, .crown_start = 0.1f,
 		.children = { 90, 0, 0 }, .length_ratio = { 0.24f, 0.0f, 0.0f }, .down_degrees = { 88.0f, 0.0f, 0.0f },
 		.down_spread_degrees = 4.0f, .reach = { 0.02f, 0.0f, 0.0f }, .child_radius_ratio = 0.35f, .crown = CROWN_CONE,
@@ -451,7 +449,7 @@ static const plant_kind_t kinds[] =
 	},
 	{
 		// Pin: a long bare trunk, a high crown of few long branches reaching up
-		.name = "pine", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 18.0f, .stems = 1, .stem_lean_degrees = 5.0f,
+		.name = "pine", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 18.0f, .stems = 1, .stem_lean_degrees = 5.0f,
 		.levels = 2, .trunk_radius_ratio = 0.022f, .taper = 0.15f, .bend = 0.15f, .crown_start = 0.55f,
 		.children = { 16, 9, 0 }, .length_ratio = { 0.32f, 0.45f, 0.0f }, .down_degrees = { 62.0f, 50.0f, 0.0f },
 		.down_spread_degrees = 12.0f, .reach = { 0.1f, 0.08f, 0.0f }, .child_radius_ratio = 0.45f, .crown = CROWN_DOME,
@@ -468,7 +466,7 @@ static const plant_kind_t kinds[] =
 		// crown in its top third, irregular, rounded to flat on top, of few
 		// thick crooked branches reaching out and up, their needles in tufts
 		// at their ends (the branches bare towards the trunk)
-		.name = "scots_pine", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 20.0f, .stems = 1, .stem_lean_degrees = 2.0f,
+		.name = "scots_pine", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 20.0f, .stems = 1, .stem_lean_degrees = 2.0f,
 		.levels = 2, .trunk_radius_ratio = 0.026f, .taper = 0.2f, .trunk_taper = 0.12f, .bend = 0.1f, .crown_start = 0.6f,
 		.children = { 11, 7, 0 }, .length_ratio = { 0.42f, 0.45f, 0.0f }, .down_degrees = { 72.0f, 45.0f, 0.0f },
 		.down_spread_degrees = 18.0f, .reach = { 0.07f, 0.12f, 0.0f }, .child_radius_ratio = 0.5f, .crown = CROWN_DOME,
@@ -486,7 +484,7 @@ static const plant_kind_t kinds[] =
 		// limbs reaching up and out, their branches arching over, the finest
 		// hanging in curtains of feathery sprays; broad, open, irregular; a
 		// conifer that turns rust in the autumn and drops its needles
-		.name = "bald_cypress", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 24.0f, .stems = 1, .stem_lean_degrees = 3.0f,
+		.name = "bald_cypress", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 24.0f, .stems = 1, .stem_lean_degrees = 3.0f,
 		.levels = 3, .trunk_radius_ratio = 0.035f, .taper = 0.25f, .trunk_taper = 0.08f, .bend = 0.12f, .crown_start = 0.38f,
 		.children = { 11, 9, 13 }, .length_ratio = { 0.45f, 0.5f, 0.8f }, .down_degrees = { 50.0f, 50.0f, 65.0f },
 		.down_spread_degrees = 14.0f, .reach = { -0.02f, -0.15f, -0.9f }, .child_radius_ratio = 0.62f, .crown = CROWN_ROUND,
@@ -500,7 +498,7 @@ static const plant_kind_t kinds[] =
 	},
 	{
 		// Tuia: a narrow column, many short branches pointing up
-		.name = "thuja", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 5.0f, .stems = 1, .stem_lean_degrees = 1.0f,
+		.name = "thuja", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 5.0f, .stems = 1, .stem_lean_degrees = 1.0f,
 		.levels = 2, .trunk_radius_ratio = 0.02f, .taper = 0.1f, .bend = 0.08f, .crown_start = 0.04f,
 		.children = { 60, 10, 0 }, .length_ratio = { 0.18f, 0.5f, 0.0f }, .down_degrees = { 35.0f, 30.0f, 0.0f },
 		.down_spread_degrees = 8.0f, .reach = { 0.15f, 0.05f, 0.0f }, .child_radius_ratio = 0.4f, .crown = CROWN_COLUMN,
@@ -513,7 +511,7 @@ static const plant_kind_t kinds[] =
 	},
 	{
 		// Ienupar: a few stems out of the ground, a dense narrow shrub
-		.name = "juniper", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 3.0f, .stems = 5, .stem_lean_degrees = 12.0f,
+		.name = "juniper", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 3.0f, .stems = 5, .stem_lean_degrees = 12.0f,
 		.levels = 2, .trunk_radius_ratio = 0.015f, .taper = 0.2f, .bend = 0.25f, .crown_start = 0.06f,
 		.children = { 24, 8, 0 }, .length_ratio = { 0.25f, 0.45f, 0.0f }, .down_degrees = { 45.0f, 45.0f, 0.0f },
 		.down_spread_degrees = 12.0f, .reach = { 0.12f, 0.05f, 0.0f }, .child_radius_ratio = 0.5f, .crown = CROWN_COLUMN,
@@ -531,7 +529,7 @@ static const plant_kind_t kinds[] =
 		// out of them along the ground, their tips lifting a little;
 		// foliage all along: a mat a few meters across, ankle high.
 		// height_meters is the stems' length (the mat's reach out)
-		.name = "creeping", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 2.2f, .stems = 11, .stem_lean_degrees = 64.0f,
+		.name = "creeping", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 2.2f, .stems = 11, .stem_lean_degrees = 64.0f,
 		.sprawl = true,
 		.levels = 2, .trunk_radius_ratio = 0.008f, .taper = 0.35f, .bend = 0.45f, .crown_start = 0.04f,
 		.children = { 16, 6, 0 }, .length_ratio = { 0.32f, 0.4f, 0.0f }, .down_degrees = { 70.0f, 55.0f, 0.0f },
@@ -547,7 +545,7 @@ static const plant_kind_t kinds[] =
 		// Jneapan (mountain pine, Pinus mugo): many crooked stems out of
 		// the ground, lying out low and turning up, few branches, the
 		// needles in brushes at their ends: a low dome on the rocks
-		.name = "mountain_pine", .shape = SHAPE_TREE, .atlas = "conifers", .height_meters = 1.6f, .stems = 8, .stem_lean_degrees = 66.0f, .sprawl = true,
+		.name = "mountain_pine", .shape = SHAPE_TREE, .cell = TREE_CELL, .long_cells = true, .height_meters = 1.6f, .stems = 8, .stem_lean_degrees = 66.0f, .sprawl = true,
 		.levels = 2, .trunk_radius_ratio = 0.03f, .taper = 0.3f, .bend = 0.55f, .crown_start = 0.3f,
 		.children = { 10, 4, 0 }, .length_ratio = { 0.34f, 0.45f, 0.0f }, .down_degrees = { 25.0f, 25.0f, 0.0f },
 		.down_spread_degrees = 10.0f, .reach = { 0.25f, 0.15f, 0.0f }, .child_radius_ratio = 0.55f, .crown = CROWN_DOME,
@@ -561,7 +559,7 @@ static const plant_kind_t kinds[] =
 	// Fruit trees of the plum's family (Prunus)
 	{
 		// Cires: tall, a leader up the middle, the branches in tiers, reaching up
-		.name = "cherry", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 9.0f, .stems = 1, .stem_lean_degrees = 3.0f,
+		.name = "cherry", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 9.0f, .stems = 1, .stem_lean_degrees = 3.0f,
 		.levels = 3, .trunk_radius_ratio = 0.028f, .taper = 0.35f, .bend = 0.14f, .crown_start = 0.3f,
 		.children = { 8, 6, 6 }, .length_ratio = { 0.5f, 0.5f, 0.4f }, .down_degrees = { 42.0f, 45.0f, 45.0f },
 		.down_spread_degrees = 10.0f, .reach = { 0.05f, 0.02f, 0.0f }, .child_radius_ratio = 0.6f, .crown = CROWN_ROUND,
@@ -574,7 +572,7 @@ static const plant_kind_t kinds[] =
 	},
 	{
 		// Prun, corcodus: lower, round and dense, thin tangled branches, often two or three stems
-		.name = "plum", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 5.5f, .stems = 2, .stem_lean_degrees = 14.0f,
+		.name = "plum", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 5.5f, .stems = 2, .stem_lean_degrees = 14.0f,
 		.levels = 3, .trunk_radius_ratio = 0.03f, .taper = 0.3f, .bend = 0.3f, .crown_start = 0.25f,
 		.children = { 7, 7, 6 }, .length_ratio = { 0.6f, 0.5f, 0.45f }, .down_degrees = { 48.0f, 50.0f, 45.0f },
 		.down_spread_degrees = 18.0f, .reach = { 0.04f, 0.02f, 0.0f }, .child_radius_ratio = 0.6f, .crown = CROWN_ROUND,
@@ -587,7 +585,7 @@ static const plant_kind_t kinds[] =
 	},
 	{
 		// Visin: small and dense, its thin branches hanging
-		.name = "sour_cherry", .shape = SHAPE_TREE, .atlas = "broadleaved", .height_meters = 4.0f, .stems = 1, .stem_lean_degrees = 6.0f,
+		.name = "sour_cherry", .shape = SHAPE_TREE, .cell = TREE_CELL, .height_meters = 4.0f, .stems = 1, .stem_lean_degrees = 6.0f,
 		.levels = 3, .trunk_radius_ratio = 0.03f, .taper = 0.3f, .bend = 0.25f, .crown_start = 0.25f,
 		.children = { 8, 7, 7 }, .length_ratio = { 0.6f, 0.55f, 0.5f }, .down_degrees = { 55.0f, 50.0f, 45.0f },
 		.down_spread_degrees = 15.0f, .reach = { 0.0f, -0.08f, -0.25f }, .child_radius_ratio = 0.55f, .crown = CROWN_ROUND,
@@ -599,24 +597,24 @@ static const plant_kind_t kinds[] =
 		.snow_sag = 0.040f,
 	},
 	// Small plants
-	{ .name = "tuft", .shape = SHAPE_TUFT, .atlas = "small_plants", .height_meters = 0.35f, .leaf_size = 0.35f, .parts = 7,
+	{ .name = "tuft", .shape = SHAPE_TUFT, .cell = SMALL_PLANT_CELL, .height_meters = 0.35f, .leaf_size = 0.35f, .parts = 7,
 		.tips = 0.2f, .autumn_colors = { { 0.70f, 0.60f, 0.30f }, { 0.58f, 0.48f, 0.24f } }, .autumn = 0.7f },
-	{ .name = "rosette", .shape = SHAPE_ROSETTE, .atlas = "small_plants", .height_meters = 0.3f, .leaf_size = 0.14f, .parts = 9 },
-	{ .name = "fern", .shape = SHAPE_FERN, .atlas = "small_plants", .height_meters = 0.8f, .leaf_size = 0.75f, .parts = 11,
+	{ .name = "rosette", .shape = SHAPE_ROSETTE, .cell = SMALL_PLANT_CELL, .height_meters = 0.3f, .leaf_size = 0.14f, .parts = 9 },
+	{ .name = "fern", .shape = SHAPE_FERN, .cell = SMALL_PLANT_CELL, .height_meters = 0.8f, .leaf_size = 0.75f, .parts = 11,
 		.tips = 0.2f, .autumn_colors = { { 0.62f, 0.38f, 0.14f }, { 0.50f, 0.30f, 0.12f } }, .autumn = 0.9f },
-	{ .name = "flower", .shape = SHAPE_FLOWER, .atlas = "small_plants", .height_meters = 0.45f, .leaf_size = 0.07f, .parts = 3 },
+	{ .name = "flower", .shape = SHAPE_FLOWER, .cell = SMALL_PLANT_CELL, .height_meters = 0.45f, .leaf_size = 0.07f, .parts = 3 },
 	// Mushrooms: a stem and a cap, as the recipe shapes them (see grow_mushroom)
-	{ .name = "mushroom", .shape = SHAPE_MUSHROOM, .atlas = "small_plants", .height_meters = 0.15f, .leaf_size = 0.15f, .parts = 1 },
+	{ .name = "mushroom", .shape = SHAPE_MUSHROOM, .cell = SMALL_PLANT_CELL, .height_meters = 0.15f, .leaf_size = 0.15f, .parts = 1 },
 	// Stumps: no leaves, as the recipe shapes them (see grow_stump)
-	{ .name = "stump", .shape = SHAPE_STUMP, .atlas = "small_plants", .height_meters = 0.45f, .leaf_size = 0.5f, .parts = 1, .moss = 0.6f },
+	{ .name = "stump", .shape = SHAPE_STUMP, .cell = SMALL_PLANT_CELL, .height_meters = 0.45f, .leaf_size = 0.5f, .parts = 1, .moss = 0.6f },
 	// Logs: fallen trunks, as the recipe shapes them (see grow_log)
-	{ .name = "log", .shape = SHAPE_LOG, .atlas = "small_plants", .height_meters = 0.45f, .leaf_size = 0.5f, .parts = 1, .moss = 0.7f },
+	{ .name = "log", .shape = SHAPE_LOG, .cell = SMALL_PLANT_CELL, .height_meters = 0.45f, .leaf_size = 0.5f, .parts = 1, .moss = 0.7f },
 	// Cacti: ribbed columns, barrels, pads or joints, as the recipe shapes
 	// them (see grow_cactus)
-	{ .name = "cactus", .shape = SHAPE_CACTUS, .atlas = "small_plants", .height_meters = 1.0f, .leaf_size = 0.05f, .parts = 1 },
+	{ .name = "cactus", .shape = SHAPE_CACTUS, .cell = SMALL_PLANT_CELL, .height_meters = 1.0f, .leaf_size = 0.05f, .parts = 1 },
 	// A palm: its trunk, its crown of fronds (the leaf pictures, the leaf
 	// size their length) (see grow_palm)
-	{ .name = "palm", .shape = SHAPE_PALM, .atlas = "broadleaved", .height_meters = 10.0f, .leaf_size = 4.0f, .parts = 1 },
+	{ .name = "palm", .shape = SHAPE_PALM, .cell = TREE_CELL, .height_meters = 10.0f, .leaf_size = 4.0f, .parts = 1 },
 };
 
 // ---------------------------------------------------------------------------
@@ -732,219 +730,13 @@ static uint8_t *read_file(const char *path, size_t *size_out)
 // An image as RGBA8 (NULL, after saying why)
 static uint8_t *load_image(const char *path, int *width_out, int *height_out)
 {
-	size_t size = 0;
-	uint8_t *bytes = read_file(path, &size);
-	int channels = 0;
-	uint8_t *pixels;
+	uint8_t *pixels = picture_load(path, width_out, height_out);
 
-	if (bytes == NULL)
-	{
-		plant_error("Cannot read '%s'\n", path);
-		return NULL;
-	}
-	pixels = stbi_load_from_memory(bytes, (int)size, width_out, height_out, &channels, 4);
-	free(bytes);
 	if (pixels == NULL)
 	{
-		plant_error("Cannot decode '%s' (PNG and JPEG are read): %s\n", path, stbi_failure_reason());
+		plant_error("%s\n", picture_atlas_last_error());
 	}
 	return pixels;
-}
-
-// What of a picture is there (alpha above a trace): its box, x, y, width,
-// height (the whole picture if nothing is), and where its stem is across
-// that box (0..1 from the left): the middle of what is there in the
-// bottom few rows. Pictures come with empty borders, and a stem off the
-// middle; cut to the box, nothing of the atlas goes to the borders, and the
-// card is put down with its stem (not its middle) on the branch
-static void picture_box(const uint8_t *picture, int width, int height, int box_out[4], float *anchor_out)
-{
-	const uint8_t threshold = 8;
-	int left = width;
-	int right = -1;
-	int top = height;
-	int bottom = -1;
-	int bottom_rows;
-	double stem_sum = 0.0;
-	double stem_weight = 0.0;
-
-	for (int y = 0; y < height; y++)
-	{
-		for (int x = 0; x < width; x++)
-		{
-			if (picture[((size_t)y * (size_t)width + (size_t)x) * 4 + 3] > threshold)
-			{
-				left = x < left ? x : left;
-				right = x > right ? x : right;
-				top = y < top ? y : top;
-				bottom = y > bottom ? y : bottom;
-			}
-		}
-	}
-	if (right < 0)
-	{
-		box_out[0] = 0;
-		box_out[1] = 0;
-		box_out[2] = width;
-		box_out[3] = height;
-		*anchor_out = 0.5f;
-		return;
-	}
-	box_out[0] = left;
-	box_out[1] = top;
-	box_out[2] = right - left + 1;
-	box_out[3] = bottom - top + 1;
-	// The stem: the bottom 3% of what is there, weighed by alpha
-	bottom_rows = box_out[3] * 3 / 100 > 2 ? box_out[3] * 3 / 100 : 2;
-	for (int y = bottom - bottom_rows + 1; y <= bottom; y++)
-	{
-		for (int x = left; x <= right; x++)
-		{
-			float alpha = (float)picture[((size_t)y * (size_t)width + (size_t)x) * 4 + 3];
-
-			stem_sum += ((double)(x - left) + 0.5) * alpha;
-			stem_weight += alpha;
-		}
-	}
-	*anchor_out = stem_weight > 0.0 ? (float)(stem_sum / stem_weight / (double)box_out[2]) : 0.5f;
-}
-
-// A box of a picture as a picture of its own (freed with free)
-static uint8_t *picture_crop(const uint8_t *picture, int width, const int box[4])
-{
-	uint8_t *cropped = checked_realloc(NULL, (size_t)box[2] * (size_t)box[3] * 4);
-
-	for (int y = 0; y < box[3]; y++)
-	{
-		memcpy(&cropped[(size_t)y * (size_t)box[2] * 4], &picture[((size_t)(box[1] + y) * (size_t)width + (size_t)box[0]) * 4],
-			(size_t)box[2] * 4);
-	}
-	return cropped;
-}
-
-// ---------------------------------------------------------------------------
-// The atlases
-
-typedef enum
-{
-	CELL_SQUARE,
-	CELL_TALL,
-	CELL_SMALL,                         // small squares: little flowers' heads and leaves
-	CELL_LARGE                          // large squares: what is seen close up (a stump's end, a sunflower's head)
-} cell_shape_t;
-
-#define CELL_SHAPES 4
-
-static const char *cell_shape_name(cell_shape_t shape)
-{
-	return shape == CELL_SQUARE ? "square" : (shape == CELL_TALL ? "tall" : (shape == CELL_SMALL ? "small" : "large"));
-}
-
-#define MAX_CELLS 1024
-
-typedef struct
-{
-	char color[PATH_LENGTH];            // the source picture, as given
-	char months[12][PATH_LENGTH];       // a month's own, chosen by hand (empty: found by name)
-} cell_sources_t;
-
-typedef struct
-{
-	char name[64];
-	char ini_path[PATH_LENGTH];
-	char data_directory[PATH_LENGTH];
-	int size;                           // pixels a side
-	int square;                         // square cells: pixels a side
-	int tall_width;                     // tall cells
-	int tall_height;
-	int tall_rows;                      // rows of tall cells at the bottom
-	int small;                          // small square cells: pixels a side
-	int small_rows;                     // rows of them, above the tall ones
-	int large;                          // large square cells: pixels a side
-	int large_rows;                     // rows of them, above the small ones
-	char file_name[PATH_LENGTH];        // relative to data/ (engine/plant_atlas_file.h)
-	bool used[CELL_SHAPES][MAX_CELLS];
-	bool absent[CELL_SHAPES][MAX_CELLS];   // its picture is not there: the cell left empty (plant_atlas_missing_allowed)
-	cell_sources_t cells[CELL_SHAPES][MAX_CELLS];
-	// Where each cell's picture went (pixels in the atlas): x, y, width, height
-	int placed[CELL_SHAPES][MAX_CELLS][4];
-	// Where its stem is across it (0..1 of its width, from the left)
-	float anchor[CELL_SHAPES][MAX_CELLS];
-	// Its pixels, once built (atlas_build): RGBA8, size x size
-	uint8_t *pixels;
-	// The cell (of the same shape) each cell shows each month (January
-	// first): its months' own pictures, or itself
-	int month_cells[CELL_SHAPES][MAX_CELLS][12];
-} atlas_t;
-
-static int cell_count(const atlas_t *atlas, cell_shape_t shape)
-{
-	int tall_band = atlas->tall_rows * atlas->tall_height;
-	int small_band = atlas->small_rows * atlas->small;
-	int large_band = atlas->large_rows * atlas->large;
-	int count;
-
-	if (shape == CELL_SQUARE)
-	{
-		count = (atlas->size / atlas->square) * ((atlas->size - tall_band - small_band - large_band) / atlas->square);
-	}
-	else if (shape == CELL_TALL)
-	{
-		count = (atlas->size / atlas->tall_width) * atlas->tall_rows;
-	}
-	else if (shape == CELL_SMALL)
-	{
-		count = atlas->small > 0 ? (atlas->size / atlas->small) * atlas->small_rows : 0;
-	}
-	else
-	{
-		count = atlas->large > 0 ? (atlas->size / atlas->large) * atlas->large_rows : 0;
-	}
-	return count < MAX_CELLS ? count : MAX_CELLS;
-}
-
-// A cell's rectangle in the atlas: x, y, width, height. From the top: the
-// squares, the large ones, the small ones, the tall ones (the large ones
-// taken off the squares' last rows: the squares before stay where they are)
-static void cell_rectangle(const atlas_t *atlas, cell_shape_t shape, int index, int out[4])
-{
-	if (shape == CELL_SQUARE)
-	{
-		int across = atlas->size / atlas->square;
-
-		out[0] = (index % across) * atlas->square;
-		out[1] = (index / across) * atlas->square;
-		out[2] = atlas->square;
-		out[3] = atlas->square;
-	}
-	else if (shape == CELL_TALL)
-	{
-		int across = atlas->size / atlas->tall_width;
-
-		out[0] = (index % across) * atlas->tall_width;
-		out[1] = atlas->size - atlas->tall_rows * atlas->tall_height + (index / across) * atlas->tall_height;
-		out[2] = atlas->tall_width;
-		out[3] = atlas->tall_height;
-	}
-	else if (shape == CELL_SMALL)
-	{
-		int across = atlas->size / atlas->small;
-
-		out[0] = (index % across) * atlas->small;
-		out[1] = atlas->size - atlas->tall_rows * atlas->tall_height - atlas->small_rows * atlas->small + (index / across) * atlas->small;
-		out[2] = atlas->small;
-		out[3] = atlas->small;
-	}
-	else
-	{
-		int across = atlas->size / atlas->large;
-
-		out[0] = (index % across) * atlas->large;
-		out[1] = atlas->size - atlas->tall_rows * atlas->tall_height - atlas->small_rows * atlas->small - atlas->large_rows * atlas->large
-			+ (index / across) * atlas->large;
-		out[2] = atlas->large;
-		out[3] = atlas->large;
-	}
 }
 
 static char *trimmed(char *text)
@@ -963,1006 +755,6 @@ static char *trimmed(char *text)
 	return text;
 }
 
-static bool file_exists(const char *path)
-{
-	FILE *file = fopen(path, "rb");
-
-	if (file == NULL)
-	{
-		return false;
-	}
-	fclose(file);
-	return true;
-}
-
-// A month (1..12) written as at the end of a picture's name: "_m3" (0 if
-// it is not one)
-static int month_of_suffix(const char *suffix)
-{
-	int month;
-
-	if (suffix[0] != '_' || suffix[1] != 'm' || suffix[2] < '0' || suffix[2] > '9')
-	{
-		return 0;
-	}
-	if (suffix[3] != '\0' && (suffix[3] < '0' || suffix[3] > '9' || suffix[4] != '\0'))
-	{
-		return 0;
-	}
-	month = atoi(suffix + 2);
-	return month >= 1 && month <= 12 ? month : 0;
-}
-
-// A picture's name without its extension and its month (twig_m3.png:
-// twig), and its extension (.png)
-static void picture_stem(const char *path, char *stem_out, size_t stem_size, char *extension_out, size_t extension_size)
-{
-	const char *slash = strrchr(path, '/');
-	const char *dot = strrchr(path, '.');
-	size_t length;
-	char *underscore;
-
-	if (dot == NULL || (slash != NULL && dot < slash))
-	{
-		dot = path + strlen(path);
-	}
-	length = (size_t)(dot - path);
-	length = length < stem_size ? length : stem_size - 1;
-	memcpy(stem_out, path, length);
-	stem_out[length] = '\0';
-	snprintf(extension_out, extension_size, "%s", dot);
-	underscore = strrchr(stem_out, '_');
-	if (underscore != NULL && month_of_suffix(underscore) > 0)
-	{
-		*underscore = '\0';
-	}
-}
-
-// What a picture shows each month (January first): a month's own (chosen
-// by hand, or found beside it by name); a month without: the picture
-// itself if it is a plain one (twig.png: what the months without their own
-// show), else (twig_m3.png) the latest one before it round the year
-static void resolve_months(const char *color, const char chosen[12][PATH_LENGTH], char sources_out[12][PATH_LENGTH], bool own_out[12])
-{
-	char stem[PATH_LENGTH];
-	char extension[32];
-	int own_count = 0;
-	bool plain;
-
-	picture_stem(color, stem, sizeof(stem), extension, sizeof(extension));
-	// (no month at the end of its name)
-	plain = strlen(color) == strlen(stem) + strlen(extension);
-	for (int m = 0; m < 12; m++)
-	{
-		char candidate[PATH_LENGTH + 48];
-
-		own_out[m] = false;
-		sources_out[m][0] = '\0';
-		if (chosen != NULL && chosen[m][0] != '\0')
-		{
-			snprintf(sources_out[m], PATH_LENGTH, "%s", chosen[m]);
-			own_out[m] = true;
-		}
-		else
-		{
-			snprintf(candidate, sizeof(candidate), "%s_m%d%s", stem, m + 1, extension);
-			if (file_exists(candidate))
-			{
-				snprintf(sources_out[m], PATH_LENGTH, "%s", candidate);
-				own_out[m] = true;
-			}
-		}
-		own_count += own_out[m] ? 1 : 0;
-	}
-	for (int m = 0; m < 12; m++)
-	{
-		if (own_out[m])
-		{
-			continue;
-		}
-		if (own_count == 0 || plain)
-		{
-			snprintf(sources_out[m], PATH_LENGTH, "%s", color);
-			continue;
-		}
-		for (int back = 1; back < 12; back++)
-		{
-			int before = (m - back + 12) % 12;
-
-			if (own_out[before])
-			{
-				snprintf(sources_out[m], PATH_LENGTH, "%s", sources_out[before]);
-				break;
-			}
-		}
-	}
-}
-
-// The .ini (made with the defaults if there is none)
-static bool atlas_open(atlas_t *atlas, const char *name, const char *data_directory)
-{
-	size_t size = 0;
-	char *text;
-	bool small_given = false;
-
-	memset(atlas, 0, sizeof(*atlas));
-	snprintf(atlas->name, sizeof(atlas->name), "%s", name);
-	snprintf(atlas->data_directory, sizeof(atlas->data_directory), "%s", data_directory);
-	snprintf(atlas->ini_path, sizeof(atlas->ini_path), "%s/textures/%s.ini", data_directory, name);
-	atlas->size = 4096;
-	atlas->square = strcmp(name, "small_plants") == 0 ? 256 : 512;
-	atlas->tall_width = atlas->square / 2;
-	atlas->tall_height = atlas->square;
-	atlas->tall_rows = strcmp(name, "small_plants") == 0 ? 2 : 1;
-	// The small plants' little ones (flowers' heads, mushrooms) in small
-	// squares of their own
-	atlas->small = 128;
-	atlas->small_rows = strcmp(name, "small_plants") == 0 ? 4 : 0;
-	// And a row of large ones, for what is seen close up
-	atlas->large = 512;
-	atlas->large_rows = strcmp(name, "small_plants") == 0 ? 1 : 0;
-	// The conifers' sprays are all long: tall cells only
-	if (strcmp(name, "conifers") == 0)
-	{
-		atlas->tall_rows = atlas->size / atlas->tall_height;
-	}
-	// Whole boughs (fir_squares): a few big squares
-	if (strcmp(name, "fir_branches") == 0)
-	{
-		atlas->size = 2048;
-		atlas->square = 1024;
-		atlas->tall_width = 512;
-		atlas->tall_height = 1024;
-		atlas->tall_rows = 0;
-	}
-	snprintf(atlas->file_name, sizeof(atlas->file_name), "textures/%s.dds", name);
-	text = (char *)read_file(atlas->ini_path, &size);
-	if (text == NULL)
-	{
-		return true;
-	}
-	for (char *line = strtok(text, "\n"); line != NULL; line = strtok(NULL, "\n"))
-	{
-		char *comment = strchr(line, ';');
-		char *equals;
-		char *key;
-		char *value;
-		int index;
-
-		if (comment != NULL)
-		{
-			*comment = '\0';
-		}
-		equals = strchr(line, '=');
-		if (equals == NULL)
-		{
-			continue;
-		}
-		*equals = '\0';
-		key = trimmed(line);
-		value = trimmed(equals + 1);
-		if (strcmp(key, "size") == 0)
-		{
-			atlas->size = atoi(value);
-		}
-		else if (strcmp(key, "square") == 0)
-		{
-			atlas->square = atoi(value);
-		}
-		else if (strcmp(key, "tall") == 0)
-		{
-			sscanf(value, "%dx%d", &atlas->tall_width, &atlas->tall_height);
-		}
-		else if (strcmp(key, "tall_rows") == 0)
-		{
-			atlas->tall_rows = atoi(value);
-		}
-		else if (strcmp(key, "small") == 0)
-		{
-			atlas->small = atoi(value);
-		}
-		else if (strcmp(key, "small_rows") == 0)
-		{
-			atlas->small_rows = atoi(value);
-			small_given = true;
-		}
-		else if (strcmp(key, "large") == 0)
-		{
-			atlas->large = atoi(value);
-		}
-		else if (strcmp(key, "large_rows") == 0)
-		{
-			atlas->large_rows = atoi(value);
-		}
-		else if (strcmp(key, "file") == 0)
-		{
-			snprintf(atlas->file_name, sizeof(atlas->file_name), "%s", value);
-		}
-		else if ((sscanf(key, "square%d", &index) == 1 || sscanf(key, "tall%d", &index) == 1 || sscanf(key, "small%d", &index) == 1
-				|| sscanf(key, "large%d", &index) == 1)
-			&& index >= 0 && index < MAX_CELLS && value[0] != '\0')
-		{
-			// Its picture, then | m<month> = <picture> for each chosen by hand
-			// (anything else after a | is left out: the maps of before)
-			cell_shape_t shape = strncmp(key, "square", 6) == 0 ? CELL_SQUARE
-				: (strncmp(key, "tall", 4) == 0 ? CELL_TALL : (strncmp(key, "small", 5) == 0 ? CELL_SMALL : CELL_LARGE));
-			cell_sources_t *cell = &atlas->cells[shape][index];
-			char *part = value;
-			bool first = true;
-
-			memset(cell, 0, sizeof(*cell));
-			while (part != NULL)
-			{
-				char *bar = strchr(part, '|');
-				char *field;
-
-				if (bar != NULL)
-				{
-					*bar = '\0';
-				}
-				field = trimmed(part);
-				if (first)
-				{
-					snprintf(cell->color, sizeof(cell->color), "%s", field);
-				}
-				else
-				{
-					int month = 0;
-					char *month_equals = strchr(field, '=');
-
-					if (month_equals != NULL && field[0] == 'm' && sscanf(field + 1, "%d", &month) == 1 && month >= 1 && month <= 12)
-					{
-						snprintf(cell->months[month - 1], PATH_LENGTH, "%s", trimmed(month_equals + 1));
-					}
-				}
-				first = false;
-				part = bar != NULL ? bar + 1 : NULL;
-			}
-			atlas->used[shape][index] = cell->color[0] != '\0';
-		}
-	}
-	free(text);
-	// An atlas made before there were small cells: none (its squares stay
-	// where they are)
-	if (!small_given)
-	{
-		atlas->small_rows = 0;
-	}
-	if (atlas->size < 64 || atlas->square < 16 || atlas->tall_width < 8 || atlas->tall_height < 16 || atlas->tall_rows < 0
-		|| atlas->small_rows < 0 || (atlas->small_rows > 0 && atlas->small < 8)
-		|| atlas->large_rows < 0 || (atlas->large_rows > 0 && atlas->large < 8)
-		|| atlas->tall_rows * atlas->tall_height + atlas->small_rows * atlas->small + atlas->large_rows * atlas->large > atlas->size)
-	{
-		plant_error("'%s': the size and the cells do not fit together\n", atlas->ini_path);
-		return false;
-	}
-	// (the large cells come off the squares' last rows: none of those may
-	// be taken)
-	for (int i = cell_count(atlas, CELL_SQUARE); i < MAX_CELLS; i++)
-	{
-		if (atlas->used[CELL_SQUARE][i])
-		{
-			plant_error("'%s': square%d lies where the large cells are; set large_rows lower\n", atlas->ini_path, i);
-			return false;
-		}
-	}
-	return true;
-}
-
-static bool atlas_save(const atlas_t *atlas)
-{
-	FILE *file = fopen(atlas->ini_path, "w");
-
-	if (file == NULL)
-	{
-		plant_error("Cannot write '%s'\n", atlas->ini_path);
-		return false;
-	}
-	fprintf(file, "; The %s atlas, kept by tools/potop_plant: what is in which cell.\n", atlas->name);
-	fprintf(file, "; A cell: its picture, then | m<month> = <picture> for a month's own chosen\n");
-	fprintf(file, "; by hand (those named <picture>_m1 .. _m12 beside it are found anyway).\n");
-	fprintf(file, "; Take a line out to free its cell; the atlas is made again at the next run.\n");
-	fprintf(file, "; Changing the size or the cells moves everything: the plants made before\n");
-	fprintf(file, "; then show the wrong pictures until they are made again.\n\n");
-	fprintf(file, "size = %d\nsquare = %d\ntall = %dx%d\ntall_rows = %d\n", atlas->size, atlas->square, atlas->tall_width,
-		atlas->tall_height, atlas->tall_rows);
-	fprintf(file, "small = %d\nsmall_rows = %d\n", atlas->small, atlas->small_rows);
-	fprintf(file, "large = %d\nlarge_rows = %d\n", atlas->large, atlas->large_rows);
-	fprintf(file, "file = %s\n\n", atlas->file_name);
-	for (int shape = 0; shape < CELL_SHAPES; shape++)
-	{
-		for (int i = 0; i < cell_count(atlas, (cell_shape_t)shape); i++)
-		{
-			const cell_sources_t *cell = &atlas->cells[shape][i];
-
-			if (!atlas->used[shape][i])
-			{
-				continue;
-			}
-			fprintf(file, "%s%d = %s", cell_shape_name((cell_shape_t)shape), i, cell->color);
-			for (int m = 0; m < 12; m++)
-			{
-				if (cell->months[m][0] != '\0')
-				{
-					fprintf(file, " | m%d = %s", m + 1, cell->months[m]);
-				}
-			}
-			fprintf(file, "\n");
-		}
-	}
-	fclose(file);
-	return true;
-}
-
-// The cell holding this picture, or a free one of the shape it fits (put
-// there; forced_shape: that shape, -1 the one it fits; small: a small one
-// rather than a square, if there are any; large: a large one, if there are
-// any; chosen: the size the recipe chose, PLANT_CELL_..., moved to a cell of
-// that size if it is in another); -1 if the atlas is full. shape_out: the
-// cell's shape. Its months chosen by hand: as the picture has them now
-static int atlas_place(atlas_t *atlas, const plant_picture_t *picture, int forced_shape, bool small, bool large, int chosen,
-	cell_shape_t *shape_out)
-{
-	int width = 0;
-	int height = 0;
-	int box[4];
-	float anchor;
-	uint8_t *pixels;
-	cell_shape_t shape;
-
-	for (int s = 0; s < CELL_SHAPES; s++)
-	{
-		for (int i = 0; i < MAX_CELLS; i++)
-		{
-			if (atlas->used[s][i] && strcmp(atlas->cells[s][i].color, picture->color) == 0)
-			{
-				// (asked large, in another: out of there, into a large one;
-				// the plants made with it before show the wrong picture until
-				// they are made again)
-				bool to_large = forced_shape < 0 && large && s != CELL_LARGE && cell_count(atlas, CELL_LARGE) > 0;
-				bool to_small = forced_shape < 0 && chosen == PLANT_CELL_SMALL && (s == CELL_SQUARE || s == CELL_LARGE)
-					&& cell_count(atlas, CELL_SMALL) > 0;
-				bool to_square = forced_shape < 0 && chosen == PLANT_CELL_BIG && (s == CELL_SMALL || s == CELL_LARGE)
-					&& cell_count(atlas, CELL_SQUARE) > 0;
-				bool to_forced = forced_shape >= 0 && s != forced_shape;
-
-				if (to_large || to_small || to_square || to_forced)
-				{
-					printf("'%s' moves out of the %s atlas's %s cell %d\n", picture->color, atlas->name, cell_shape_name((cell_shape_t)s), i);
-					atlas->used[s][i] = false;
-					memset(&atlas->cells[s][i], 0, sizeof(atlas->cells[s][i]));
-					continue;
-				}
-				memcpy(atlas->cells[s][i].months, picture->months, sizeof(picture->months));
-				*shape_out = (cell_shape_t)s;
-				return i;
-			}
-		}
-	}
-	pixels = load_image(picture->color, &width, &height);
-	if (pixels == NULL)
-	{
-		plant_error("Cannot read the picture '%s'\n", picture->color);
-		return -1;
-	}
-	// Its shape as it goes in: what is there of it
-	picture_box(pixels, width, height, box, &anchor);
-	stbi_image_free(pixels);
-	// Long ones (half again as tall as wide) in the tall cells, if there are
-	// any; all in the tall ones if there are no square ones (the conifers')
-	shape = box[3] >= box[2] * 3 / 2 && atlas->tall_rows > 0 ? CELL_TALL : CELL_SQUARE;
-	shape = shape == CELL_SQUARE && cell_count(atlas, CELL_SQUARE) == 0 ? CELL_TALL : shape;
-	shape = shape == CELL_SQUARE && small && cell_count(atlas, CELL_SMALL) > 0 ? CELL_SMALL : shape;
-	shape = large && cell_count(atlas, CELL_LARGE) > 0 ? CELL_LARGE : shape;
-	shape = forced_shape >= 0 ? (cell_shape_t)forced_shape : shape;
-	for (int i = 0; i < cell_count(atlas, shape); i++)
-	{
-		if (!atlas->used[shape][i])
-		{
-			cell_sources_t *cell = &atlas->cells[shape][i];
-
-			atlas->used[shape][i] = true;
-			snprintf(cell->color, sizeof(cell->color), "%s", picture->color);
-			memcpy(cell->months, picture->months, sizeof(picture->months));
-			printf("'%s' goes in the %s atlas, %s cell %d\n", picture->color, atlas->name, cell_shape_name(shape), i);
-			*shape_out = shape;
-			return i;
-		}
-	}
-	plant_error("The %s atlas has no free %s cell for '%s' (see %s)\n", atlas->name, cell_shape_name(shape), picture->color,
-		atlas->ini_path);
-	return -1;
-}
-
-// Alpha below this in a picture is taken for none (made pictures come with a
-// faint dark haze round what is in them; on the card it would darken the
-// cut out edges)
-static const int PICTURE_ALPHA_NOISE = 16;
-
-// A picture into a rectangle of the atlas: scaled to fit inside it (kept in
-// shape, a margin round it), its bottom middle at the bottom middle (where
-// the stem is), averaged down (each atlas texel the mean of the picture's
-// texels it covers). Where none of them is there (alpha 0): empty (black,
-// bled into later). placed_out: where it went
-static void blit_scaled(uint8_t *atlas_pixels, int atlas_size, const int cell[4], const uint8_t *picture, int width, int height,
-	int placed_out[4])
-{
-	int margin = cell[2] / 32 > 2 ? cell[2] / 32 : 2;
-	float fit = fminf((float)(cell[2] - 2 * margin) / (float)width, (float)(cell[3] - 2 * margin) / (float)height);
-	int out_width = (int)((float)width * fit);
-	int out_height = (int)((float)height * fit);
-	int x0 = cell[0] + (cell[2] - out_width) / 2;
-	int y0 = cell[1] + cell[3] - margin - out_height;
-
-	out_width = out_width < 1 ? 1 : out_width;
-	out_height = out_height < 1 ? 1 : out_height;
-	for (int y = 0; y < out_height; y++)
-	{
-		int source_y0 = (int)((float)y / fit);
-		int source_y1 = (int)((float)(y + 1) / fit);
-
-		source_y1 = source_y1 > source_y0 ? source_y1 : source_y0 + 1;
-		source_y1 = source_y1 < height ? source_y1 : height;
-		for (int x = 0; x < out_width; x++)
-		{
-			int source_x0 = (int)((float)x / fit);
-			int source_x1 = (int)((float)(x + 1) / fit);
-			float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-			float weight = 0.0f;
-			uint8_t *texel = &atlas_pixels[((size_t)(y0 + y) * (size_t)atlas_size + (size_t)(x0 + x)) * 4];
-
-			source_x1 = source_x1 > source_x0 ? source_x1 : source_x0 + 1;
-			source_x1 = source_x1 < width ? source_x1 : width;
-			for (int sy = source_y0; sy < source_y1; sy++)
-			{
-				for (int sx = source_x0; sx < source_x1; sx++)
-				{
-					const uint8_t *from = &picture[((size_t)sy * (size_t)width + (size_t)sx) * 4];
-					// (a faint haze round what is there, as made pictures
-					// have it: nothing; the bleeding fills it from the edge)
-					float alpha = from[3] >= PICTURE_ALPHA_NOISE ? (float)from[3] / 255.0f : 0.0f;
-
-					// Color weighed by alpha, so the edge does not take the
-					// color of what is cut away
-					for (int k = 0; k < 3; k++)
-					{
-						sum[k] += (float)from[k] * alpha;
-					}
-					sum[3] += alpha * 255.0f;
-					weight += alpha;
-				}
-			}
-			{
-				float count = (float)((source_x1 - source_x0) * (source_y1 - source_y0));
-
-				for (int k = 0; k < 3; k++)
-				{
-					texel[k] = weight > 0.0f ? (uint8_t)(sum[k] / weight + 0.5f) : 0;
-				}
-				texel[3] = (uint8_t)(sum[3] / count + 0.5f);
-			}
-		}
-	}
-	placed_out[0] = x0;
-	placed_out[1] = y0;
-	placed_out[2] = out_width;
-	placed_out[3] = out_height;
-}
-
-// Transparent texels of a cell take the color of their opaque neighbors,
-// spreading out a few texels, so the mipmaps do not darken the edges
-static void bleed_cell(uint8_t *pixels, int atlas_size, const int cell[4])
-{
-	for (int pass = 0; pass < 8; pass++)
-	{
-		for (int y = cell[1]; y < cell[1] + cell[3]; y++)
-		{
-			for (int x = cell[0]; x < cell[0] + cell[2]; x++)
-			{
-				uint8_t *texel = &pixels[((size_t)y * (size_t)atlas_size + (size_t)x) * 4];
-				int sum[3] = { 0, 0, 0 };
-				int count = 0;
-
-				if (texel[3] > 0 || (texel[0] | texel[1] | texel[2]) != 0)
-				{
-					continue;
-				}
-				for (int dy = -1; dy <= 1; dy++)
-				{
-					for (int dx = -1; dx <= 1; dx++)
-					{
-						int nx = x + dx;
-						int ny = y + dy;
-						const uint8_t *neighbor;
-
-						if (nx < cell[0] || ny < cell[1] || nx >= cell[0] + cell[2] || ny >= cell[1] + cell[3])
-						{
-							continue;
-						}
-						neighbor = &pixels[((size_t)ny * (size_t)atlas_size + (size_t)nx) * 4];
-						if ((neighbor[0] | neighbor[1] | neighbor[2]) != 0)
-						{
-							sum[0] += neighbor[0];
-							sum[1] += neighbor[1];
-							sum[2] += neighbor[2];
-							count++;
-						}
-					}
-				}
-				if (count > 0)
-				{
-					// 1 instead of 0, so this pass's texels are not taken for
-					// empty by the next texel (they spread next pass)
-					texel[0] = (uint8_t)(sum[0] / count > 0 ? sum[0] / count : 1);
-					texel[1] = (uint8_t)(sum[1] / count > 0 ? sum[1] / count : 1);
-					texel[2] = (uint8_t)(sum[2] / count > 0 ? sum[2] / count : 1);
-				}
-			}
-		}
-	}
-}
-
-// Where a picture's stem is across a box of it (0..1 from the box's left):
-// the middle of what is there in the box's bottom few rows
-static float stem_anchor(const uint8_t *picture, int width, const int box[4])
-{
-	int bottom_rows = box[3] * 3 / 100 > 2 ? box[3] * 3 / 100 : 2;
-	double stem_sum = 0.0;
-	double stem_weight = 0.0;
-
-	for (int y = box[1] + box[3] - bottom_rows; y < box[1] + box[3]; y++)
-	{
-		for (int x = box[0]; x < box[0] + box[2]; x++)
-		{
-			float alpha = (float)picture[((size_t)y * (size_t)width + (size_t)x) * 4 + 3];
-
-			stem_sum += ((double)(x - box[0]) + 0.5) * alpha;
-			stem_weight += alpha;
-		}
-	}
-	return stem_weight > 0.0 ? (float)(stem_sum / stem_weight / (double)box[2]) : 0.5f;
-}
-
-// The cell a picture is in (by its color's path); -1 if none
-static int atlas_find(const atlas_t *atlas, const char *color, cell_shape_t *shape_out)
-{
-	for (int s = 0; s < CELL_SHAPES; s++)
-	{
-		for (int i = 0; i < MAX_CELLS; i++)
-		{
-			if (atlas->used[s][i] && strcmp(atlas->cells[s][i].color, color) == 0)
-			{
-				*shape_out = (cell_shape_t)s;
-				return i;
-			}
-		}
-	}
-	return -1;
-}
-
-// The pictures of other plants that are not there: their cells left empty,
-// not an error
-static bool missing_allowed;
-
-void plant_atlas_missing_allowed(bool allowed)
-{
-	missing_allowed = allowed;
-}
-
-// The atlas, made again from the cells' pictures. A cell's months are
-// pictures in cells of their own (placed with it, atlas_place_months); a
-// picture and those it shows in its months (all of one size) are cut to
-// the box of what is there in any of them, so that they lie on one
-// another exactly on the card; month_cells: each cell's cell for each month
-static bool atlas_build(atlas_t *atlas)
-{
-	size_t texels = (size_t)atlas->size * (size_t)atlas->size;
-	typedef struct
-	{
-		char sources[12][PATH_LENGTH];
-		bool own[12];
-		int box[4];                     // what is there of its own picture
-		int width;
-		int height;
-		int cut[4];                     // the box it is cut to: its own and its months'
-	} cell_build_t;
-	cell_build_t *build[CELL_SHAPES] = { NULL, NULL, NULL, NULL };
-	bool ok = true;
-	int absent_count = 0;
-
-	atlas->pixels = calloc(texels, 4);
-	if (atlas->pixels == NULL)
-	{
-		plant_error("Out of memory for the %s atlas\n", atlas->name);
-		return false;
-	}
-	// Each cell's picture: its size and its box, and its months
-	for (int shape = 0; shape < CELL_SHAPES && ok; shape++)
-	{
-		build[shape] = checked_realloc(NULL, sizeof(cell_build_t) * (size_t)(cell_count(atlas, (cell_shape_t)shape) + 1));
-		for (int i = 0; i < cell_count(atlas, (cell_shape_t)shape) && ok; i++)
-		{
-			cell_build_t *cell = &build[shape][i];
-			uint8_t *picture;
-			float unused_anchor;
-
-			if (!atlas->used[shape][i])
-			{
-				continue;
-			}
-			if (missing_allowed && !file_exists(atlas->cells[shape][i].color))
-			{
-				atlas->absent[shape][i] = true;
-				absent_count++;
-				continue;
-			}
-			resolve_months(atlas->cells[shape][i].color, (const char (*)[PATH_LENGTH])atlas->cells[shape][i].months, cell->sources, cell->own);
-			picture = load_image(atlas->cells[shape][i].color, &cell->width, &cell->height);
-			if (picture == NULL)
-			{
-				ok = false;
-				break;
-			}
-			picture_box(picture, cell->width, cell->height, cell->box, &unused_anchor);
-			memcpy(cell->cut, cell->box, sizeof(cell->box));
-			stbi_image_free(picture);
-		}
-	}
-	if (!ok)
-	{
-		for (int shape = 0; shape < CELL_SHAPES; shape++)
-		{
-			free(build[shape]);
-		}
-		return false;
-	}
-	if (absent_count > 0)
-	{
-		printf("The %s atlas: %d pictures it lists are not there, their cells left empty\n", atlas->name, absent_count);
-	}
-	// Each cell's months: the cells that show them, and the box round all
-	// of them, which each of them is cut to
-	for (int shape = 0; shape < CELL_SHAPES && ok; shape++)
-	{
-		for (int i = 0; i < cell_count(atlas, (cell_shape_t)shape) && ok; i++)
-		{
-			const cell_build_t *cell = &build[shape][i];
-			int members[12];
-			int around[4];
-
-			if (!atlas->used[shape][i] || atlas->absent[shape][i])
-			{
-				continue;
-			}
-			memcpy(around, cell->box, sizeof(around));
-			for (int m = 0; m < 12; m++)
-			{
-				cell_shape_t member_shape;
-				int member = atlas_find(atlas, cell->sources[m], &member_shape);
-
-				// Not in the atlas (or of another shape): the cell itself
-				members[m] = member >= 0 && member_shape == (cell_shape_t)shape && !atlas->absent[shape][member] ? member : i;
-				atlas->month_cells[shape][i][m] = members[m];
-				if (members[m] != i)
-				{
-					const cell_build_t *other = &build[shape][members[m]];
-					int right = around[0] + around[2] > other->box[0] + other->box[2] ? around[0] + around[2] : other->box[0] + other->box[2];
-					int bottom = around[1] + around[3] > other->box[1] + other->box[3] ? around[1] + around[3] : other->box[1] + other->box[3];
-
-					if (other->width != cell->width || other->height != cell->height)
-					{
-						plant_error("The months' pictures of '%s' are not all of one size ('%s' is %dx%d, '%s' %dx%d)\n",
-							atlas->cells[shape][i].color, atlas->cells[shape][i].color, cell->width, cell->height, cell->sources[m],
-							other->width, other->height);
-						ok = false;
-						break;
-					}
-					around[0] = around[0] < other->box[0] ? around[0] : other->box[0];
-					around[1] = around[1] < other->box[1] ? around[1] : other->box[1];
-					around[2] = right - around[0];
-					around[3] = bottom - around[1];
-				}
-			}
-			for (int m = 0; m < 12 && ok; m++)
-			{
-				cell_build_t *member = &build[shape][members[m]];
-				int right = member->cut[0] + member->cut[2] > around[0] + around[2] ? member->cut[0] + member->cut[2] : around[0] + around[2];
-				int bottom = member->cut[1] + member->cut[3] > around[1] + around[3] ? member->cut[1] + member->cut[3] : around[1] + around[3];
-
-				member->cut[0] = member->cut[0] < around[0] ? member->cut[0] : around[0];
-				member->cut[1] = member->cut[1] < around[1] ? member->cut[1] : around[1];
-				member->cut[2] = right - member->cut[0];
-				member->cut[3] = bottom - member->cut[1];
-			}
-		}
-	}
-	// The pictures in, each cut to its box
-	for (int shape = 0; shape < CELL_SHAPES && ok; shape++)
-	{
-		for (int i = 0; i < cell_count(atlas, (cell_shape_t)shape) && ok; i++)
-		{
-			const cell_build_t *cell = &build[shape][i];
-			int width = 0;
-			int height = 0;
-			uint8_t *picture;
-			uint8_t *cropped;
-			int rectangle[4];
-
-			if (!atlas->used[shape][i] || atlas->absent[shape][i])
-			{
-				continue;
-			}
-			picture = load_image(atlas->cells[shape][i].color, &width, &height);
-			if (picture == NULL)
-			{
-				ok = false;
-				break;
-			}
-			cell_rectangle(atlas, (cell_shape_t)shape, i, rectangle);
-			atlas->anchor[shape][i] = stem_anchor(picture, width, cell->cut);
-			cropped = picture_crop(picture, width, cell->cut);
-			blit_scaled(atlas->pixels, atlas->size, rectangle, cropped, cell->cut[2], cell->cut[3], atlas->placed[shape][i]);
-			free(cropped);
-			stbi_image_free(picture);
-			bleed_cell(atlas->pixels, atlas->size, rectangle);
-		}
-	}
-	for (int shape = 0; shape < CELL_SHAPES; shape++)
-	{
-		free(build[shape]);
-	}
-	return ok;
-}
-
-// FNV-1a, 64 bits
-static uint64_t hash_bytes(uint64_t hash, const uint8_t *bytes, size_t count)
-{
-	for (size_t i = 0; i < count; i++)
-	{
-		hash = (hash ^ bytes[i]) * 1099511628211ull;
-	}
-	return hash;
-}
-
-// The next level down: each texel the mean of four, the color weighed by
-// alpha (so the cut away does not bleed in)
-static uint8_t *level_down(const uint8_t *pixels, int width, int height, int *width_out, int *height_out)
-{
-	int next_width = width > 1 ? width / 2 : 1;
-	int next_height = height > 1 ? height / 2 : 1;
-	uint8_t *next = checked_realloc(NULL, (size_t)next_width * (size_t)next_height * 4);
-
-	for (int y = 0; y < next_height; y++)
-	{
-		for (int x = 0; x < next_width; x++)
-		{
-			float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-			float weight = 0.0f;
-			uint8_t *texel = &next[((size_t)y * (size_t)next_width + (size_t)x) * 4];
-
-			for (int dy = 0; dy < 2; dy++)
-			{
-				for (int dx = 0; dx < 2; dx++)
-				{
-					int sx = x * 2 + dx < width ? x * 2 + dx : width - 1;
-					int sy = y * 2 + dy < height ? y * 2 + dy : height - 1;
-					const uint8_t *from = &pixels[((size_t)sy * (size_t)width + (size_t)sx) * 4];
-					float alpha = (float)from[3] / 255.0f + 1.0f / 1024.0f;
-
-					for (int k = 0; k < 3; k++)
-					{
-						sum[k] += (float)from[k] * alpha;
-					}
-					sum[3] += (float)from[3];
-					weight += alpha;
-				}
-			}
-			for (int k = 0; k < 3; k++)
-			{
-				texel[k] = (uint8_t)(sum[k] / weight + 0.5f);
-			}
-			texel[3] = (uint8_t)(sum[3] / 4.0f + 0.5f);
-		}
-	}
-	*width_out = next_width;
-	*height_out = next_height;
-	return next;
-}
-
-// BC7 encoding, a share of the block rows each thread
-typedef struct
-{
-	const uint8_t *pixels;
-	int width;
-	int height;
-	int first_row;
-	int row_count;
-	uint8_t *blocks;
-} encode_job_t;
-
-static bc7enc_compress_block_params encode_parameters;
-
-static void *encode_rows(void *argument)
-{
-	const encode_job_t *job = argument;
-	int blocks_across = (job->width + 3) / 4;
-
-	for (int by = job->first_row; by < job->first_row + job->row_count; by++)
-	{
-		for (int bx = 0; bx < blocks_across; bx++)
-		{
-			uint8_t texels[16 * 4];
-
-			for (int y = 0; y < 4; y++)
-			{
-				int source_y = by * 4 + y < job->height ? by * 4 + y : job->height - 1;
-
-				for (int x = 0; x < 4; x++)
-				{
-					int source_x = bx * 4 + x < job->width ? bx * 4 + x : job->width - 1;
-
-					memcpy(&texels[(y * 4 + x) * 4], &job->pixels[((size_t)source_y * (size_t)job->width + (size_t)source_x) * 4], 4);
-				}
-			}
-			bc7enc_compress_block(&job->blocks[((size_t)by * (size_t)blocks_across + (size_t)bx) * 16], texels, &encode_parameters);
-		}
-	}
-	return NULL;
-}
-
-static void encode_bc7(const uint8_t *pixels, int width, int height, uint8_t *blocks_out)
-{
-	static bool initialized = false;
-	int rows = (height + 3) / 4;
-	long processors = SDL_GetNumLogicalCPUCores();
-	int thread_count = processors < 1 ? 1 : (processors > 32 ? 32 : (int)processors);
-	pthread_t threads[32];
-	encode_job_t jobs[32];
-	int started = 0;
-
-	if (!initialized)
-	{
-		bc7enc_compress_block_init();
-		memset(&encode_parameters, 0, sizeof(encode_parameters));
-		encode_parameters.m_max_partitions_mode = BC7ENC_MAX_PARTITIONS1;
-		encode_parameters.m_try_least_squares = BC7ENC_TRUE;
-		encode_parameters.m_mode_partition_estimation_filterbank = BC7ENC_TRUE;
-		encode_parameters.m_use_mode5_for_alpha = BC7ENC_TRUE;
-		encode_parameters.m_use_mode7_for_alpha = BC7ENC_TRUE;
-		for (int k = 0; k < 4; k++)
-		{
-			encode_parameters.m_weights[k] = 1;
-		}
-		initialized = true;
-	}
-	thread_count = thread_count < rows ? thread_count : rows;
-	for (int t = 0; t < thread_count; t++)
-	{
-		jobs[t].pixels = pixels;
-		jobs[t].width = width;
-		jobs[t].height = height;
-		jobs[t].first_row = rows * t / thread_count;
-		jobs[t].row_count = rows * (t + 1) / thread_count - jobs[t].first_row;
-		jobs[t].blocks = blocks_out;
-		if (t > 0 && pthread_create(&threads[t], NULL, encode_rows, &jobs[t]) == 0)
-		{
-			started |= 1 << t;
-		}
-		else if (t > 0)
-		{
-			encode_rows(&jobs[t]);
-		}
-	}
-	encode_rows(&jobs[0]);
-	for (int t = 1; t < thread_count; t++)
-	{
-		if (started & (1 << t))
-		{
-			pthread_join(threads[t], NULL);
-		}
-	}
-}
-
-static size_t level_bytes(int width, int height)
-{
-	return (size_t)((width + 3) / 4) * (size_t)((height + 3) / 4) * 16;
-}
-
-// Its file (engine/plant_atlas_file.h): written if what it is made from
-// changed
-static bool atlas_write_file(const atlas_t *atlas)
-{
-	char path[PATH_LENGTH * 2];
-	plant_atlas_file_header_t header;
-	uint64_t hash = 14695981039346656037ull;
-	int level_count = 1;
-	size_t total = 0;
-	uint8_t *data;
-	size_t offset = 0;
-	FILE *file;
-
-	_Static_assert(sizeof(plant_atlas_file_header_t) == 148, "the DDS header with DX10 is 148 bytes");
-	hash = hash_bytes(hash, atlas->pixels, (size_t)atlas->size * (size_t)atlas->size * 4);
-	snprintf(path, sizeof(path), "%s/%s", atlas->data_directory, atlas->file_name);
-	// The same as it is: left alone
-	file = fopen(path, "rb");
-	if (file != NULL)
-	{
-		plant_atlas_file_header_t old;
-		bool same = fread(&old, sizeof(old), 1, file) == 1 && old.tag == PLANT_ATLAS_TAG && old.hash[0] == (uint32_t)hash
-			&& old.hash[1] == (uint32_t)(hash >> 32) && (int)old.width == atlas->size;
-
-		fclose(file);
-		if (same)
-		{
-			return true;
-		}
-	}
-	for (int size = atlas->size; size > 1; size /= 2)
-	{
-		level_count++;
-	}
-	for (int k = 0, size = atlas->size; k < level_count; k++, size = size > 1 ? size / 2 : 1)
-	{
-		total += level_bytes(size, size);
-	}
-	data = checked_realloc(NULL, total);
-	printf("Compressing the %s atlas (%dx%d, BC7)...\n", atlas->name, atlas->size, atlas->size);
-	fflush(stdout);
-	{
-		const uint8_t *level = atlas->pixels;
-		uint8_t *owned = NULL;
-		int width = atlas->size;
-		int height = atlas->size;
-
-		for (int k = 0; k < level_count; k++)
-		{
-			encode_bc7(level, width, height, data + offset);
-			offset += level_bytes(width, height);
-			if (k + 1 < level_count)
-			{
-				uint8_t *next = level_down(level, width, height, &width, &height);
-
-				free(owned);
-				owned = next;
-				level = next;
-			}
-		}
-		free(owned);
-	}
-	memset(&header, 0, sizeof(header));
-	memcpy(header.magic, "DDS ", 4);
-	header.header_size = 124;
-	header.flags = 0x1u | 0x2u | 0x4u | 0x1000u | 0x20000u | 0x80000u;
-	header.height = (uint32_t)atlas->size;
-	header.width = (uint32_t)atlas->size;
-	header.linear_size = (uint32_t)level_bytes(atlas->size, atlas->size);
-	header.level_count = (uint32_t)level_count;
-	header.tag = PLANT_ATLAS_TAG;
-	header.hash[0] = (uint32_t)hash;
-	header.hash[1] = (uint32_t)(hash >> 32);
-	header.format_size = 32;
-	header.format_flags = 0x4u;
-	memcpy(&header.four_cc, "DX10", 4);
-	header.caps = 0x1000u | 0x400000u | 0x8u;
-	header.dxgi_format = PLANT_ATLAS_DXGI_BC7_UNORM;
-	header.resource_dimension = PLANT_ATLAS_DIMENSION_TEXTURE_2D;
-	header.layer_count = 1;
-	file = fopen(path, "wb");
-	if (file == NULL)
-	{
-		plant_error("Cannot write '%s'\n", path);
-		free(data);
-		return false;
-	}
-	fwrite(&header, sizeof(header), 1, file);
-	fwrite(data, 1, total, file);
-	fclose(file);
-	free(data);
-	printf("Wrote %s\n", path);
-	return true;
-}
-
 // Where in the atlas (0..1) a cell's picture is: u0, v0, u1, v1 (v0 the
 // top), and its shape (width over height)
 typedef struct
@@ -1972,9 +764,10 @@ typedef struct
 	float anchor;                       // where its stem is across it (0..1 from u0)
 } cell_place_t;
 
-static cell_place_t atlas_cell_place(const atlas_t *atlas, cell_shape_t shape, int index)
+static cell_place_t atlas_cell_place(const picture_atlas_t *atlas, int index)
 {
-	const int *placed = atlas->placed[shape][index];
+	const picture_cell_t *cell = &atlas->cells[index];
+	const int *placed = cell->placed;
 	float size = (float)atlas->size;
 	cell_place_t place;
 
@@ -1983,7 +776,7 @@ static cell_place_t atlas_cell_place(const atlas_t *atlas, cell_shape_t shape, i
 	place.uv[2] = (float)(placed[0] + placed[2]) / size;
 	place.uv[3] = (float)(placed[1] + placed[3]) / size;
 	place.aspect = placed[3] > 0 ? (float)placed[2] / (float)placed[3] : 1.0f;
-	place.anchor = atlas->anchor[shape][index];
+	place.anchor = cell->anchor;
 	return place;
 }
 
@@ -4389,7 +3182,7 @@ static vec3 bough_sag_offset(const bough_t *bough, vec3 point)
 }
 
 // The atlas' alpha at u, v (0..1, v from its top)
-static float atlas_alpha(const atlas_t *atlas, float u, float v)
+static float atlas_alpha(const picture_atlas_t *atlas, float u, float v)
 {
 	int x = (int)(u * (float)atlas->size);
 	int y = (int)(v * (float)atlas->size);
@@ -4536,7 +3329,7 @@ static int compare_bough_heights(const void *a, const void *b)
 }
 
 // The snow falling: what each bough catches (its depth grid, its load)
-static void snow_fall(plant_t *plant, const atlas_t *atlas, float (*boxes)[4])
+static void snow_fall(plant_t *plant, const picture_atlas_t *atlas, float (*boxes)[4])
 {
 	mesh_t *mesh = &plant->mesh;
 	float minimum_x = mesh->minimum.x;
@@ -4938,7 +3731,7 @@ static void snow_sag(plant_t *plant, const float (*boxes)[4])
 
 // The snow baked in: falls, lies on the boughs, bends them; where each
 // vertex goes under all of it (mesh snow_vertices)
-static void bake_snow(plant_t *plant, const atlas_t *atlas)
+static void bake_snow(plant_t *plant, const picture_atlas_t *atlas)
 {
 	mesh_t *mesh = &plant->mesh;
 	float (*boxes)[4] = checked_realloc(NULL, sizeof(float) * 4 * (size_t)plant->bough_count);
@@ -8464,7 +7257,6 @@ static void mushroom_texture_crop(const char *path, float crop_out[4])
 	int height = 0;
 	uint8_t *pixels = load_image(path, &width, &height);
 	int box[4];
-	float anchor;
 
 	crop_out[0] = 0.0f;
 	crop_out[1] = 0.0f;
@@ -8474,7 +7266,7 @@ static void mushroom_texture_crop(const char *path, float crop_out[4])
 	{
 		return;
 	}
-	picture_box(pixels, width, height, box, &anchor);
+	picture_box(pixels, width, height, box);
 	stbi_image_free(pixels);
 	crop_out[0] = (float)box[0] / (float)width;
 	crop_out[1] = (float)box[1] / (float)height;
@@ -13010,7 +11802,7 @@ bool plant_pictures_add(plant_pictures_t *pictures, const char *color)
 
 void plant_picture_months(const plant_picture_t *picture, char sources_out[12][PLANT_PATH_LENGTH], bool own_out[12])
 {
-	resolve_months(picture->color, (const char (*)[PATH_LENGTH])picture->months, sources_out, own_out);
+	picture_months(picture->color, (const char (*)[PATH_LENGTH])picture->months, sources_out, own_out);
 }
 
 void plant_pictures_remove(plant_pictures_t *pictures, int index)
@@ -13568,12 +12360,9 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 
 struct plant_atlas
 {
-	atlas_t atlas;
+	picture_atlas_t atlas;
 };
 
-// The pictures in the atlas, each with its months' own (in cells of their
-// own, of its shape)
-// (small_by_kind: in the small cells unless chosen otherwise, if not long)
 // A head's picture from below: name_under.png beside name.png
 static void under_picture(const char *color, char *out, size_t out_size)
 {
@@ -13584,65 +12373,94 @@ static void under_picture(const char *color, char *out, size_t out_size)
 	snprintf(out, out_size, "%s_under%s", stem, extension);
 }
 
-static bool place_pictures(atlas_t *atlas, const plant_pictures_t *pictures, bool small_by_kind)
+// The size of the cell a picture goes in: a long one's (half again as tall as
+// wide: what is there of it) half as wide as the kind's; a small plant's
+// little one's (small) half the kind's, one seen close up (large) twice it
+static bool cell_size_of(const plant_kind_t *kind, const char *path, bool small, bool large, int *width_out, int *height_out)
+{
+	int width = 0;
+	int height = 0;
+	int box[4];
+	uint8_t *pixels = load_image(path, &width, &height);
+	bool small_plant = kind->cell == SMALL_PLANT_CELL;
+
+	if (pixels == NULL)
+	{
+		return false;
+	}
+	picture_box(pixels, width, height, box);
+	stbi_image_free(pixels);
+	*width_out = kind->cell;
+	*height_out = kind->cell;
+	if (large && small_plant)
+	{
+		*width_out = kind->cell * 2;
+		*height_out = kind->cell * 2;
+	}
+	else if (kind->long_cells || (kind->cell != BOUGH_CELL && box[3] >= box[2] * 3 / 2))
+	{
+		*width_out = kind->cell / 2;
+	}
+	else if (small && small_plant)
+	{
+		*width_out = kind->cell / 2;
+		*height_out = kind->cell / 2;
+	}
+	return true;
+}
+
+static bool place_picture(picture_atlas_t *atlas, const char *path, const char (*months)[PATH_LENGTH], int width, int height)
+{
+	if (picture_atlas_place(atlas, path, months, width, height) < 0)
+	{
+		plant_error("%s\n", picture_atlas_last_error());
+		return false;
+	}
+	return true;
+}
+
+// The pictures in the atlas, each with its months' own (in cells of their
+// own, of its size) (small_by_kind: in the small cells unless chosen
+// otherwise, if not long)
+static bool place_pictures(picture_atlas_t *atlas, const plant_kind_t *kind, const plant_pictures_t *pictures, bool small_by_kind)
 {
 	for (int i = 0; i < pictures->count; i++)
 	{
 		const plant_picture_t *picture = &pictures->pictures[i];
-		char sources[12][PATH_LENGTH];
-		bool own[12];
-		cell_shape_t shape;
-		cell_shape_t unused_shape;
-
 		bool small = picture->cell_size == PLANT_CELL_SMALL || (picture->cell_size == PLANT_CELL_AS_KIND && small_by_kind);
 		bool large = picture->cell_size == PLANT_CELL_LARGE;
+		char sources[12][PATH_LENGTH];
+		char under[PATH_LENGTH + 16];
+		bool own[12];
+		int width;
+		int height;
 
-		// (the plant's own must be there, though the atlas may list it)
-		if (!file_exists(picture->color))
+		if (!cell_size_of(kind, picture->color, small, large, &width, &height)
+			|| !place_picture(atlas, picture->color, (const char (*)[PATH_LENGTH])picture->months, width, height))
 		{
-			plant_error("Cannot read the picture '%s'\n", picture->color);
 			return false;
 		}
-		if (atlas_place(atlas, picture, -1, small, large, picture->cell_size, &shape) < 0)
-		{
-			return false;
-		}
-		// (a flower's from below, if there is one: in the same sort of cell)
-		{
-			plant_picture_t under;
-
-			memset(&under, 0, sizeof(under));
-			under_picture(picture->color, under.color, sizeof(under.color));
-			under.cell_size = picture->cell_size;
-			if (file_exists(under.color)
-				&& atlas_place(atlas, &under, -1, small, large, picture->cell_size, &unused_shape) < 0)
-			{
-				return false;
-			}
-		}
-		resolve_months(picture->color, (const char (*)[PATH_LENGTH])picture->months, sources, own);
+		picture_months(picture->color, (const char (*)[PATH_LENGTH])picture->months, sources, own);
 		for (int m = 0; m < 12; m++)
 		{
-			plant_picture_t month;
-
-			if (!own[m] || strcmp(sources[m], picture->color) == 0 || (missing_allowed && !file_exists(sources[m])))
-			{
-				continue;
-			}
-			memset(&month, 0, sizeof(month));
-			snprintf(month.color, sizeof(month.color), "%s", sources[m]);
-			// (in a cell of the same shape as its picture's: moved there
-			// if it is in another)
-			if (atlas_place(atlas, &month, (int)shape, false, false, PLANT_CELL_AS_KIND, &unused_shape) < 0)
+			if (own[m] && strcmp(sources[m], picture->color) != 0 && tool_file_exists(sources[m])
+				&& !place_picture(atlas, sources[m], NULL, width, height))
 			{
 				return false;
 			}
+		}
+		// (a flower's from below, if there is one)
+		under_picture(picture->color, under, sizeof(under));
+		if (tool_file_exists(under)
+			&& (!cell_size_of(kind, under, small, large, &width, &height) || !place_picture(atlas, under, NULL, width, height)))
+		{
+			return false;
 		}
 	}
 	return true;
 }
 
-plant_atlas_t *plant_atlas_prepare(const plant_recipe_t *recipe, const char *data_directory)
+plant_atlas_t *plant_atlas_prepare(const plant_recipe_t *recipe, const char *data_directory, bool shared)
 {
 	plant_atlas_t *result;
 	int kind = plant_kind_find(recipe->kind);
@@ -13680,13 +12498,27 @@ plant_atlas_t *plant_atlas_prepare(const plant_recipe_t *recipe, const char *dat
 			return NULL;
 		}
 	}
-	if (!atlas_open(&result->atlas, recipe->atlas[0] != '\0' ? recipe->atlas : kinds[kind].atlas, data_directory)
-		|| !place_pictures(&result->atlas, kinds[kind].shape == SHAPE_MUSHROOM ? &mushroom_pictures : &recipe->leaves, small_leaves)
-		|| !place_pictures(&result->atlas, &recipe->twigs, false)
-		|| !place_pictures(&result->atlas, &recipe->heads, kinds[kind].shape != SHAPE_TREE)
-		|| !place_pictures(&result->atlas, &recipe->fruit, false)
-		|| !atlas_build(&result->atlas))
+	if (!shared)
 	{
+		picture_atlas_open_alone(&result->atlas, data_directory);
+	}
+	else if (!picture_atlas_open(&result->atlas, recipe->atlas[0] != '\0' ? recipe->atlas : PICTURE_ATLAS_NAME, data_directory))
+	{
+		plant_error("%s\n", picture_atlas_last_error());
+		plant_atlas_free(result);
+		return NULL;
+	}
+	if (!place_pictures(&result->atlas, &kinds[kind], kinds[kind].shape == SHAPE_MUSHROOM ? &mushroom_pictures : &recipe->leaves, small_leaves)
+		|| !place_pictures(&result->atlas, &kinds[kind], &recipe->twigs, false)
+		|| !place_pictures(&result->atlas, &kinds[kind], &recipe->heads, kinds[kind].shape != SHAPE_TREE)
+		|| !place_pictures(&result->atlas, &kinds[kind], &recipe->fruit, false))
+	{
+		plant_atlas_free(result);
+		return NULL;
+	}
+	if (!picture_atlas_build(&result->atlas))
+	{
+		plant_error("%s\n", picture_atlas_last_error());
 		plant_atlas_free(result);
 		return NULL;
 	}
@@ -13697,9 +12529,24 @@ int plant_atlas_size(const plant_atlas_t *atlas) { return atlas->atlas.size; }
 const uint8_t *plant_atlas_pixels(const plant_atlas_t *atlas) { return atlas->atlas.pixels; }
 const char *plant_atlas_name(const plant_atlas_t *atlas) { return atlas->atlas.name; }
 
-bool plant_atlas_write(plant_atlas_t *atlas)
+bool plant_atlas_save(const plant_atlas_t *atlas)
 {
-	return atlas_save(&atlas->atlas) && atlas_write_file(&atlas->atlas);
+	if (!picture_atlas_save(&atlas->atlas))
+	{
+		plant_error("%s\n", picture_atlas_last_error());
+		return false;
+	}
+	return true;
+}
+
+bool plant_atlas_compose(const plant_atlas_t *atlas)
+{
+	if (!picture_atlas_compose(atlas->atlas.name, atlas->atlas.data_directory))
+	{
+		plant_error("%s\n", picture_atlas_last_error());
+		return false;
+	}
+	return true;
 }
 
 void plant_atlas_free(plant_atlas_t *atlas)
@@ -13708,46 +12555,44 @@ void plant_atlas_free(plant_atlas_t *atlas)
 	{
 		return;
 	}
-	free(atlas->atlas.pixels);
+	picture_atlas_close(&atlas->atlas);
 	free(atlas);
 }
 
 // ---------------------------------------------------------------------------
 // Growing one
 
-static bool find_places(const atlas_t *atlas, const plant_pictures_t *pictures, cell_place_t *places, int *count_out)
+static bool find_places(const picture_atlas_t *atlas, const plant_pictures_t *pictures, cell_place_t *places, int *count_out)
 {
 	for (int i = 0; i < pictures->count; i++)
 	{
-		cell_shape_t shape;
-		int cell = atlas_find(atlas, pictures->pictures[i].color, &shape);
+		int cell = picture_atlas_find(atlas, pictures->pictures[i].color);
 
 		if (cell < 0)
 		{
 			plant_error("'%s' is not in the %s atlas (prepare it again)\n", pictures->pictures[i].color, atlas->name);
 			return false;
 		}
-		places[i] = atlas_cell_place(atlas, shape, cell);
+		places[i] = atlas_cell_place(atlas, cell);
 	}
 	*count_out = pictures->count;
 	return true;
 }
 
 // The heads' pictures from below, where there are some
-static bool find_under_places(const atlas_t *atlas, const plant_pictures_t *pictures, plant_t *plant)
+static bool find_under_places(const picture_atlas_t *atlas, const plant_pictures_t *pictures, plant_t *plant)
 {
 	for (int i = 0; i < pictures->count && i < MAX_SOURCES; i++)
 	{
 		char under[PATH_LENGTH + 16];
-		cell_shape_t shape;
 		int cell;
 
 		under_picture(pictures->pictures[i].color, under, sizeof(under));
-		cell = atlas_find(atlas, under, &shape);
+		cell = picture_atlas_find(atlas, under);
 		plant->head_has_under[i] = cell >= 0;
 		if (cell >= 0)
 		{
-			plant->heads_under[i] = atlas_cell_place(atlas, shape, cell);
+			plant->heads_under[i] = atlas_cell_place(atlas, cell);
 		}
 	}
 	return true;
@@ -13755,7 +12600,7 @@ static bool find_under_places(const atlas_t *atlas, const plant_pictures_t *pict
 
 // The cells of the plant's pictures that show others in some months
 // (object_file_month_cell_t): where each is, and how far each month's is
-static bool find_month_cells(const atlas_t *atlas, const plant_recipe_t *recipe, plant_mesh_t *mesh_out)
+static bool find_month_cells(const picture_atlas_t *atlas, const plant_recipe_t *recipe, plant_mesh_t *mesh_out)
 {
 	const plant_pictures_t *lists[4] = { &recipe->leaves, &recipe->twigs, &recipe->heads, &recipe->fruit };
 	float size = (float)atlas->size;
@@ -13765,9 +12610,8 @@ static bool find_month_cells(const atlas_t *atlas, const plant_recipe_t *recipe,
 	{
 		for (int p = 0; p < lists[l]->count; p++)
 		{
-			cell_shape_t shape;
-			int cell = atlas_find(atlas, lists[l]->pictures[p].color, &shape);
-			int rectangle[4];
+			int cell = picture_atlas_find(atlas, lists[l]->pictures[p].color);
+			const picture_cell_t *shown;
 			bool changes = false;
 			bool listed = false;
 			object_file_month_cell_t *entry;
@@ -13776,15 +12620,15 @@ static bool find_month_cells(const atlas_t *atlas, const plant_recipe_t *recipe,
 			{
 				continue;
 			}
+			shown = &atlas->cells[cell];
 			for (int m = 0; m < 12; m++)
 			{
-				changes = changes || atlas->month_cells[shape][cell][m] != cell;
+				changes = changes || shown->month_cells[m] != cell;
 			}
-			cell_rectangle(atlas, shape, cell, rectangle);
 			for (int e = 0; e < mesh_out->month_cell_count; e++)
 			{
-				listed = listed || (mesh_out->month_cells[e].cell[0] == (float)rectangle[0] / size
-					&& mesh_out->month_cells[e].cell[1] == (float)rectangle[1] / size);
+				listed = listed || (mesh_out->month_cells[e].cell[0] == (float)shown->x / size
+					&& mesh_out->month_cells[e].cell[1] == (float)shown->y / size);
 			}
 			if (!changes || listed)
 			{
@@ -13796,17 +12640,16 @@ static bool find_month_cells(const atlas_t *atlas, const plant_recipe_t *recipe,
 				return false;
 			}
 			entry = &mesh_out->month_cells[mesh_out->month_cell_count++];
-			entry->cell[0] = (float)rectangle[0] / size;
-			entry->cell[1] = (float)rectangle[1] / size;
-			entry->cell[2] = (float)(rectangle[0] + rectangle[2]) / size;
-			entry->cell[3] = (float)(rectangle[1] + rectangle[3]) / size;
+			entry->cell[0] = (float)shown->x / size;
+			entry->cell[1] = (float)shown->y / size;
+			entry->cell[2] = (float)(shown->x + shown->width) / size;
+			entry->cell[3] = (float)(shown->y + shown->height) / size;
 			for (int m = 0; m < 12; m++)
 			{
-				int other[4];
+				const picture_cell_t *other = &atlas->cells[shown->month_cells[m]];
 
-				cell_rectangle(atlas, shape, atlas->month_cells[shape][cell][m], other);
-				entry->month_offsets[m][0] = (float)(other[0] - rectangle[0]) / size;
-				entry->month_offsets[m][1] = (float)(other[1] - rectangle[1]) / size;
+				entry->month_offsets[m][0] = (float)(other->x - shown->x) / size;
+				entry->month_offsets[m][1] = (float)(other->y - shown->y) / size;
 			}
 		}
 	}
@@ -14831,18 +13674,17 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	if (kind.shape == SHAPE_MUSHROOM)
 	{
 		char texture[PATH_LENGTH];
-		cell_shape_t shape;
 		int cell;
 
 		plant.mushroom = recipe->mushroom;
 		mushroom_texture_path(recipe, atlas->atlas.data_directory, texture, sizeof(texture));
-		cell = atlas_find(&atlas->atlas, texture, &shape);
+		cell = picture_atlas_find(&atlas->atlas, texture);
 		if (cell < 0)
 		{
 			plant_error("'%s' is not in the %s atlas (prepare it again)\n", texture, atlas->atlas.name);
 			return false;
 		}
-		plant.mushroom_place = atlas_cell_place(&atlas->atlas, shape, cell);
+		plant.mushroom_place = atlas_cell_place(&atlas->atlas, cell);
 		mushroom_texture_crop(texture, plant.mushroom_crop);
 	}
 	// (kept as it is before it grows: its levels of detail of their own
@@ -15431,7 +14273,7 @@ bool plant_picture_albedo(const char *path, float *albedo_out)
 // have them in, and darken by it
 #define LEAF_COLOR_GAPS 0.5f
 // Whether the atlas's texel at u, v is there (not cut out)
-static bool leaf_texel(const atlas_t *atlas, float u, float v)
+static bool leaf_texel(const picture_atlas_t *atlas, float u, float v)
 {
 	int x = (int)floorf(u * (float)atlas->size);
 	int y = (int)floorf(v * (float)atlas->size);
@@ -15462,7 +14304,7 @@ static void random_in_triangle(float shares[3])
 // (LEAF_COLOR_GAPS; the leaves' alone was a fifth lighter than the cards), as the picture's smaller levels have
 // it (the mean of the sRGB values; linear out). False: nothing there, or
 // for the most part wood (redder than it is green)
-static bool leaf_color_round(const atlas_t *atlas, const float uv[2], int reach, float color_out[3])
+static bool leaf_color_round(const picture_atlas_t *atlas, const float uv[2], int reach, float color_out[3])
 {
 	int middle_x = (int)floorf(uv[0] * (float)atlas->size);
 	int middle_y = (int)floorf(uv[1] * (float)atlas->size);
@@ -15521,7 +14363,7 @@ static void far_color_to_tangent(const float color[3], float tangent_out[4])
 // it): that of a small patch of the card's picture where it stands, so they
 // differ as much as the picture does. (All of the
 // leaves' mean, the crown was flat beside the cards' speckled one)
-static bool add_leaf_triangles(mesh_t *mesh, int level, int wanted, float thicker, bool quiet, const atlas_t *atlas, object_file_vertex_t **vertices_out,
+static bool add_leaf_triangles(mesh_t *mesh, int level, int wanted, float thicker, bool quiet, const picture_atlas_t *atlas, object_file_vertex_t **vertices_out,
 	object_file_plant_vertex_t **plant_vertices_out, object_file_snow_vertex_t **snow_vertices_out)
 {
 	enum { COVER_TRIES = 48, PLACE_TRIES = 64, COLOR_TRIES = 12 };

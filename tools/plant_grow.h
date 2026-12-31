@@ -12,9 +12,10 @@
 // Making one takes two steps. The atlas (plant_atlas_prepare): the shared
 // texture the plant's leaves, twigs, heads and fruit live in, each
 // picture's months (name_m1 .. name_m12 beside it) in cells of their own,
-// with the recipe's pictures put in it (in memory; plant_atlas_write writes
-// it, BC7, only if it changed). Slow-ish: it reads every picture of the atlas, so a
-// window keeps it while only the numbers change. Then the plant itself
+// with the recipe's pictures put in it (in memory; plant_atlas_save and
+// plant_atlas_compose write it, tools/picture_atlas.h). It reads the
+// recipe's pictures, so a window keeps it while only the numbers change.
+// Then the plant itself
 // (plant_grow): fast, its mesh into memory; plant_write writes it as a
 // .pobj naming the atlas and the bark.
 //
@@ -81,11 +82,11 @@ typedef enum
 // .. twig_m12.png), or chosen by hand (months, empty: by name). A month
 // without one of its own shows the picture itself if it is a plain one
 // (twig.png), else (twig_m3.png) the latest one before it, round the year
-// Which cells of the atlas a picture goes in, if it is not a long one (those
-// go in the tall ones): as the kind has it (the small plants' little ones,
-// mushrooms and flowers' heads: the small cells), or as chosen (| small,
-// | big, | large after it in a recipe; large: the atlas's large cells, for
-// pictures seen close up, if it has any, else as big)
+// How large a small plant's picture is in the atlas, if it is not a long one
+// (those: 128 x 256 pixels): as the kind has it (little leaves, flowers'
+// heads: small), or as chosen (| small: 128, | big: 256, | large: 512, long
+// or not, for what is seen close up; after it in a recipe). A tree's are all
+// 512 (a long one 256 x 512)
 #define PLANT_CELL_AS_KIND 0
 #define PLANT_CELL_SMALL 1
 #define PLANT_CELL_BIG 2
@@ -480,7 +481,7 @@ typedef struct
 	char kind[32];                     // see plant_kind_name
 	unsigned seed;                     // which one of the kind
 	float height;                      // meters, about (0: the kind's, give or take 15%)
-	char atlas[64];                    // another atlas than the kind's (empty: the kind's)
+	char atlas[64];                    // another atlas than the game's (empty: the game's, pictures)
 	char output[PLANT_PATH_LENGTH];    // where the object goes (data/objects/name.pobj)
 	char bark[3][PLANT_PATH_LENGTH];   // color, normal, arm (under the data directory; empty: none)
 	float bark_meters;                 // how much bark one tile covers (1.5)
@@ -771,19 +772,21 @@ void plant_pictures_remove(plant_pictures_t *pictures, int index);
 // own_out whether the month has one of its own (chosen or found by name)
 void plant_picture_months(const plant_picture_t *picture, char sources_out[12][PLANT_PATH_LENGTH], bool own_out[12]);
 
-// Allowed (it is not, to begin with): a picture the atlas's .ini lists for
-// another plant and that is not there leaves its cell empty, and is not an
-// error (tools/make_assets: from the sources alone the old pictures are gone)
-void plant_atlas_missing_allowed(bool allowed);
-// The recipe's atlas with its pictures in it (data_directory: the game's
-// data, "data"). NULL if it cannot be made (plant_last_error)
-plant_atlas_t *plant_atlas_prepare(const plant_recipe_t *recipe, const char *data_directory);
+// The atlas with the recipe's pictures in it (data_directory: the game's
+// data, "data"): shared, the game's own (picture_atlas.h; to write the plant
+// with: what is grown with it shows them where they are there), else one of
+// theirs alone, small (to look at the plant, or for what carries its own
+// picture). The same plant grows with either, only where its pictures are is
+// another. NULL if it cannot be made (plant_last_error)
+plant_atlas_t *plant_atlas_prepare(const plant_recipe_t *recipe, const char *data_directory, bool shared);
 // Its pixels (RGBA8, size x size)
 int plant_atlas_size(const plant_atlas_t *atlas);
 const uint8_t *plant_atlas_pixels(const plant_atlas_t *atlas);
 const char *plant_atlas_name(const plant_atlas_t *atlas);
-// Writes its .ini and pictures (those that changed)
-bool plant_atlas_write(plant_atlas_t *atlas);
+// A shared one's: its list, with the new pictures in it; and its texture put
+// together from all of them (once for as many plants as were made)
+bool plant_atlas_save(const plant_atlas_t *atlas);
+bool plant_atlas_compose(const plant_atlas_t *atlas);
 void plant_atlas_free(plant_atlas_t *atlas);
 
 // Grows the plant (the atlas: plant_atlas_prepare's, for the same recipe's

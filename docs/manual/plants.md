@@ -259,27 +259,38 @@ leaves `foliage`. Physics, the paths and the water leave out what is not
 solid; the mouse still picks a tree by its crown. Small plants have nothing
 solid: one walks through them (the water can still tear them out).
 
-The pictures live in atlases shared by every plant of the game:
-`data/textures/conifers` (4096 px, all 128 cells tall ones, 256 x 512:
-the sprays are long), `broadleaved` (trees, bushes; 4096 px, 512 px square
-cells, a row of 256 x 512 tall ones) and `small_plants` (the rest; 256 px
-square cells, four rows of 128 px small ones, two rows of 128 x 256 tall
-ones; an `.ini` made before there were small cells has none, until it is
-taken out and the plants made again), each a `.dds` (BC7, with
-its levels: `engine/plant_atlas_file.h`; read as it is where the GPU has BC7,
-decoded where it does not) with an `.ini` that lists which picture (and
-its months picked by hand) is in which cell. A picture's months take cells
-of their own, of its shape (a conifer of 3 sprays with 3 looks through the
-year: 9 cells). No maps: the plants' shaders
-take none for the foliage. A picture not in its atlas yet goes in the
-first free cell that fits (one half again as tall as wide in a tall cell;
-the small plants' little ones, flowers' heads and leaves of 10 cm or
-less, in a small one; `| small` or `| big` after a picture in a
-recipe, or its button in the plant editor, chooses);
-one already there keeps its cell. Each run makes the atlases again from
-the `.ini`'s list (a line taken out frees its cell; a picture drawn again
-shows) and writes them only if they changed. `--atlas` uses another. The
-objects do not carry the pictures: they name the atlases and the bark
+The pictures live in one atlas, for every plant of the game and for what
+else is painted with pictures on alpha: `data/textures/pictures.dds` (8192
+px, BC7, with its levels: `engine/plant_atlas_file.h`; read as it is where
+the GPU has BC7, decoded where it does not). Beside it `pictures.ini` lists
+where each picture is (`x,y widthxheight = picture`, and its months picked
+by hand). There are no rows of cells of one size: a picture gets a place as
+large as it needs, wherever that is free, its sides powers of two (64 to
+2048 px), at a multiple of them. A tree's is 512 x 512, a small plant's 256
+x 256; one half again as tall as wide (and every conifer's) half as wide;
+the small plants' little ones, flowers' heads and leaves of 10 cm or less,
+128 x 128; `| small`, `| big` or `| large` (512) after a picture in a small
+plant's recipe, or its button in the plant editor, chooses. A picture's
+months take places of their own, of its size. No maps: the plants' shaders
+take none for the foliage.
+
+A picture not in the atlas yet goes in the first free place; one already
+there stays where it is, so what was made with it before still shows it. A
+line taken out of the list frees its place. The list is not in git: each
+makes his own with the plants, and without it `make_assets` makes all the
+plants again (a `.pobj` made with another list shows the wrong pictures).
+The texture is put together from the list by `tools/potop_atlas` (the last
+step of `make_assets`; `potop_plant` and the plant editor's Save do it by
+themselves, `--atlas-later yes` leaves it out): only the parts that changed
+are compressed again. `--atlas` uses another atlas (`data/textures/NAME.ini`).
+
+In the plant editor the plant in view is painted from a small atlas of its
+own pictures alone; only Save touches the game's. So does a tree's wreck,
+which carries its picture with it (`NAME_foliage.png`). The code is in
+`tools/picture_atlas.c`, apart from the plants', for the other tools to use.
+
+The
+objects do not carry the pictures: they name the atlas and the bark
 (under `data/`: a bark from elsewhere is copied to `data/textures/`, unless
 another picture of that name is there), and the game loads each file once for every
 plant that names it (a `.pobj` of version 2: see `engine/object_format.h`;

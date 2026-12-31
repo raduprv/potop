@@ -515,7 +515,7 @@ static void grow_if_changed(editor_t *editor)
 		uint64_t start = SDL_GetPerformanceCounter();
 
 		plant_atlas_free(editor->atlas);
-		editor->atlas = plant_atlas_prepare(&editor->recipe, editor->data_directory);
+		editor->atlas = plant_atlas_prepare(&editor->recipe, editor->data_directory, false);
 		SDL_free(editor->atlas_signature);
 		editor->atlas_signature = signature;
 		signature = NULL;
@@ -527,8 +527,9 @@ static void grow_if_changed(editor_t *editor)
 			return;
 		}
 		plant_preview_set_atlas(&editor->preview, editor->atlas);
-		SDL_Log("The %s atlas made in %.0f ms", plant_atlas_name(editor->atlas),
-			1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency());
+		SDL_Log("Its pictures read in %.0f ms (%dx%d together)",
+			1000.0 * (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency(), plant_atlas_size(editor->atlas),
+			plant_atlas_size(editor->atlas));
 	}
 	SDL_free(signature);
 	plant_mesh_free(&editor->mesh);
@@ -568,6 +569,9 @@ static void variant_path(const char *output, int number, char *out, size_t out_s
 
 static void save(editor_t *editor, int variants)
 {
+	plant_atlas_t *shared;
+	bool ok;
+
 	grow_if_changed(editor);
 	if (editor->recipe_path[0] == '\0')
 	{
@@ -610,27 +614,30 @@ static void save(editor_t *editor, int variants)
 		say(editor, false, "'%s' is not under %s/: saved as %s", editor->recipe.output, editor->data_directory, moved);
 		snprintf(editor->recipe.output, sizeof(editor->recipe.output), "%s", moved);
 	}
-	if (!plant_recipe_save(&editor->recipe, editor->recipe_path) || !plant_atlas_write(editor->atlas)
-		|| !plant_write(editor->recipe.output, &editor->mesh, &editor->recipe, editor->atlas, editor->data_directory))
-	{
-		say(editor, true, "%s", plant_last_error());
-		return;
-	}
-	for (int v = 1; v <= variants; v++)
+	// The plant in view is on an atlas of its pictures alone: grown again on
+	// the game's, for the object (0) and its variants
+	shared = plant_recipe_save(&editor->recipe, editor->recipe_path) ? plant_atlas_prepare(&editor->recipe, editor->data_directory, true) : NULL;
+	ok = shared != NULL && plant_atlas_save(shared) && plant_atlas_compose(shared);
+	for (int v = 0; v <= variants && ok; v++)
 	{
 		plant_recipe_t variant = editor->recipe;
 		plant_mesh_t mesh;
 		char path[PLANT_PATH_LENGTH + 16];
 
 		variant.seed = editor->recipe.seed + (unsigned)v;
-		variant_path(editor->recipe.output, v, path, sizeof(path));
-		if (!plant_grow(&variant, editor->atlas, &mesh) || !plant_write(path, &mesh, &variant, editor->atlas, editor->data_directory))
+		snprintf(path, sizeof(path), "%s", editor->recipe.output);
+		if (v > 0)
 		{
-			plant_mesh_free(&mesh);
-			say(editor, true, "%s", plant_last_error());
-			return;
+			variant_path(editor->recipe.output, v, path, sizeof(path));
 		}
+		ok = plant_grow(&variant, shared, &mesh) && plant_write(path, &mesh, &variant, shared, editor->data_directory);
 		plant_mesh_free(&mesh);
+	}
+	plant_atlas_free(shared);
+	if (!ok)
+	{
+		say(editor, true, "%s", plant_last_error());
+		return;
 	}
 	if (variants > 0)
 	{
@@ -1540,7 +1547,7 @@ static void panel(editor_t *editor)
 		text_field(editor, context, recipe->atlas, (int)sizeof(recipe->atlas));
 		nk_layout_row_end(context);
 		nk_layout_row_dynamic(context, ROW, 1);
-		label(context, recipe->atlas[0] != '\0' ? "  (data/textures/<atlas>.ini)" : "  (empty: the kind's)");
+		label(context, recipe->atlas[0] != '\0' ? "  (data/textures/<atlas>.ini)" : "  (empty: the game's, pictures)");
 		nk_tree_pop(context);
 	}
 	// The kind and the seed

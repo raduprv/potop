@@ -26,6 +26,9 @@
 /data/actors/
 /data/shaders/spirv/
 
+# (the list of the pictures' atlas: made with the plants, each has his own)
+/data/textures/pictures.ini
+
 # tools/: the sources and scripts, not what they build
 /tools/*
 !/tools/*.c

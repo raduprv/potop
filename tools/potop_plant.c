@@ -13,8 +13,8 @@
 //                                    and nothing else: after the tool changes, the plants as it makes them now
 //   --kind K                         oak, birch, willow, weeping_willow, pollard_willow, bush; spruce, fir, pine, thuja, juniper, mountain_pine;
 //                                    cherry, plum, sour_cherry
-//                                    (trees: the conifers' or the broadleaved's atlas; deciduous and conifer: oak, spruce);
-//                                    tuft, rosette, fern, flower (small plants: small_plants)
+//                                    (trees; deciduous and conifer: oak, spruce);
+//                                    tuft, rosette, fern, flower (small plants)
 //   --seed N                         which one of the kind (1)
 //   --height M                       meters, about (the kind's own)
 //   --bark FILE                      bark (trees) or stalks (small plants): its color; under data/,
@@ -63,9 +63,9 @@
 //   --leaf-triangles N[,X]           trees: at level of detail 2 the foliage as N triangles, not cut out cards, their area
 //                                    in all X times the leaves' (0: the cards; the recipe's lod2_leaf_triangles)
 //   --leaf-triangles-far N[,X]       at level of detail 3, and of the wood the trunk alone (lod3_leaf_triangles)
-//   --atlas NAME                     another atlas than the kind's (data/textures/NAME.ini)
+//   --atlas NAME                     another atlas than the game's (pictures; data/textures/NAME.ini)
 //   --data DIR                       the game's data directory (data)
-//   --missing-allowed yes            what the atlas lists for other plants and is not there: its cell left empty, not an error
+//   --atlas-later yes                only the atlas's list written, not its texture: tools/potop_atlas after (many plants at once)
 //   --wreck FILE                     trees: its wood also as a destructible wreck (side_projects/wrecking_ball reads
 //                                    it): the trunk and branches in tapering logs, the foliage as leaves on them
 //   --wreck-thinnest M               the thinnest branch (radius, meters) that goes into the wreck (0.06)
@@ -79,6 +79,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "picture_atlas.h"
 #include "plant_grow.h"
 
 static void usage(void)
@@ -150,7 +151,7 @@ static void usage(void)
 		"  --fruit-zone Z          top, outer, all (the kind's)\n"
 		"  --leaf-triangles N[,X]  trees: at level of detail 2 the foliage as N triangles, not cut out cards, X times their leaf in all (0: cards)\n"
 		"  --leaf-triangles-far N[,X]  at level of detail 3, and the trunk alone (0: cards)\n"
-		"  --atlas NAME            another atlas than the kind's (data/textures/NAME.ini)\n"
+		"  --atlas NAME            another atlas than the game's (data/textures/NAME.ini)\n"
 		"  --data DIR              the game's data directory (data)\n"
 		"  --wreck FILE [--wreck-thinnest M] [--wreck-segment M]   trees: the wood also as a wreck (WreckingBall)\n"
 		"Leaves, twigs, heads and fruit: pictures on alpha; they go in the atlas by themselves.\n"
@@ -213,6 +214,25 @@ static int split_numbers(const char *text, float *out, int most)
 static const char *wreck_path;
 static float wreck_thinnest = 0.06f;
 static float wreck_segment = 2.5f;
+// The atlas's texture is put together by someone else after (or here, once for a folder)
+static bool atlas_later;
+
+// The tree's wreck: it carries its own pictures, so the tree grown again on
+// an atlas of those alone
+static bool write_wreck(const plant_recipe_t *recipe, const char *data_directory)
+{
+	plant_atlas_t *atlas = plant_atlas_prepare(recipe, data_directory, false);
+	plant_mesh_t mesh;
+	bool ok = false;
+
+	if (atlas != NULL && plant_grow(recipe, atlas, &mesh))
+	{
+		ok = plant_write_wreck(wreck_path, &mesh, recipe, atlas, wreck_thinnest, wreck_segment);
+		plant_mesh_free(&mesh);
+	}
+	plant_atlas_free(atlas);
+	return ok;
+}
 
 // One recipe's plant, grown and written (the recipe saved first where asked)
 static int grow_one(plant_recipe_t *recipe, const char *data_directory, const char *save_recipe)
@@ -229,8 +249,8 @@ static int grow_one(plant_recipe_t *recipe, const char *data_directory, const ch
 	{
 		return 1;
 	}
-	atlas = plant_atlas_prepare(recipe, data_directory);
-	if (atlas == NULL || !plant_atlas_write(atlas) || !plant_grow(recipe, atlas, &mesh))
+	atlas = plant_atlas_prepare(recipe, data_directory, true);
+	if (atlas == NULL || !plant_atlas_save(atlas) || (!atlas_later && !plant_atlas_compose(atlas)) || !plant_grow(recipe, atlas, &mesh))
 	{
 		plant_atlas_free(atlas);
 		return 1;
@@ -273,7 +293,7 @@ static int grow_one(plant_recipe_t *recipe, const char *data_directory, const ch
 		return 1;
 	}
 	printf("Wrote %s\n", recipe->output);
-	if (wreck_path != NULL && !plant_write_wreck(wreck_path, &mesh, recipe, atlas, wreck_thinnest, wreck_segment))
+	if (wreck_path != NULL && !write_wreck(recipe, data_directory))
 	{
 		plant_mesh_free(&mesh);
 		plant_atlas_free(atlas);
@@ -297,6 +317,8 @@ static int grow_folder(const char *folder, const char *data_directory)
 		fprintf(stderr, "potop_plant: cannot read the folder '%s'\n", folder);
 		return 1;
 	}
+	// (the atlas's texture once, after them all)
+	atlas_later = true;
 	for (int i = 0; i < name_count; i++)
 	{
 		static plant_recipe_t recipe;
@@ -313,6 +335,11 @@ static int grow_folder(const char *folder, const char *data_directory)
 		made++;
 	}
 	SDL_free(names);
+	if (!picture_atlas_compose(PICTURE_ATLAS_NAME, data_directory))
+	{
+		fprintf(stderr, "potop_plant: %s\n", picture_atlas_last_error());
+		failed++;
+	}
 	printf("%d recipes grown again%s\n", made, failed > 0 ? ", some failed (see above)" : "");
 	return failed > 0 ? 1 : 0;
 }
@@ -375,7 +402,7 @@ int main(int argument_count, char **arguments)
 		}
 		i++;
 		if (strcmp(argument, "--recipe") == 0) { }
-		else if (strcmp(argument, "--missing-allowed") == 0) { plant_atlas_missing_allowed(strcmp(value, "yes") == 0); }
+		else if (strcmp(argument, "--atlas-later") == 0) { atlas_later = strcmp(value, "yes") == 0; }
 		else if (strcmp(argument, "--save-recipe") == 0) { save_recipe = value; }
 		else if (strcmp(argument, "--kind") == 0)
 		{

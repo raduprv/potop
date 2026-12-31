@@ -1,8 +1,8 @@
 // Every asset of the game made from its sources: the ground's and the
 // houses' textures, the plants' pictures, the animals, the rocks, the
-// props, the plants, the houses, the buildings that break. It makes
+// props, the plants and their atlas, the houses, the buildings that break. It makes
 // nothing itself: it runs the other tools (tools/potop_texture, potop_twig,
-// potop_moon, potop_animal, potop_rock, potop_prop, potop_plant, potop_house, and
+// potop_moon, potop_animal, potop_rock, potop_prop, potop_plant, potop_atlas, potop_house, and
 // WreckingBall), several at once, in an order in which each finds what it
 // needs.
 //
@@ -10,7 +10,7 @@
 //
 // From the project's top directory (make assets builds the tools first).
 //
-// WHAT: only these: textures, twigs, animals, rocks, props, plants, houses,
+// WHAT: only these: textures, twigs, animals, rocks, props, plants, atlas, houses,
 // wrecks; or one thing by its name (crag_1, grass_01, barn).
 //
 // Options:
@@ -44,6 +44,8 @@
 #define ARGUMENTS_MOST 24
 #define JOBS_MOST 4096
 #define THREADS_MOST 256
+// The list of what is in the pictures' atlas (tools/picture_atlas.h)
+#define ATLAS_LIST "data/textures/pictures.ini"
 #define RUNNING_FOLDER "data/cache/make_assets"
 #define WRECKING_BALL_FOLDER "side_projects/wrecking_ball"
 #define OUTPUT_LINES_SHOWN 8               // of what a failed tool said
@@ -59,6 +61,7 @@ typedef enum
 	KIND_PLANT,
 	KIND_HOUSE,
 	KIND_WRECK,
+	KIND_ATLAS,
 	KIND_COUNT
 } kind_id_t;
 
@@ -82,11 +85,13 @@ static const kind_t kinds[KIND_COUNT] =
 	[KIND_ROCK] = { "rocks", 2, 1, true },
 	// (they make the textures of their stones, the first that needs one)
 	[KIND_PROP] = { "props", 2, 1, false },
-	// (they share the atlases, each adds its pictures)
+	// (they share the atlas's list, each adds its pictures)
 	[KIND_PLANT] = { "plants", 2, 1, false },
 	[KIND_HOUSE] = { "houses", 2, 0, false },
 	// (they share the wreck atlas and the tiles' rows)
-	[KIND_WRECK] = { "wrecks", 2, 1, false }
+	[KIND_WRECK] = { "wrecks", 2, 1, false },
+	// (the pictures' atlas put together, when all are on its list)
+	[KIND_ATLAS] = { "atlas", 3, 1, true }
 };
 
 typedef enum
@@ -552,7 +557,6 @@ static void add_plants(const char *ini)
 {
 	int count;
 	recipe_t *recipes = read_recipes("plant_plans", ".plant", &count);
-	static const char *const atlases[] = { "broadleaved", "conifers", "foliage", "small_plants" };
 
 	for (int i = 0; i < count; i++)
 	{
@@ -564,7 +568,7 @@ static void add_plants(const char *ini)
 			snprintf(output, sizeof(output), "data/objects/%s.pobj", recipes[i].stem);
 		}
 		snprintf(job->source, sizeof(job->source), "%s", recipes[i].path);
-		add_arguments(job, "--data data --missing-allowed yes --recipe");
+		add_arguments(job, "--data data --atlas-later yes --recipe");
 		add_argument(job, recipes[i].path);
 		add_argument(job, output);
 		add_made_object(job, output, NULL);
@@ -578,16 +582,19 @@ static void add_plants(const char *ini)
 			add_argument(job, path);
 			add_made(job, path);
 		}
-		// (an atlas gone: every plant puts its pictures in again)
-		for (int a = 0; a < (int)SDL_arraysize(atlases); a++)
-		{
-			char path[PATH_LENGTH];
-
-			snprintf(path, sizeof(path), "data/textures/%s.dds", atlases[a]);
-			add_made(job, path);
-		}
+		// (the atlas's list gone: every plant puts its pictures in again)
+		add_made(job, ATLAS_LIST);
 	}
 	free_recipes(recipes, count);
+}
+
+// The pictures' atlas: after any plant or picture made
+static void add_atlas(void)
+{
+	job_t *job = add_job(KIND_ATLAS, "pictures", "potop_atlas");
+
+	add_arguments(job, "--data data");
+	add_made(job, "data/textures/pictures.dds");
 }
 
 static void add_houses(void)
@@ -712,10 +719,35 @@ static const char *job_reason(const job_t *job)
 		{
 			return "missing";
 		}
-		// (its own files are of the time it was made; an atlas, of any plant's)
-		newer = newer || (made < source_changed && strstr(job->made[m], ".dds") == NULL);
+		// (its own files are of the time it was made; the atlas's list, of any plant's)
+		newer = newer || (made < source_changed && strcmp(job->made[m], ATLAS_LIST) != 0);
 	}
 	return newer ? "its recipe is newer" : NULL;
+}
+
+// The atlas is made whenever what goes in it is (asked for or not)
+static void mark_atlas(void)
+{
+	bool pictures = false;
+
+	for (int i = 0; i < maker.job_count; i++)
+	{
+		pictures = pictures || (maker.jobs[i].state == JOB_WAITS && (maker.jobs[i].kind == KIND_PLANT || maker.jobs[i].kind == KIND_TWIG));
+	}
+	for (int i = 0; i < maker.job_count && pictures; i++)
+	{
+		job_t *job = &maker.jobs[i];
+
+		if (job->kind == KIND_ATLAS && job->state != JOB_WAITS)
+		{
+			job->state = JOB_WAITS;
+			maker.waiting++;
+			if (options.list)
+			{
+				printf("%-8s %-28s its pictures are new\n", kinds[job->kind].name, job->name);
+			}
+		}
+	}
 }
 
 static bool check_wanted(void)
@@ -732,7 +764,7 @@ static bool check_wanted(void)
 		}
 		if (!found)
 		{
-			fprintf(stderr, "make_assets: nothing is called '%s' (textures, twigs, animals, rocks, props, plants, houses, wrecks, or a name of --list)\n",
+			fprintf(stderr, "make_assets: nothing is called '%s' (textures, twigs, animals, rocks, props, plants, atlas, houses, wrecks, or a name of --list)\n",
 				options.wanted[i]);
 			ok = false;
 		}
@@ -921,8 +953,7 @@ static int SDLCALL work(void *unused)
 		ok = run_job(job, &said);
 		for (int m = 0; ok && m < job->made_count; m++)
 		{
-			// (an atlas is not every plant's)
-			if (!tool_file_exists(job->made[m]) && strstr(job->made[m], ".dds") == NULL)
+			if (!tool_file_exists(job->made[m]))
 			{
 				char text[PATH_LENGTH + 64];
 
@@ -1077,7 +1108,7 @@ static void print_missing_pictures(void)
 static void usage(void)
 {
 	fprintf(stderr, "make_assets [--list] [--force] [--jobs N] [--size N] [--rock-size N] [WHAT...]\n"
-		"  WHAT: textures, twigs, animals, rocks, props, plants, houses, wrecks, or one by its name (all of them)\n"
+		"  WHAT: textures, twigs, animals, rocks, props, plants, atlas, houses, wrecks, or one by its name (all of them)\n"
 		"  --list          what would be made, and why; nothing is done\n"
 		"  --force         what is there already made again\n"
 		"  --jobs N        so many tools at once\n"
@@ -1166,6 +1197,7 @@ int main(int argument_count, char **arguments)
 	add_rocks();
 	add_props();
 	add_plants(ini);
+	add_atlas();
 	add_houses();
 	ini_wrecks(ini, NULL, add_wreck);
 	if (!check_wanted())
@@ -1184,6 +1216,7 @@ int main(int argument_count, char **arguments)
 			printf("%-8s %-28s %s\n", kinds[job->kind].name, job->name, reason);
 		}
 	}
+	mark_atlas();
 	printf("%d of %d to make\n", maker.waiting, maker.job_count);
 	if (options.list)
 	{
