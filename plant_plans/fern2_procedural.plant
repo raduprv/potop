@@ -10,7 +10,7 @@ output = data/objects/fern2_procedural.pobj
 atlas = 
 
 bark_meters = 2.25
-leaf = plant_plans/twigs/fern_slender.png | big
+leaf = plant_plans/twigs/fern_slender.png | 1024
 
 leaf_size = 1.63
 leaves_per_branch = -1

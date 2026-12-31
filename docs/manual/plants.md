@@ -270,7 +270,10 @@ large as it needs, wherever that is free, its sides powers of two (64 to
 x 256; one half again as tall as wide (and every conifer's) half as wide;
 the small plants' little ones, flowers' heads and leaves of 10 cm or less,
 128 x 128; `| small`, `| big` or `| large` (512) after a picture in a small
-plant's recipe, or its button in the plant editor, chooses. A picture's
+plant's recipe, or its box in the plant editor, chooses. Any plant's picture can say
+its longer side instead: `| 1024` (a power of two, 64 to 2048; a long one is
+half as wide), for what is seen close up and has the pixels for it (the tool
+says so when it does not). A picture's
 months take places of their own, of its size. No maps: the plants' shaders
 take none for the foliage.
 

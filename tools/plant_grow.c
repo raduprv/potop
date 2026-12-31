@@ -11946,7 +11946,19 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 					{
 						list->pictures[list->count - 1].cell_size = PLANT_CELL_LARGE;
 					}
+					else if (field[0] >= '0' && field[0] <= '9')
+					{
+						int pixels = atoi(field);
 
+						if (pixels < PLANT_CELL_PIXELS_LEAST || pixels > PLANT_CELL_PIXELS_MOST || (pixels & (pixels - 1)) != 0)
+						{
+							plant_error("'%s': '%s' in the atlas is to be 64, 128, 256, 512, 1024 or 2048 pixels, not %s\n", path,
+								list->pictures[list->count - 1].color, field);
+							free(text);
+							return false;
+						}
+						list->pictures[list->count - 1].cell_size = pixels;
+					}
 				}
 				first = false;
 				part = bar != NULL ? bar + 1 : NULL;
@@ -12155,7 +12167,11 @@ static void save_pictures(FILE *file, const char *key, const plant_pictures_t *p
 		const plant_picture_t *picture = &pictures->pictures[i];
 
 		fprintf(file, "%s = %s", key, picture->color);
-		if (picture->cell_size != PLANT_CELL_AS_KIND)
+		if (picture->cell_size >= PLANT_CELL_PIXELS_LEAST)
+		{
+			fprintf(file, " | %d", picture->cell_size);
+		}
+		else if (picture->cell_size != PLANT_CELL_AS_KIND)
 		{
 			fprintf(file, " | %s", picture->cell_size == PLANT_CELL_SMALL ? "small" : (picture->cell_size == PLANT_CELL_LARGE ? "large" : "big"));
 		}
@@ -12375,14 +12391,17 @@ static void under_picture(const char *color, char *out, size_t out_size)
 
 // The size of the cell a picture goes in: a long one's (half again as tall as
 // wide: what is there of it) half as wide as the kind's; a small plant's
-// little one's (small) half the kind's, one seen close up (large) twice it
-static bool cell_size_of(const plant_kind_t *kind, const char *path, bool small, bool large, int *width_out, int *height_out)
+// little one's (small) half the kind's, one seen close up (large) twice it;
+// or its longer side as many pixels as asked (0: not)
+static bool cell_size_of(const plant_kind_t *kind, const char *path, bool small, bool large, int pixels_asked, int *width_out, int *height_out)
 {
 	int width = 0;
 	int height = 0;
 	int box[4];
 	uint8_t *pixels = load_image(path, &width, &height);
 	bool small_plant = kind->cell == SMALL_PLANT_CELL;
+	int side = pixels_asked > 0 ? pixels_asked : kind->cell;
+	bool long_one;
 
 	if (pixels == NULL)
 	{
@@ -12390,14 +12409,24 @@ static bool cell_size_of(const plant_kind_t *kind, const char *path, bool small,
 	}
 	picture_box(pixels, width, height, box);
 	stbi_image_free(pixels);
-	*width_out = kind->cell;
-	*height_out = kind->cell;
-	if (large && small_plant)
+	long_one = kind->long_cells || (kind->cell != BOUGH_CELL && box[3] >= box[2] * 3 / 2);
+	*width_out = side;
+	*height_out = side;
+	if (pixels_asked > 0)
+	{
+		*width_out = long_one && side > PLANT_CELL_PIXELS_LEAST ? side / 2 : side;
+		// (its margins left aside)
+		if ((box[2] > box[3] ? box[2] : box[3]) < side * 7 / 8)
+		{
+			printf("'%s' is only %d pixels long, fewer than the %d asked for in the atlas\n", path, box[2] > box[3] ? box[2] : box[3], side);
+		}
+	}
+	else if (large && small_plant)
 	{
 		*width_out = kind->cell * 2;
 		*height_out = kind->cell * 2;
 	}
-	else if (kind->long_cells || (kind->cell != BOUGH_CELL && box[3] >= box[2] * 3 / 2))
+	else if (long_one)
 	{
 		*width_out = kind->cell / 2;
 	}
@@ -12429,13 +12458,14 @@ static bool place_pictures(picture_atlas_t *atlas, const plant_kind_t *kind, con
 		const plant_picture_t *picture = &pictures->pictures[i];
 		bool small = picture->cell_size == PLANT_CELL_SMALL || (picture->cell_size == PLANT_CELL_AS_KIND && small_by_kind);
 		bool large = picture->cell_size == PLANT_CELL_LARGE;
+		int pixels_asked = picture->cell_size >= PLANT_CELL_PIXELS_LEAST ? picture->cell_size : 0;
 		char sources[12][PATH_LENGTH];
 		char under[PATH_LENGTH + 16];
 		bool own[12];
 		int width;
 		int height;
 
-		if (!cell_size_of(kind, picture->color, small, large, &width, &height)
+		if (!cell_size_of(kind, picture->color, small, large, pixels_asked, &width, &height)
 			|| !place_picture(atlas, picture->color, (const char (*)[PATH_LENGTH])picture->months, width, height))
 		{
 			return false;
@@ -12452,7 +12482,7 @@ static bool place_pictures(picture_atlas_t *atlas, const plant_kind_t *kind, con
 		// (a flower's from below, if there is one)
 		under_picture(picture->color, under, sizeof(under));
 		if (tool_file_exists(under)
-			&& (!cell_size_of(kind, under, small, large, &width, &height) || !place_picture(atlas, under, NULL, width, height)))
+			&& (!cell_size_of(kind, under, small, large, pixels_asked, &width, &height) || !place_picture(atlas, under, NULL, width, height)))
 		{
 			return false;
 		}

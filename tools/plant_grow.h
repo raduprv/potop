@@ -86,17 +86,21 @@ typedef enum
 // (those: 128 x 256 pixels): as the kind has it (little leaves, flowers'
 // heads: small), or as chosen (| small: 128, | big: 256, | large: 512, long
 // or not, for what is seen close up; after it in a recipe). A tree's are all
-// 512 (a long one 256 x 512)
+// 512 (a long one 256 x 512). Or any plant's picture as large as a number
+// says (| 1024): the pixels of its longer side, a power of two from
+// PLANT_CELL_PIXELS_LEAST to _MOST (a long one half as wide)
 #define PLANT_CELL_AS_KIND 0
 #define PLANT_CELL_SMALL 1
 #define PLANT_CELL_BIG 2
 #define PLANT_CELL_LARGE 3
+#define PLANT_CELL_PIXELS_LEAST 64
+#define PLANT_CELL_PIXELS_MOST 2048
 
 typedef struct
 {
 	char color[PLANT_PATH_LENGTH];
 	char months[12][PLANT_PATH_LENGTH];  // January first
-	int cell_size;                       // PLANT_CELL_...
+	int cell_size;                       // PLANT_CELL_..., or its longer side's pixels
 } plant_picture_t;
 
 typedef struct
