@@ -9,8 +9,8 @@ height = 7.8
 output = data/objects/cherry_leaves_flower.pobj
 atlas = 
 
-bark = data/textures/cherry_bark.png | data/textures/cherry_bark_normal.png
-bark_meters = 1.5
+bark = data/textures/bark_cherry.png | data/textures/bark_cherry_normal.png | data/textures/bark_cherry_arm.png
+bark_meters = 1
 twig = plant_plans/twigs/cherry_flowers_1.png
 twig = plant_plans/twigs/cherry_leaves_1.png
 twig = plant_plans/twigs/cherry_leaves_2.png
