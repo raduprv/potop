@@ -11,6 +11,12 @@
 // by the last frame's depth; green: let be drawn; blue: in view and not
 // judged (reaching behind the eye, or too wide on the screen), drawn. Drawn for the eye as it
 // is now, the boxes those of the cull that was held.
+//
+// What is tiny (limits.y above 0; objects.tiny_boxes_pixels): instead a
+// frame on the screen round each object drawn that small, itself as it is:
+// red the smallest, yellow near the limit; two pixels thick, never smaller
+// than TINY_FRAME_PIXELS, a little nearer the eye than the object (the
+// grass and the ground right by it do not hide it).
 
 layout(std430, set = TEXTURE_SET, binding = 0) readonly buffer occlusion_buffer
 {
@@ -21,13 +27,15 @@ layout(std430, set = TEXTURE_SET, binding = 0) readonly buffer occlusion_buffer
 
 layout(std140, set = UNIFORM_SET, binding = 1) uniform boxes_block
 {
-	vec4 limits;                   // x: the most records
+	vec4 limits;                   // x: the most records; y: 1 the tiny ones' frames; z, w: the scene's width and height (pixels)
 };
 
 layout(location = 0) out vec4 line_color;
 
 // (objects_cull.comp's: vec4s a record)
 const uint RECORD_VECTORS = 7u;
+// Half a side of a tiny object's frame, at least
+const float TINY_FRAME_PIXELS = 6.0;
 
 void main()
 {
@@ -43,6 +51,27 @@ void main()
 	{
 		line_color = vec4(0.0);
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+		return;
+	}
+	if (limits.y > 0.5)
+	{
+		vec4 size = occlusion_records[RECORD_VECTORS * record + 2u];
+		vec3 middle = occlusion_records[RECORD_VECTORS * record + 3u].xyz;
+		// (the frame's corner, round it: two frames, one in the other)
+		int turn = (edge % 4 + (gl_VertexIndex & 1)) % 4;
+		vec2 way = vec2(turn == 1 || turn == 2 ? 1.0 : -1.0, turn >= 2 ? 1.0 : -1.0);
+		float half_side = max(0.5 * size.x + 3.0, TINY_FRAME_PIXELS) - (edge >= 4 ? 1.0 : 0.0);
+
+		// (the other lines, and any other view's record: none)
+		if (edge >= 8 || size.w < 2.5)
+		{
+			line_color = vec4(0.0);
+			gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+			return;
+		}
+		line_color = vec4(1.0, 0.9 * clamp(size.x / max(size.y, 0.001), 0.0, 1.0), 0.0, 1.0);
+		gl_Position = world_to_clip(mix(middle, eye_position, 0.08));
+		gl_Position.xy += way * half_side * 2.0 / max(limits.zw, vec2(1.0)) * gl_Position.w;
 		return;
 	}
 	vec3 corner = occlusion_records[RECORD_VECTORS * record + 3u].xyz;

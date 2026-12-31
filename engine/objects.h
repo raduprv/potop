@@ -452,6 +452,8 @@ typedef struct
 	// distance and far_shadow_beyond_meters (render.far_shadow_beyond_meters);
 	// false: all, however far (the whole map drawn at once: it is not
 	// drawn again as the eye goes)
+	// (a type's own far_shadow_draw_distance_meters in its place; the
+	// meters below 0: only those)
 	bool far_shadow_limited;
 	bool preparing_sky_occlusion;      // the far pass is the sky's occlusion's now (objects_prepare_sky_occlusion): at level 2, not 3
 	float far_shadow_beyond_meters;
@@ -732,6 +734,7 @@ typedef struct
 	gpu_buffer_t *occlusion_debug_buffer;
 	gpu_pipeline_t *occlusion_debug_pipeline;
 	gpu_pipeline_t *occlusion_boxes_pipeline;   // the boxes in the world (occlusion_boxes.vert)
+	float tiny_boxes_pixels;           // above 0: the objects drawn smaller than this on the screen framed (objects.tiny_boxes_pixels)
 	bool occlusion_in_world;           // the console's check_hiz: the boxes drawn where they stand, not their outlines on the screen
 	bool near_shadow_dirty;
 	// Loose objects moved (falling, carried by the water): only the near
@@ -1328,7 +1331,8 @@ void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shado
 // drawn: the boxes the camera's culling hid, the pyramid's texels it read
 // for them, and with occlusion_depth_shown the pyramid's level 0 (near
 // and far: the camera's, for its depth made linear)
-void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, float near_distance, float far_distance);
+void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, float near_distance, float far_distance, uint32_t scene_width,
+	uint32_t scene_height);
 
 // The models' textures brought to what is drawn near (object_model.h's
 // streaming): every frame, outside one. Each model's textures are wanted by

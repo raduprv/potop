@@ -83,6 +83,7 @@ void world_follow_settings(world_t *world)
 		world->objects.impostors_pending = true;
 	}
 	world->objects.impostors_tinted = world->settings->objects.show_impostors;
+	world->objects.tiny_boxes_pixels = world->settings->objects.tiny_boxes_pixels;
 	world->objects.lod_enabled = world->settings->objects.lod;
 	// (the snow on things: its code kept, not called while nothing says
 	// when it snows)

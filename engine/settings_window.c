@@ -545,6 +545,8 @@ static const ui_setting_t ui_settings[] = {
 		"The near shadow map is neither drawn nor read while the clouds let less than this much of the sun's light onto all of its square (0: never; the clouds' Shadow strength decides how little gets through the thickest)", false },
 	{ TAB_DEBUG, "objects", "show_impostors", "Show impostors", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The objects drawn as pictures of themselves (far away) tinted magenta", false },
+	{ TAB_DEBUG, "objects", "tiny_boxes_pixels", "Frame objects under", 0, 40, 0.5f, EFFECT_LIVE, "%.1f px", NULL,
+		"A frame round each object drawn smaller than this on the screen (red: the tiniest): its draw distance may be too long; 0: none", false },
 	HEADING(TAB_DEBUG, "Water sleep"),
 	{ TAB_DEBUG, "water", "sleep_speed_meters_per_second", "Sleeps below", 0.005f, 0.5f, 0.005f, EFFECT_LIVE, "%.3f m/s", NULL,
 		"A tile sleeps once all its water is slower than this", false },

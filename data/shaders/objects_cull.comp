@@ -127,7 +127,7 @@ layout(set = TEXTURE_SET, binding = 1) uniform sampler2D ground_water_texture;
 layout(std430, set = READONLY_SET, binding = 2) readonly buffer record_buffer { uint records[]; };
 // Per slot: its grid cell (CELL_NONE) and FLAG_TUMBLES
 layout(std430, set = READONLY_SET, binding = 3) readonly buffer slot_cell_buffer { uint slot_cells[]; };
-// Per type: draw distance (m), shadow (SHADOW_), its model, 1 there, 0 hidden (objects_update_hidden)
+// Per type: draw distance (m), shadow (SHADOW_; 8 more a plant; 16 times its own distance in the far shadow map, whole m), its model, 1 there, 0 hidden (objects_update_hidden)
 layout(std430, set = READONLY_SET, binding = 4) readonly buffer type_buffer { vec4 types[]; };
 // Per model, four each: horizontal radius, lowest and highest point (y),
 // the farthest any point is from the origin; its impostor's bounding sphere
@@ -211,7 +211,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	int capacity;                  // instances the pass's buffer holds
 	int highlight_slot;            // -1: none
 	int has_frustum;
-	float far_beyond;              // the far shadow map: nothing farther from the eye than its draw distance and so much, less one (m; 0: however far)
+	float far_beyond;              // the far shadow map: nothing farther from the eye than its draw distance and so much, less one (m), but the types' own; below 0: those alone; 0: however far
 	float impostor_factor;         // camera: an object whose radius over its distance, times this, is below 1 is drawn as its impostor (0: never)
 	float least_height;            // the far shadow map: things lower than this (m) left out (the sky's occlusion: no plant shading itself; 0 all)
 	int free_filter;               // the near shadow map: 0 all, 1 those standing still (in a grid cell), 2 only the loose ones (objects_shadow_layer_t)
@@ -241,7 +241,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 // The most boxes kept (objects.c's OCCLUSION_DEBUG_RECORDS), vec4s each
 // (objects.c's OCCLUSION_DEBUG_BYTES, occlusion_debug.frag's and
 // occlusion_boxes.vert's)
-const uint OCCLUSION_RECORDS = 4096u;
+const uint OCCLUSION_RECORDS = 16384u;
 const uint OCCLUSION_VECTORS = 7u;
 
 vec4 unpack_rotation(uvec2 packed)
@@ -409,7 +409,7 @@ bool own_box_in_view(uint model, vec4 placement, vec4 rotation)
 void keep_unjudged(vec3 corners[8], uint slot)
 {
 	// (object_boxes: none whose middle is past debug.w meters of the eye)
-	if (debug.x > 1.5 && (debug.x < 2.5 || distance(0.5 * (corners[0] + corners[7]), eye.xyz) < debug.w))
+	if (debug.x > 1.5 && debug.x < 3.5 && (debug.x < 2.5 || distance(0.5 * (corners[0] + corners[7]), eye.xyz) < debug.w))
 	{
 		uint record = atomicAdd(occlusion_count, 1u);
 
@@ -423,6 +423,30 @@ void keep_unjudged(vec3 corners[8], uint slot)
 			occlusion_records[OCCLUSION_VECTORS * record + 4u] = vec4(corners[1] - corners[0], uintBitsToFloat(records[slot * RECORD_WORDS + 1u]));
 			occlusion_records[OCCLUSION_VECTORS * record + 5u] = vec4(corners[2] - corners[0], uintBitsToFloat(records[slot * RECORD_WORDS + 2u]));
 			occlusion_records[OCCLUSION_VECTORS * record + 6u] = vec4(corners[4] - corners[0], 0.0);
+		}
+	}
+}
+
+// Kept for the debug view of what is tiny (debug.x 4: objects.
+// tiny_boxes_pixels; debug.z: the pixels a meter is a meter away): an object drawn whose longest side is under debug.w
+// pixels on the screen: how many, that limit, its last number 3; its middle
+// (occlusion_boxes.vert draws a frame round it)
+void keep_tiny(uint slot, uint model, vec4 placement)
+{
+	vec4 size = models[MODEL_WORDS * model];
+	vec4 across = models[MODEL_WORDS * model + 3u];
+	float longest = max(size.z - size.y, max(across.z - across.x, across.w - across.y)) * placement.w;
+	vec3 middle = placement.xyz + vec3(0.0, 0.5 * (size.y + size.z) * placement.w, 0.0);
+	float pixels = longest * debug.z / max(distance(middle, eye.xyz), 0.01);
+
+	if (pixels < debug.w)
+	{
+		uint record = atomicAdd(occlusion_count, 1u);
+
+		if (record < OCCLUSION_RECORDS)
+		{
+			occlusion_records[OCCLUSION_VECTORS * record + 2u] = vec4(pixels, debug.w, 0.0, 3.0);
+			occlusion_records[OCCLUSION_VECTORS * record + 3u] = vec4(middle, 0.0);
 		}
 	}
 }
@@ -511,7 +535,7 @@ bool hidden_by_terrain(vec3 corners[8], uint slot)
 	// (debug.x 3: only what is drawn, the console's object_boxes)
 	// (and none past debug.w meters of the eye)
 	if ((nearest > farthest && debug.x > 0.5 && debug.x < 2.5)
-		|| (nearest <= farthest && debug.x > 1.5 && (debug.x < 2.5 || distance(0.5 * (corners[0] + corners[7]), eye.xyz) < debug.w)))
+		|| (nearest <= farthest && debug.x > 1.5 && debug.x < 3.5 && (debug.x < 2.5 || distance(0.5 * (corners[0] + corners[7]), eye.xyz) < debug.w)))
 	{
 		uint record = atomicAdd(occlusion_count, 1u);
 
@@ -624,10 +648,17 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 		return false;
 	}
 	// (nor what the camera is too far from to see it)
-	if (pass_kind == PASS_FAR_SHADOW && far_beyond > 0.0
-		&& length(placement.xyz - eye.xyz) >= type_data.x * eye.w + far_beyond - 1.0)
+	// (its own distance there, where its type gives one, whole meters above
+	// the shadow's bits: exactly that)
+	if (pass_kind == PASS_FAR_SHADOW && far_beyond != 0.0)
 	{
-		return false;
+		int own_meters = int(type_data.y) >> 4;
+		float farthest_meters = own_meters > 0 ? float(own_meters) : (far_beyond > 0.0 ? type_data.x * eye.w + far_beyond - 1.0 : 1e30);
+
+		if (length(placement.xyz - eye.xyz) >= farthest_meters)
+		{
+			return false;
+		}
 	}
 	// Its category hidden (objects_set_category_hidden)
 	if (type_data.w < 0.5)
@@ -786,6 +817,10 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 		}
 		if (pass_kind != PASS_CAMERA || hiz_size.w < 0.5)
 		{
+			if (debug.x > 3.5)
+			{
+				keep_tiny(slot, model, placement);
+			}
 			return true;
 		}
 		// The occlusion test's box: the model's own, turned and scaled as it
@@ -822,7 +857,15 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 				corners[corner] = placement.xyz + local + 2.0 * cross(rotation.xyz, cross(rotation.xyz, local) + rotation.w * local);
 			}
 		}
-		return !hidden_by_terrain(corners, slot);
+		if (hidden_by_terrain(corners, slot))
+		{
+			return false;
+		}
+		if (debug.x > 3.5)
+		{
+			keep_tiny(slot, model, placement);
+		}
+		return true;
 	}
 }
 

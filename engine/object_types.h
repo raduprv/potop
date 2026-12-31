@@ -100,6 +100,7 @@ typedef struct
 	float yaw_spread_degrees;      // turned at random only this far either way from +Z (0: all the way round)
 	float front_degrees;           // where the model's front (door, opening) points: 0 = +Z, 90 = +X
 	float draw_distance_meters;    // fades out (dithered) over the last part of this
+	float far_shadow_draw_distance_meters; // farther than this it casts no shadow in the far shadow map (0: its draw distance and render.far_shadow_beyond_meters)
 	float lod_distance_scale;      // its levels of detail that much farther off (times the settings' objects.lod_distance_scale; 1: as they are)
 	// Its levels of detail by distance (lod_meters = 40, 90, 200: the
 	// first, second and third come that far from the eye, m, whatever the

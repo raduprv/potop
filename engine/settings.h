@@ -416,7 +416,8 @@ typedef struct
 	// many meters casts no shadow in the far shadow map (the meters: for
 	// the way the eye goes until the map is drawn again; only when it is
 	// drawn a part a frame, far_shadow_draw_seconds); below 0: all do,
-	// however far
+	// however far; but a type with a far_shadow_draw_distance_meters of
+	// its own (objects.ini): from there on none, whatever this says
 	float far_shadow_beyond_meters;
 	// The far shadow map drawn again every so many seconds, whatever the
 	// sun did (to see what drawing it costs; 0: only when it must be)
@@ -613,6 +614,7 @@ typedef struct
 	bool impostors;
 	bool plant_impostors;         // the plants (potop_plant's trees) far away as impostors too (no wind, no season there)
 	bool show_impostors;          // debugging: the objects drawn as impostors tinted magenta
+	float tiny_boxes_pixels;      // debugging: the objects drawn, but smaller than this on the screen (their longest side, pixels), framed (0: none)
 	// An object becomes its impostor once its bounding sphere is smaller
 	// than this on screen (pixels across, 64; the pictures are
 	// IMPOSTOR_CELL_PIXELS: above that, a picture is seen enlarged)

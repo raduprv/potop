@@ -1171,8 +1171,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			// (what is in it goes by how far the eye is: again once that
 			// went half the meters it has to spare, the sun still or not)
 			float beyond_meters = world->settings->render.far_shadow_beyond_meters;
-			bool eye_moved = beyond_meters >= 0.0f
-				&& vec3_length(vec3_subtract(camera->eye_position, world->far_list_eye)) > SDL_max(0.5f * beyond_meters, 10.0f);
+			bool eye_moved = vec3_length(vec3_subtract(camera->eye_position, world->far_list_eye))
+				> (beyond_meters >= 0.0f ? SDL_max(0.5f * beyond_meters, 10.0f) : 25.0f);
 
 			if ((world->shadow.needs_render || sun_moved || eye_moved) && due)
 			{
@@ -1208,7 +1208,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					world->objects.far_shadow_impostor_meters = impostor_meters;
 					world->objects.far_shadow_eye = camera->eye_position;
 					world->objects.far_shadow_no_plants = no_plants;
-					world->objects.far_shadow_limited = beyond_meters >= 0.0f;
+					world->objects.far_shadow_limited = true;
 					world->objects.far_shadow_beyond_meters = beyond_meters;
 					kept = objects_prepare_shadow_far(&world->objects, &world->far_next_view);
 					world->far_list_kept = kept;
@@ -2082,7 +2082,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// scene's uniforms again: what the application drew pushed its own
 		// in their place, the weapon's view, and the boxes were drawn by it)
 		scene_uniforms_push(&scene);
-		objects_draw_occlusion_debug(&world->objects, pass, camera->near_distance, camera->far_distance);
+		objects_draw_occlusion_debug(&world->objects, pass, camera->near_distance, camera->far_distance, (uint32_t)scene_width, (uint32_t)scene_height);
 		gpu_timer_begin(&world->gpu_timer, GPU_PASS_UPSCALE);
 		render_target_end(&world->scene_target, pass);
 		{

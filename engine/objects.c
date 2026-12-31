@@ -52,7 +52,9 @@
 // The occlusion culling's debug view: the boxes the camera's culling hid
 // (objects_cull.comp's occlusion_buffer, occlusion_debug.frag): a count
 // (and three words unused), then seven vec4s each, at most this many
-#define OCCLUSION_DEBUG_RECORDS 4096
+#define OCCLUSION_DEBUG_RECORDS 16384
+// ...and drawn over the whole screen, each pixel asking them all
+#define OCCLUSION_DEBUG_OUTLINES 4096
 // How deep a thatch's relief goes (m)
 #define THATCH_RELIEF_METERS 0.08f
 #define OCCLUSION_DEBUG_BYTES (16 + OCCLUSION_DEBUG_RECORDS * 112)
@@ -4416,7 +4418,7 @@ typedef struct
 	int32_t capacity;
 	int32_t highlight_slot;
 	int32_t has_frustum;
-	float far_beyond;                  // the far shadow map: nothing farther from the eye than its draw distance and so much, less one (0: however far)
+	float far_beyond;                  // the far shadow map: nothing farther from the eye than its draw distance and so much, less one, but the types' own; below 0: those alone; 0: however far
 	float impostor_factor;
 	float least_height;
 	int32_t free_filter;               // the near shadow map's layers: objects_shadow_layer_t
@@ -5065,7 +5067,8 @@ static bool upload_tables(objects_t *objects)
 			objects->farthest_draw_distance = SDL_max(objects->farthest_draw_distance, type->draw_distance_meters);
 			types[4 * t] = type->draw_distance_meters;
 			types[4 * t + 1] = (type->shadow == OBJECT_SHADOW_ALL ? 2.0f : type->shadow == OBJECT_SHADOW_NEAR ? 1.0f : 0.0f)
-				+ (type_is_plant(objects, type) ? 8.0f : 0.0f);
+				+ (type_is_plant(objects, type) ? 8.0f : 0.0f)
+				+ 16.0f * SDL_floorf(SDL_clamp(type->far_shadow_draw_distance_meters, 0.0f, 100000.0f) + 0.5f);
 			// The box comes from the type's own model, whatever it looks like now
 			types[4 * t + 2] = (float)SDL_max(type->model, 0);
 			// (all of them there, until objects_update_hidden says)
@@ -7017,7 +7020,8 @@ static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum
 
 	SDL_zero(uniforms);
 	uniforms.least_height = pass == PASS_FAR_SHADOW ? SDL_max(objects->far_shadow_least_height, objects->far_shadow_small_meters) : 0.0f;
-	uniforms.far_beyond = pass == PASS_FAR_SHADOW && objects->far_shadow_limited ? SDL_max(objects->far_shadow_beyond_meters, 0.0f) + 1.0f : 0.0f;
+	uniforms.far_beyond = pass == PASS_FAR_SHADOW && objects->far_shadow_limited
+		? (objects->far_shadow_beyond_meters >= 0.0f ? objects->far_shadow_beyond_meters + 1.0f : -1.0f) : 0.0f;
 	uniforms.free_filter = pass_kind(pass) == PASS_NEAR_SHADOW ? objects->shadow_free_filter : OBJECTS_SHADOW_ALL;
 	if (frustum != NULL)
 	{
@@ -7133,6 +7137,14 @@ static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum
 		// (no pyramid for the mirrored camera; below 0: the boxes the
 		// camera's pass kept, for the occlusion seen, are left alone)
 		uniforms.hiz_size[3] = -1.0f;
+	}
+	// (what is tiny on the screen, framed: with or without the occlusion;
+	// not while its own boxes are shown)
+	if (pass == PASS_CAMERA && !objects->occlusion_shown && objects->tiny_boxes_pixels > 0.0f)
+	{
+		uniforms.debug[0] = 4.0f;
+		uniforms.debug[2] = objects->lod_factor;
+		uniforms.debug[3] = objects->tiny_boxes_pixels;
 	}
 
 	// (the camera's view's far corners, for a box beside or behind the eye:
@@ -10605,11 +10617,13 @@ void objects_set_category_hidden(objects_t *objects, int category, bool hidden)
 	objects_update_hidden(objects);
 }
 
-void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, float near_distance, float far_distance)
+void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, float near_distance, float far_distance, uint32_t scene_width,
+	uint32_t scene_height)
 {
 	float uniforms[8];
+	bool tiny = !objects->occlusion_shown && objects->tiny_boxes_pixels > 0.0f;
 
-	if (!objects->occlusion_shown || pass == NULL || objects->occlusion_debug_pipeline == NULL || objects->occlusion == NULL
+	if ((!objects->occlusion_shown && !tiny) || pass == NULL || objects->occlusion_debug_pipeline == NULL || objects->occlusion == NULL
 		|| hiz_buffer(objects->occlusion) == NULL || gpu.command_buffer == NULL)
 	{
 		return;
@@ -10621,9 +10635,9 @@ void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, f
 	gpu_group_set_buffer(objects->occlusion_debug_group, GPU_STAGE_FRAGMENT, 1, hiz_buffer(objects->occlusion));
 	// (the console's check_hiz: the boxes where they stand, for an eye gone
 	// elsewhere; their outlines on the screen are the held camera's)
-	if (objects->occlusion_in_world)
+	if (objects->occlusion_in_world || tiny)
 	{
-		float limits[4] = { (float)OCCLUSION_DEBUG_RECORDS, 0.0f, 0.0f, 0.0f };
+		float limits[4] = { (float)OCCLUSION_DEBUG_RECORDS, tiny ? 1.0f : 0.0f, (float)scene_width, (float)scene_height };
 
 		if (objects->occlusion_boxes_pipeline == NULL)
 		{
@@ -10643,7 +10657,7 @@ void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, f
 	uniforms[0] = (float)objects->occlusion->width;
 	uniforms[1] = (float)objects->occlusion->height;
 	uniforms[2] = objects->occlusion_depth_shown && objects->occlusion->ready ? 1.0f : 0.0f;
-	uniforms[3] = (float)OCCLUSION_DEBUG_RECORDS;
+	uniforms[3] = (float)OCCLUSION_DEBUG_OUTLINES;
 	uniforms[4] = near_distance;
 	uniforms[5] = far_distance;
 	uniforms[6] = 0.0f;

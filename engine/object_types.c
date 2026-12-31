@@ -235,6 +235,10 @@ static bool apply_key(object_types_t *types, object_type_t *type, bool in_defaul
 	{
 		return parse_float(value, &type->draw_distance_meters);
 	}
+	if (SDL_strcmp(key, "far_shadow_draw_distance_meters") == 0)
+	{
+		return parse_float(value, &type->far_shadow_draw_distance_meters);
+	}
 	if (SDL_strcmp(key, "shadow") == 0)
 	{
 		if (SDL_strcasecmp(value, "none") == 0)
@@ -657,7 +661,9 @@ static bool load_key(void *user_data, const char *section, const char *key, cons
 			types->defaults.shelter = 0.0f;
 			types->defaults.shelter_meters = 0.0f;
 			types->defaults.grass_clear_meters = OBJECT_GRASS_CLEAR_AUTO;
-			// (nor a group's own distances for its levels of detail)
+			// (nor a group's own distances for its levels of detail, nor
+			// its shadows')
+			types->defaults.far_shadow_draw_distance_meters = 0.0f;
 			SDL_zero(types->defaults.lod_meters);
 		}
 		if (!state->in_defaults)
