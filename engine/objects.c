@@ -7070,12 +7070,13 @@ static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum
 	}
 	// Levels of detail: the camera's by size on screen; the near shadow map
 	// at least level 1 (the finest branches' shadows are lost in the
-	// leaves'), the far one at level 2
+	// leaves'), the far one at level 3 (its texels are
+	// large; the sky's occlusion, the same pass, at level 2)
 	uniforms.lod[0] = objects->lod_enabled ? objects->lod_factor * detail : 0.0f;
 	// (off for now, TODO.md's "Trees in a wood")
 	// uniforms.lod[1] = SDL_clamp(objects->wood_lod_nearer, 1.0f, 4.0f);
 	uniforms.lod[1] = 1.0f;
-	uniforms.lod[2] = !objects->lod_enabled ? 0.0f : (pass == PASS_FAR_SHADOW ? 2.0f : (pass_kind(pass) == PASS_NEAR_SHADOW ? 1.0f : 0.0f));
+	uniforms.lod[2] = !objects->lod_enabled ? 0.0f : (pass == PASS_FAR_SHADOW ? (objects->preparing_sky_occlusion ? 2.0f : 3.0f) : (pass_kind(pass) == PASS_NEAR_SHADOW ? 1.0f : 0.0f));
 	uniforms.lod[3] = SDL_clamp(objects->lod_foliage_kept, 0.05f, 1.0f);
 	for (int k = 0; k < 3; k++)
 	{
@@ -9115,6 +9116,7 @@ void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shado
 	bool no_plants = objects->far_shadow_no_plants;
 	bool limited = objects->far_shadow_limited;
 
+	objects->preparing_sky_occlusion = true;
 	objects->far_shadow_limited = false;
 	objects->far_shadow_impostor_meters = -1.0f;
 	objects->far_shadow_no_plants = false;
@@ -9124,6 +9126,7 @@ void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shado
 	objects->far_shadow_impostor_meters = impostor_meters;
 	objects->far_shadow_no_plants = no_plants;
 	objects->far_shadow_limited = limited;
+	objects->preparing_sky_occlusion = false;
 }
 
 bool objects_prepare_shadow_still(objects_t *objects, const shadow_map_t *shadow, const camera_t *camera)

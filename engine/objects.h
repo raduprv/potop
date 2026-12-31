@@ -453,6 +453,7 @@ typedef struct
 	// false: all, however far (the whole map drawn at once: it is not
 	// drawn again as the eye goes)
 	bool far_shadow_limited;
+	bool preparing_sky_occlusion;      // the far pass is the sky's occlusion's now (objects_prepare_sky_occlusion): at level 2, not 3
 	float far_shadow_beyond_meters;
 	bool far_shadow_tell;              // the far map's draws written to the log, the next time they are begun (the console's farshadow)
 	bool far_shadow_impostors_drawn;   // the far pass's culling told them apart (objects_render_shadow draws them)
