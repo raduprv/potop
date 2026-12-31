@@ -15,8 +15,8 @@ stalk_color = 0.438202, 0.213805, 0.0132788
 twig = plant_plans/twigs/blueberry_leaves_1.png
 twig = plant_plans/twigs/blueberry_leaves_2.png
 twig = plant_plans/twigs/blueberry_leaves_3.png
-fruit = plant_plans/twigs/blueberry_skin_1.png
-fruit = plant_plans/twigs/blueberry_skin_2.png
+fruit = plant_plans/twigs/blueberry_skin_1.png | 128
+fruit = plant_plans/twigs/blueberry_skin_2.png | 128
 
 leaf_size = 0.04
 leaves_per_branch = 4

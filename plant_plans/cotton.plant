@@ -11,16 +11,16 @@ atlas =
 
 bark_meters = 1.5
 stalk_color = 0.4, 0.24, 0.17
-leaf = plant_plans/twigs/cotton_leaf_1.png
-leaf = plant_plans/twigs/cotton_leaf_2.png
-leaf = plant_plans/twigs/cotton_leaf_3.png
-leaf = plant_plans/twigs/cotton_leaf_1.png
-leaf = plant_plans/twigs/cotton_leaf_2.png
-leaf = plant_plans/twigs/cotton_leaf_3.png
-leaf = plant_plans/twigs/cotton_leaf_old.png
-fruit = plant_plans/twigs/cotton_lint.png
-fruit = plant_plans/twigs/cotton_bur.png
-fruit = plant_plans/twigs/cotton_boll_green.png
+leaf = plant_plans/twigs/cotton_leaf_1.png | 256
+leaf = plant_plans/twigs/cotton_leaf_2.png | 256
+leaf = plant_plans/twigs/cotton_leaf_3.png | 256
+leaf = plant_plans/twigs/cotton_leaf_1.png | 256
+leaf = plant_plans/twigs/cotton_leaf_2.png | 256
+leaf = plant_plans/twigs/cotton_leaf_3.png | 256
+leaf = plant_plans/twigs/cotton_leaf_old.png | 256
+fruit = plant_plans/twigs/cotton_lint.png | 256
+fruit = plant_plans/twigs/cotton_bur.png | 128
+fruit = plant_plans/twigs/cotton_boll_green.png | 256
 
 leaf_size = 0.15
 leaves_per_branch = 2

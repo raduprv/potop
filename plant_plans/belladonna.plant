@@ -13,7 +13,7 @@ bark_meters = 1.5
 stalk_color = 0.3, 0.36, 0.2
 leaf = plant_plans/twigs/belladonna_leaf.png
 head = plant_plans/twigs/belladonna_flower.png | big
-fruit = plant_plans/twigs/belladonna_berry.png
+fruit = plant_plans/twigs/belladonna_berry.png | 64
 
 leaf_size = 0.27
 leaves_per_branch = -1

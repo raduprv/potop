@@ -12,9 +12,9 @@ atlas =
 bark = data/textures/bark_shrub.png | data/textures/bark_shrub_normal.png | data/textures/bark_shrub_arm.png
 bark_meters = 0.3
 stalk_color = 0.42, 0.4, 0.36
-leaf = plant_plans/twigs/sagebrush_leaf.png
-leaf = plant_plans/twigs/sagebrush_leaf.png
-leaf = plant_plans/twigs/sagebrush_bloom.png
+leaf = plant_plans/twigs/sagebrush_leaf.png | 256
+leaf = plant_plans/twigs/sagebrush_leaf.png | 256
+leaf = plant_plans/twigs/sagebrush_bloom.png | 256
 
 leaf_size = 0.11
 leaves_per_branch = 10

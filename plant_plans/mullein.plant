@@ -12,7 +12,7 @@ atlas =
 bark_meters = 1.5
 stalk_color = 0.46, 0.52, 0.38
 leaf = plant_plans/twigs/mullein_leaf.png
-head = plant_plans/twigs/mullein_flower.png | big
+head = plant_plans/twigs/mullein_flower.png | 128
 
 leaf_size = 0.45
 leaves_per_branch = -1
