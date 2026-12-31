@@ -12,7 +12,7 @@ atlas =
 bark_meters = 1.5
 stalk_color = 0.42, 0.34, 0.26
 leaf = plant_plans/twigs/burdock_leaf.png
-head = plant_plans/twigs/burdock_head.png
+head = plant_plans/twigs/burdock_head.png | 256
 
 leaf_size = 0.43
 leaves_per_branch = -1

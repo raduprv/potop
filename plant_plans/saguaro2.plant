@@ -13,7 +13,7 @@ bark = data/textures/cactus_ribbed.png | data/textures/cactus_ribbed_normal.png 
 bark_meters = 0.09
 leaf = plant_plans/twigs/cactus_spines.png
 head = plant_plans/twigs/saguaro_flower.png
-fruit = plant_plans/twigs/cactus_fruit.png
+fruit = plant_plans/twigs/cactus_fruit.png | 128
 
 leaf_size = 0
 leaves_per_branch = -1

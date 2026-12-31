@@ -13,7 +13,7 @@ bark = data/textures/cactus_pad.png | data/textures/cactus_pad_normal.png | data
 bark_meters = 0.1
 leaf = plant_plans/twigs/cholla_spines.png
 head = plant_plans/twigs/opuntia_flower.png
-fruit = plant_plans/twigs/cactus_fruit.png
+fruit = plant_plans/twigs/cactus_fruit.png | 128
 
 leaf_size = 0
 leaves_per_branch = -1

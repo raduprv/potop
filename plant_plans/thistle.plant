@@ -12,7 +12,7 @@ atlas =
 bark_meters = 1.5
 stalk_color = 0.32, 0.42, 0.14
 leaf = plant_plans/twigs/thistle_leaf.png
-head = plant_plans/twigs/thistle_head.png
+head = plant_plans/twigs/thistle_head.png | 256
 
 leaf_size = 0.429
 leaves_per_branch = -1
