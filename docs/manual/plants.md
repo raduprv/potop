@@ -355,7 +355,9 @@ its middle up a little, its rim down, tilted at random up to
 the disc's radius, `herb_cup_depth` deep of its own (0.7: a third of a
 sphere), with the flower from below: `name_under.png` beside the head's
 picture, a square picture of it from below, centered; without one, the
-leaves' green), 2 the disc alone. `herb_disc_curve` (-1..1) the disc's
+leaves' green), 2 the disc alone, 3 a bell (`herb_cup_depth` how deep, of
+its rim's radius; up to 2.5), 4 a ball, 5 a goblet (a bell whose rim is not
+turned out: a crocus). `herb_disc_curve` (-1..1) the disc's
 top: 0 as it always was, below 0 hollow (its middle under its rim: a
 sunflower's, -0.8), above 0 domed. The cups go away far off (the plant's
 third level of detail); the discs stay.

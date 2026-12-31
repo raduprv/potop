@@ -6917,6 +6917,12 @@ static vec3 herb_head_axis(const plant_herb_t *herb)
 
 static void facing_triangle(mesh_t *mesh, int material, uint32_t a, uint32_t b, uint32_t c, vec3 facing);
 
+// The heads made as a bell, which face on as their stalk goes
+static bool head_faces_on(const plant_herb_t *herb)
+{
+	return herb->head_shape == PLANT_HEAD_BELL || herb->head_shape == PLANT_HEAD_BALL || herb->head_shape == PLANT_HEAD_GOBLET;
+}
+
 #define BELL_ROWS 2
 #define BELL_SIDES 12
 
@@ -6932,6 +6938,7 @@ static void add_flower_bell(plant_t *plant, const plant_herb_t *herb, const cell
 	float radius = size * 0.5f;
 	float depth = radius * (herb->cup_depth > 0.0f ? fminf(herb->cup_depth, 2.5f) : 1.0f);
 	float throat = 0.16f;
+	bool goblet = herb->head_shape == PLANT_HEAD_GOBLET;
 	// (its rim round the picture's circle, not inside it: the petals' tips
 	// not cut off by the polygon's edges)
 	float cover = 1.0f / cosf(PI_F / (float)BELL_SIDES);
@@ -6962,6 +6969,15 @@ static void add_flower_bell(plant_t *plant, const plant_herb_t *herb, const cell
 		float height = depth * sinf(up * PI_F * 0.5f) * (1.0f - 0.12f * powf(up, 6.0f));
 		float out_slope = radius * (1.0f - throat) * 1.7f * powf(fmaxf(up, 0.01f), 0.7f);
 		float height_slope = depth * PI_F * 0.5f * cosf(up * PI_F * 0.5f);
+
+		if (goblet)
+		{
+			// (round out of its foot, then up, a little in at its rim)
+			out_reach = radius * (throat + (0.86f - throat) * sinf(fminf(up * 1.35f, 1.0f) * PI_F * 0.5f)) * (r == BELL_ROWS ? cover : 1.0f);
+			height = depth * powf(up, 1.15f);
+			out_slope = radius * (r == BELL_ROWS ? 0.05f : 0.8f);
+			height_slope = depth;
+		}
 
 		for (int k = 0; k <= BELL_SIDES; k++)
 		{
@@ -7141,7 +7157,7 @@ static void add_flower_disc(plant_t *plant, const plant_herb_t *herb, vec3 top, 
 	vec3 second = cross(axis, first);
 	float radius = size * 0.5f;
 
-	if (herb->head_shape == PLANT_HEAD_BELL)
+	if (herb->head_shape == PLANT_HEAD_BELL || herb->head_shape == PLANT_HEAD_GOBLET)
 	{
 		add_flower_bell(plant, herb, place, plant->head_has_under[head] ? &plant->heads_under[head] : under, top, size, axis);
 		return;
@@ -7896,7 +7912,7 @@ static void grow_herb_once(plant_t *plant)
 				vec3 on_way = normalized(stalk.directions[stalk.count - 1]);
 
 				add_flower_disc(plant, herb, at, size, random_index(plant->head_count),
-					axis_first ? &axis : (herb->head_shape == PLANT_HEAD_BELL || herb->head_shape == PLANT_HEAD_BALL ? &on_way : NULL));
+					axis_first ? &axis : (head_faces_on(herb) ? &on_way : NULL));
 			}
 			else if (h == 0)
 			{
@@ -8055,7 +8071,7 @@ static void grow_herb_once(plant_t *plant)
 				else if (disc_head)
 				{
 					add_flower_disc(plant, herb, tip, size, random_index(plant->head_count),
-						herb->head_shape == PLANT_HEAD_BELL || herb->head_shape == PLANT_HEAD_BALL ? &on_way : NULL);
+						head_faces_on(herb) ? &on_way : NULL);
 				}
 				else
 				{

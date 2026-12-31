@@ -12874,6 +12874,1115 @@ static void draw_ramsons(canvas_t *canvas, random_t *random, int part)
 	}
 }
 
+// --- Wild flowers of the woods' shade, the meadows, the banks ------------------------
+
+// A petal or a narrow leaf: from its foot along angle to its tip, its width
+// swelling to widest and in to the tip; its color from foot over middle to
+// tip, fine veins along it, a crease down its middle
+typedef struct
+{
+	float x;                       // its foot
+	float y;
+	float angle;                   // towards its tip (radians; y down)
+	float length;
+	float half_width;
+	float widest;                  // so far along it (0..1)
+	float tip;                     // 0.5: round .. 1: a point .. 1.5: drawn out
+	float foot_width;              // of the half width
+	float notch;                   // its tip cut in this much of its length (0: whole)
+	float curl;                    // bent aside, of its length
+	int teeth;                     // along each edge (0: whole)
+	float tooth;                   // how deep, of its width
+	float foot[3];
+	float middle[3];
+	float end[3];
+	int veins;                     // along it, each half
+	float vein;                    // how much darker (below 0: lighter)
+	bool feathered;                // the veins out to its edges, not along it
+	float crease;                  // its middle line lighter (below 0: darker)
+	float brightness;              // all of it (1: as it is)
+	float round;                   // how much darker its edges and its side away from the light
+	float seed;
+} wild_petal_t;
+
+static void draw_wild_petal(canvas_t *canvas, const wild_petal_t *petal)
+{
+	float s = canvas->scale;
+	float along_x = cosf(petal->angle);
+	float along_y = sinf(petal->angle);
+	float reach = petal->half_width + fabsf(petal->curl) * petal->length + 0.01f;
+	float tip_x = petal->x + along_x * petal->length;
+	float tip_y = petal->y + along_y * petal->length;
+	int first_x = (int)clampf((fminf(petal->x, tip_x) - reach) * s, 0.0f, (float)canvas->width);
+	int last_x = (int)clampf((fmaxf(petal->x, tip_x) + reach) * s + 1.0f, 0.0f, (float)canvas->width);
+	int first_y = (int)clampf((fminf(petal->y, tip_y) - reach) * s, 0.0f, (float)canvas->height);
+	int last_y = (int)clampf((fmaxf(petal->y, tip_y) + reach) * s + 1.0f, 0.0f, (float)canvas->height);
+
+	for (int y = first_y; y < last_y; y++)
+	{
+		for (int x = first_x; x < last_x; x++)
+		{
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			float px = ((float)x + 0.5f) / s - petal->x;
+			float py = ((float)y + 0.5f) / s - petal->y;
+			float t = (px * along_x + py * along_y) / petal->length;
+			float side = py * along_x - px * along_y;
+			float width;
+			float across;
+			float coverage;
+			float end = 1.0f;
+			float shade;
+
+			if (t < 0.0f || t > 1.0f)
+			{
+				continue;
+			}
+			side -= petal->curl * petal->length * t * t;
+			if (petal->notch > 0.0f)
+			{
+				end = 1.0f - petal->notch * clampf(1.0f - fabsf(side) / (petal->half_width * 0.6f), 0.0f, 1.0f);
+			}
+			if (t < petal->widest)
+			{
+				width = mixf(petal->foot_width, 1.0f, sinf(0.5f * PI_F * t / petal->widest));
+			}
+			else
+			{
+				width = powf(fmaxf(cosf(0.5f * PI_F * (t - petal->widest) / (1.0f - petal->widest)), 0.0f), petal->tip);
+			}
+			if (petal->teeth > 0)
+			{
+				float saw = t * (float)petal->teeth + (side > 0.0f ? 0.3f : 0.0f);
+
+				width *= 1.0f - petal->tooth * (saw - floorf(saw));
+			}
+			width *= petal->half_width * (1.0f + 0.05f * (value_noise(petal->seed + t * 5.0f, side > 0.0f ? 7.0f : 91.0f) - 0.5f));
+			coverage = clampf((width - fabsf(side)) * s + 0.5f, 0.0f, 1.0f) * clampf((end - t) * petal->length * s + 0.5f, 0.0f, 1.0f);
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			across = side / fmaxf(width, 1e-5f);
+			shade = petal->brightness;
+			// (rounded a little across: its side to the upper left lit, its
+			// edges darker)
+			shade *= 1.0f - petal->round * (0.5f * across * across + 0.5f * across * (along_x - along_y > 0.0f ? 1.0f : -1.0f) * 0.7f);
+			if (petal->veins > 0)
+			{
+				float line = petal->feathered ? sinf((t * 1.6f - fabsf(across) * 0.28f) * PI_F * (float)petal->veins)
+					: sinf(fabsf(across) * PI_F * (float)petal->veins);
+
+				shade *= 1.0f - petal->vein * (1.0f - smooth_step(0.0f, 0.45f, fabsf(line))) * (petal->feathered ? 1.0f : smooth_step(0.0f, 0.2f, t));
+			}
+			shade *= 1.0f + petal->crease * (1.0f - smooth_step(0.0f, 0.13f, fabsf(across)));
+			shade *= 0.94f + 0.12f * fractal_noise(petal->seed + px * 14.0f, petal->seed * 1.7f + py * 14.0f, 3);
+			for (int k = 0; k < 3; k++)
+			{
+				float c = t < 0.4f ? mixf(petal->foot[k], petal->middle[k], smooth_step(0.0f, 0.4f, t)) : mixf(petal->middle[k], petal->end[k], smooth_step(0.4f, 1.0f, t));
+
+				pixel[k] = clampf(c * shade, 0.0f, 1.0f) * coverage + pixel[k] * (1.0f - coverage);
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+}
+
+static wild_petal_t wild_petal(float x, float y, float angle, float length, float half_width, const float foot[3], const float middle[3], const float end[3])
+{
+	wild_petal_t petal;
+
+	memset(&petal, 0, sizeof(petal));
+	petal.x = x;
+	petal.y = y;
+	petal.angle = angle;
+	petal.length = length;
+	petal.half_width = half_width;
+	petal.widest = 0.6f;
+	petal.tip = 0.5f;
+	petal.foot_width = 0.3f;
+	memcpy(petal.foot, foot, sizeof(petal.foot));
+	memcpy(petal.middle, middle, sizeof(petal.middle));
+	memcpy(petal.end, end, sizeof(petal.end));
+	petal.brightness = 1.0f;
+	petal.round = 0.12f;
+	petal.seed = x * 311.0f + y * 173.0f + angle * 57.0f;
+	return petal;
+}
+
+// A soft shadow round a place, on what is drawn so far
+static void draw_wild_shade(canvas_t *canvas, float x, float y, float radius, float strength)
+{
+	float s = canvas->scale;
+	int first_x = (int)clampf((x - radius) * s, 0.0f, (float)canvas->width);
+	int last_x = (int)clampf((x + radius) * s + 1.0f, 0.0f, (float)canvas->width);
+	int first_y = (int)clampf((y - radius) * s, 0.0f, (float)canvas->height);
+	int last_y = (int)clampf((y + radius) * s + 1.0f, 0.0f, (float)canvas->height);
+
+	for (int row = first_y; row < last_y; row++)
+	{
+		for (int column = first_x; column < last_x; column++)
+		{
+			float *pixel = &canvas->pixels[((size_t)row * (size_t)canvas->width + (size_t)column) * 4];
+			float away_x = ((float)column + 0.5f) / s - x;
+			float away_y = ((float)row + 0.5f) / s - y;
+			float soft = 1.0f - smooth_step(0.35f, 1.0f, sqrtf(away_x * away_x + away_y * away_y) / radius);
+
+			for (int k = 0; k < 3; k++)
+			{
+				pixel[k] *= 1.0f - strength * soft;
+			}
+		}
+	}
+}
+
+static void draw_wild_dot(canvas_t *canvas, float x, float y, float radius, const float dark[3], const float light[3])
+{
+	paint_t paint = { .tip_from = 1.0f };
+
+	memcpy(paint.dark, dark, sizeof(paint.dark));
+	memcpy(paint.light, light, sizeof(paint.light));
+	memcpy(paint.tip, light, sizeof(paint.tip));
+	draw_segment(canvas, x, y, radius, x + 0.0005f, y, radius, 0.0f, 1.0f, &paint);
+}
+
+static void draw_wild_line(canvas_t *canvas, float ax, float ay, float cx, float cy, float bx, float by, float ra, float rb, const float dark[3], const float light[3])
+{
+	paint_t paint = { .tip_from = 1.0f };
+
+	memcpy(paint.dark, dark, sizeof(paint.dark));
+	memcpy(paint.light, light, sizeof(paint.light));
+	memcpy(paint.tip, light, sizeof(paint.tip));
+	draw_curve(canvas, ax, ay, cx, cy, bx, by, ra, rb, &paint);
+}
+
+// A round leaf held by its stalk in the notch at its back (a marsh
+// marigold's kidney, a violet's heart): point 0 round .. 1 a heart's tip;
+// back: how far its lobes go back, of its length; its rim scalloped; veins
+// fanning out of the stalk's end; its stalk down to the picture's foot
+static void draw_wild_round_leaf(canvas_t *canvas, random_t *random, float point, float side_width, float back, int scallops, float scallop,
+	const float green[3], const float fresh[3], const float vein_color[3])
+{
+	float s = canvas->scale;
+	float radius = 0.60f;
+	float joint_x = 0.5f;
+	float joint_y = 0.04f + radius;
+	float noise = random_range(random, 0.0f, 500.0f);
+	const float stalk_dark[3] = { green[0] * 1.1f, green[1] * 0.9f, green[2] };
+
+	draw_wild_line(canvas, 0.5f, canvas->tall - 0.005f, 0.5f, canvas->tall - 0.1f, joint_x, joint_y, 0.022f, 0.018f, stalk_dark, vein_color);
+	for (int y = 0; y < canvas->height; y++)
+	{
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			float px = ((float)x + 0.5f) / s - joint_x;
+			float py = ((float)y + 0.5f) / s - joint_y;
+			float out = sqrtf(px * px + py * py);
+			float angle = atan2f(px, -py);
+			float turn = fabsf(angle);
+			float forward = 0.5f + 0.5f * cosf(angle);
+			float edge = radius * mixf(back, 1.0f, powf(forward, 0.75f));
+			float sideways = sinf(turn);
+			float vein = 0.0f;
+			float coverage;
+			float share;
+			float mottle;
+
+			edge *= 1.0f + (side_width - 1.0f) * sideways * sideways;
+			edge *= 1.0f - 0.10f * point * smooth_step(0.05f, 0.6f, turn) * (1.0f - smooth_step(0.6f, 1.6f, turn));
+			// (the notch at its back)
+			edge *= 1.0f - smooth_step(PI_F - 0.45f, PI_F - 0.12f, turn);
+			edge *= 1.0f - scallop * (1.0f - powf(fabsf(sinf(angle * (float)scallops * 0.5f)), 0.6f));
+			coverage = clampf((edge - out) * s + 0.5f, 0.0f, 1.0f);
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			share = out / fmaxf(edge, 1e-4f);
+			// (the veins: from the stalk, bending forward a little)
+			for (int v = -4; v <= 4; v++)
+			{
+				float way = (float)v * 0.56f * (1.0f - 0.16f * share);
+				float off = fabsf(sinf(angle - way)) * out;
+
+				if (cosf(angle - way) > 0.0f)
+				{
+					vein = fmaxf(vein, (1.0f - smooth_step(0.002f, 0.013f - 0.007f * share, off)) * (1.0f - 0.6f * share));
+				}
+			}
+			mottle = fractal_noise(noise + px * 7.0f, noise + py * 7.0f, 4);
+			{
+				// (between the veins it swells a little)
+				float swell = 0.5f + 0.5f * cosf(angle / 0.56f * 2.0f * PI_F);
+
+				for (int k = 0; k < 3; k++)
+				{
+					float c = mixf(green[k], fresh[k], clampf(0.2f + 0.9f * (mottle - 0.3f), 0.0f, 1.0f));
+
+					c *= (0.93f + 0.10f * (1.0f - swell) * share) * (px < 0.0f ? 1.05f : 0.97f);
+					c = mixf(c, vein_color[k], 0.65f * vein);
+					c = mixf(c, fresh[k] * 1.12f, 0.45f * smooth_step(0.94f, 1.0f, share));
+					pixel[k] = c * coverage + pixel[k] * (1.0f - coverage);
+				}
+			}
+			pixel[3] = coverage + pixel[3] * (1.0f - coverage);
+		}
+	}
+}
+
+// A leaf cut to its stalk's end into pieces, each cut again into teeth (a
+// buttercup's of five, a wood anemone's of three)
+static void draw_wild_cut_leaf(canvas_t *canvas, random_t *random, int pieces, float spread, float narrow, const float green[3], const float fresh[3],
+	const float vein_color[3])
+{
+	float joint_x = 0.5f;
+	float joint_y = canvas->tall * 0.66f;
+	const float dark[3] = { green[0] * 0.9f, green[1] * 0.85f, green[2] * 0.9f };
+
+	draw_wild_line(canvas, 0.5f, canvas->tall - 0.005f, 0.5f, canvas->tall - 0.1f, joint_x, joint_y, 0.018f, 0.014f, dark, vein_color);
+	// (the outer pieces first, the middle one over them)
+	for (int order = pieces - 1; order >= 0; order--)
+	{
+		int place = (order + 1) / 2 * (order & 1 ? 1 : -1);
+		float angle = -0.5f * PI_F + (float)place * spread + random_range(random, -0.05f, 0.05f);
+		float length = (canvas->tall * 0.60f) * (1.0f - 0.10f * (float)abs(place)) * random_range(random, 0.94f, 1.02f);
+
+		if (place != 0)
+		{
+			// (as far as the picture goes sideways)
+			length = fminf(length, 0.47f / fmaxf(fabsf(cosf(angle)), 0.2f));
+		}
+		// Its side lobes, then the middle one
+		for (int lobe = 0; lobe < 7; lobe++)
+		{
+			float from = lobe < 6 ? 0.30f + 0.17f * (float)(lobe / 2) : 0.0f;
+			float aside = lobe < 6 ? (lobe & 1 ? 1.0f : -1.0f) * (0.62f - 0.06f * (float)(lobe / 2)) : 0.0f;
+			float lobe_length = lobe < 6 ? length * (0.46f - 0.07f * (float)(lobe / 2)) : length;
+			wild_petal_t blade = wild_petal(joint_x + cosf(angle) * length * from, joint_y + sinf(angle) * length * from, angle + aside,
+				lobe_length, length * narrow * (lobe < 6 ? 0.62f : 1.0f), dark, green, fresh);
+
+			blade.widest = lobe < 6 ? 0.42f : 0.5f;
+			blade.tip = 0.95f;
+			blade.foot_width = lobe < 6 ? 0.75f : 0.22f;
+			blade.crease = 0.30f;
+			blade.round = 0.16f;
+			blade.brightness = random_range(random, 0.94f, 1.06f) * (place < 0 ? 1.04f : 0.97f);
+			draw_wild_petal(canvas, &blade);
+		}
+		draw_wild_line(canvas, joint_x, joint_y, joint_x + cosf(angle) * length * 0.4f, joint_y + sinf(angle) * length * 0.4f, joint_x + cosf(angle) * length * 0.8f,
+			joint_y + sinf(angle) * length * 0.8f, 0.006f, 0.002f, fresh, vein_color);
+	}
+}
+
+// Stamens round a flower's middle: count of them, out to radius, their
+// anthers over it
+static void draw_wild_stamens(canvas_t *canvas, random_t *random, float x, float y, int count, float inner, float outer, float anther, const float thread[3],
+	const float dark[3], const float light[3])
+{
+	for (int n = 0; n < count; n++)
+	{
+		float angle = 2.39996f * (float)n + random_range(random, -0.2f, 0.2f);
+		float out = mixf(outer, inner, (float)n / (float)count) * random_range(random, 0.88f, 1.08f);
+		float to_x = x + cosf(angle) * out;
+		float to_y = y + sinf(angle) * out;
+
+		draw_wild_line(canvas, x, y, 0.5f * (x + to_x), 0.5f * (y + to_y), to_x, to_y, anther * 0.3f, anther * 0.25f, thread, thread);
+		draw_wild_dot(canvas, to_x, to_y, anther, dark, light);
+	}
+}
+
+static const float WILD_WHITE[3] = { 0.93f, 0.94f, 0.92f };
+static const float WILD_SHADED[3] = { 0.80f, 0.83f, 0.80f };
+static const float WILD_STALK[3] = { 0.36f, 0.50f, 0.18f };
+static const float WILD_STALK_LIGHT[3] = { 0.58f, 0.70f, 0.32f };
+
+// A wood anemone: its flower (part 0 from above: six or seven white
+// petals, a yellow ring of stamens round a green middle; 1 from below,
+// flushed pink along its veins); 2 a leaf, of three cut pieces
+static void draw_wood_anemone(canvas_t *canvas, random_t *random, int part)
+{
+	if (part == 2)
+	{
+		const float green[3] = { 0.20f, 0.36f, 0.12f };
+		const float fresh[3] = { 0.33f, 0.50f, 0.19f };
+		const float vein[3] = { 0.46f, 0.60f, 0.30f };
+
+		draw_wild_cut_leaf(canvas, random, 3, 1.0f, 0.17f, green, fresh, vein);
+		return;
+	}
+	const float pink[3] = { 0.86f, 0.76f, 0.80f };
+	int count = 7;
+	float turn = random_range(random, 0.0f, 6.28f);
+
+	for (int n = 0; n < count; n++)
+	{
+		int place = (n * 2) % count;
+		float angle = turn + 2.0f * PI_F * (float)place / (float)count + random_range(random, -0.06f, 0.06f);
+		wild_petal_t petal = wild_petal(0.5f + cosf(angle) * 0.02f, 0.5f + sinf(angle) * 0.02f, angle, 0.455f * random_range(random, 0.93f, 1.02f), 0.145f,
+			part == 0 ? WILD_SHADED : pink, WILD_WHITE, WILD_WHITE);
+
+		petal.widest = 0.58f;
+		petal.tip = 0.62f;
+		petal.foot_width = 0.35f;
+		petal.veins = 4;
+		petal.vein = part == 0 ? 0.035f : 0.09f;
+		petal.round = 0.16f;
+		draw_wild_shade(canvas, 0.5f + cosf(angle) * 0.25f, 0.5f + sinf(angle) * 0.25f, 0.19f, 0.10f);
+		draw_wild_petal(canvas, &petal);
+	}
+	if (part == 0)
+	{
+		const float dark[3] = { 0.72f, 0.55f, 0.06f };
+		const float light[3] = { 0.98f, 0.84f, 0.22f };
+		const float green_dark[3] = { 0.36f, 0.46f, 0.12f };
+		const float green_light[3] = { 0.66f, 0.76f, 0.28f };
+
+		draw_wild_shade(canvas, 0.5f, 0.5f, 0.17f, 0.22f);
+		draw_wild_stamens(canvas, random, 0.5f, 0.5f, 46, 0.06f, 0.155f, 0.0165f, WILD_WHITE, dark, light);
+		for (int n = 0; n < 18; n++)
+		{
+			float out = 0.052f * sqrtf((float)n / 18.0f);
+
+			draw_wild_dot(canvas, 0.5f + cosf(2.4f * (float)n) * out, 0.5f + sinf(2.4f * (float)n) * out, 0.016f, green_dark, green_light);
+		}
+	}
+	else
+	{
+		draw_wild_dot(canvas, 0.5f, 0.5f, 0.045f, WILD_STALK, WILD_STALK_LIGHT);
+	}
+}
+
+// A snowdrop: part 0 the whole flower from the side, its stalk up behind
+// it, over, and it hanging: the green ovary, three long white outer petals
+// apart, between them the short inner ones, a green mark on each; 1 a
+// leaf: a narrow strap, blue green, a paler line down it
+static void draw_snowdrop(canvas_t *canvas, random_t *random, int part)
+{
+	if (part == 1)
+	{
+		const float foot[3] = { 0.52f, 0.62f, 0.44f };
+		const float green[3] = { 0.24f, 0.39f, 0.24f };
+		const float end[3] = { 0.30f, 0.46f, 0.27f };
+		wild_petal_t blade = wild_petal(0.5f, canvas->tall - 0.02f, -0.5f * PI_F, canvas->tall - 0.05f, 0.42f, foot, green, end);
+
+		blade.widest = 0.45f;
+		blade.tip = 0.35f;
+		blade.foot_width = 0.72f;
+		blade.veins = 5;
+		blade.vein = 0.06f;
+		blade.crease = 0.28f;
+		draw_wild_petal(canvas, &blade);
+		return;
+	}
+	float tall = canvas->tall;
+	float top = 0.07f;
+	float hang = 0.24f;
+	const float spathe[3] = { 0.62f, 0.70f, 0.46f };
+	const float ovary_dark[3] = { 0.26f, 0.42f, 0.12f };
+	const float ovary_light[3] = { 0.55f, 0.70f, 0.30f };
+	const float mark[3] = { 0.33f, 0.56f, 0.14f };
+
+	// (the stalk behind, a little aside at its top, and over)
+	draw_wild_line(canvas, 0.5f, tall - 0.005f, 0.5f, tall * 0.6f, 0.44f, 0.20f, 0.024f, 0.022f, WILD_STALK, WILD_STALK_LIGHT);
+	draw_wild_line(canvas, 0.44f, 0.20f, 0.40f, 0.06f, 0.36f, 0.015f, 0.026f, 0.008f, WILD_STALK, spathe);
+	draw_wild_line(canvas, 0.44f, 0.19f, 0.46f, top - 0.03f, 0.50f, hang, 0.011f, 0.010f, WILD_STALK, WILD_STALK_LIGHT);
+	{
+		// The outer petal behind, the inner cup, then the two outer ones
+		// aside and in front
+		wild_petal_t back = wild_petal(0.5f, hang + 0.12f, 0.5f * PI_F, 0.52f, 0.15f, WILD_SHADED, WILD_SHADED, WILD_SHADED);
+
+		back.brightness = 0.86f;
+		draw_wild_petal(canvas, &back);
+		for (int n = -1; n <= 1; n++)
+		{
+			wild_petal_t inner = wild_petal(0.5f + 0.045f * (float)n, hang + 0.12f, 0.5f * PI_F - 0.13f * (float)n, 0.33f, 0.095f, WILD_WHITE, WILD_WHITE, WILD_WHITE);
+
+			inner.widest = 0.72f;
+			inner.notch = 0.12f;
+			inner.foot_width = 0.6f;
+			inner.brightness = 0.94f;
+			draw_wild_petal(canvas, &inner);
+			for (int side = -1; side <= 1; side += 2)
+			{
+				wild_petal_t green = wild_petal(0.5f + 0.085f * (float)n, hang + 0.40f, -0.5f * PI_F + 0.55f * (float)side, 0.10f, 0.022f, mark, mark, mark);
+
+				draw_wild_petal(canvas, &green);
+			}
+		}
+		for (int side = -1; side <= 1; side += 2)
+		{
+			wild_petal_t outer = wild_petal(0.5f + 0.03f * (float)side, hang + 0.11f, 0.5f * PI_F - 0.50f * (float)side, 0.60f, 0.150f, WILD_SHADED, WILD_WHITE, WILD_WHITE);
+
+			outer.widest = 0.62f;
+			outer.tip = 0.6f;
+			outer.foot_width = 0.22f;
+			outer.curl = 0.10f * (float)side;
+			outer.veins = 4;
+			outer.vein = 0.05f;
+			outer.round = 0.18f;
+			draw_wild_petal(canvas, &outer);
+		}
+	}
+	{
+		wild_petal_t ovary = wild_petal(0.5f, hang - 0.01f, 0.5f * PI_F, 0.17f, 0.062f, ovary_dark, ovary_light, ovary_dark);
+
+		ovary.foot_width = 0.5f;
+		ovary.widest = 0.5f;
+		ovary.round = 0.4f;
+		draw_wild_petal(canvas, &ovary);
+	}
+	(void)random;
+}
+
+// A sweet violet: part 0 its flower from the front, its top towards the
+// picture's right (add_flower_disc has that up on a head that faces the
+// light): two petals up, two aside, the broad one down with its dark lines;
+// 1 from behind, with the green sepals; 2 its heart shaped leaf
+static void draw_violet(canvas_t *canvas, random_t *random, int part)
+{
+	if (part == 2)
+	{
+		const float green[3] = { 0.17f, 0.36f, 0.10f };
+		const float fresh[3] = { 0.29f, 0.50f, 0.15f };
+		const float vein[3] = { 0.42f, 0.60f, 0.25f };
+
+		draw_wild_round_leaf(canvas, random, 1.0f, 0.86f, 0.52f, 30, 0.045f, green, fresh, vein);
+		return;
+	}
+	const float deep[3] = { 0.24f, 0.10f, 0.42f };
+	const float violet[3] = { 0.39f, 0.19f, 0.62f };
+	const float pale[3] = { 0.52f, 0.31f, 0.74f };
+	const float throat[3] = { 0.86f, 0.84f, 0.84f };
+	// (angles from its top, how long, how wide; drawn in this order)
+	const float places[5][3] = { { 0.34f, 0.42f, 0.13f }, { -0.34f, 0.42f, 0.13f }, { 1.72f, 0.40f, 0.12f }, { -1.72f, 0.40f, 0.12f }, { PI_F, 0.45f, 0.19f } };
+
+	for (int n = 0; n < 5; n++)
+	{
+		float angle = places[n][0] + random_range(random, -0.05f, 0.05f);
+		wild_petal_t petal = wild_petal(0.5f, 0.5f, angle, places[n][1], places[n][2], part == 0 && n >= 2 ? throat : deep, violet, pale);
+
+		petal.widest = 0.68f;
+		petal.foot_width = 0.3f;
+		petal.notch = n == 4 ? 0.07f : 0.0f;
+		petal.veins = 4;
+		petal.vein = n == 4 && part == 0 ? 0.30f : 0.12f;
+		petal.round = 0.22f;
+		petal.brightness = part == 1 ? 0.9f : 1.0f;
+		draw_wild_shade(canvas, 0.5f + cosf(angle) * 0.2f, 0.5f + sinf(angle) * 0.2f, 0.16f, 0.22f);
+		draw_wild_petal(canvas, &petal);
+	}
+	if (part == 0)
+	{
+		const float orange_dark[3] = { 0.72f, 0.42f, 0.05f };
+		const float orange[3] = { 0.95f, 0.66f, 0.14f };
+
+		draw_wild_dot(canvas, 0.5f, 0.5f, 0.030f, orange_dark, orange);
+	}
+	else
+	{
+		for (int n = 0; n < 5; n++)
+		{
+			wild_petal_t sepal = wild_petal(0.5f, 0.5f, 2.0f * PI_F * (float)n / 5.0f, 0.17f, 0.04f, WILD_STALK, WILD_STALK, WILD_STALK_LIGHT);
+
+			draw_wild_petal(canvas, &sepal);
+		}
+		draw_wild_dot(canvas, 0.44f, 0.5f, 0.05f, deep, pale);
+	}
+}
+
+// A purple crocus: part 0 its goblet from inside (three petals over three,
+// the orange stigma in its throat), 1 from outside (pale at its foot, where
+// the tube goes down), 2 a leaf: a dark narrow strap, a white line down it
+static void draw_crocus(canvas_t *canvas, random_t *random, int part)
+{
+	if (part == 2)
+	{
+		const float foot[3] = { 0.66f, 0.72f, 0.56f };
+		const float green[3] = { 0.17f, 0.32f, 0.11f };
+		const float end[3] = { 0.24f, 0.41f, 0.14f };
+		const float line_dark[3] = { 0.66f, 0.74f, 0.62f };
+		const float line[3] = { 0.80f, 0.86f, 0.76f };
+		wild_petal_t blade = wild_petal(0.5f, canvas->tall - 0.02f, -0.5f * PI_F, canvas->tall - 0.05f, 0.40f, foot, green, end);
+
+		blade.widest = 0.4f;
+		blade.tip = 0.6f;
+		blade.foot_width = 0.7f;
+		draw_wild_petal(canvas, &blade);
+		draw_wild_line(canvas, 0.5f, canvas->tall - 0.02f, 0.5f, canvas->tall * 0.5f, 0.5f, 0.4f, 0.085f, 0.03f, line_dark, line);
+		return;
+	}
+	const float pale[3] = { 0.84f, 0.76f, 0.90f };
+	const float lilac[3] = { 0.58f, 0.36f, 0.76f };
+	const float purple[3] = { 0.44f, 0.20f, 0.64f };
+	float turn = random_range(random, 0.0f, 6.28f);
+
+	for (int n = 0; n < 6; n++)
+	{
+		// (three behind, three before them)
+		float angle = turn + 2.0f * PI_F * (float)(n < 3 ? 2 * n : 2 * n - 5) / 6.0f;
+		wild_petal_t petal = wild_petal(0.5f, 0.5f, angle, 0.49f, 0.180f, part == 0 ? lilac : pale, lilac, purple);
+
+		petal.widest = 0.55f;
+		petal.tip = 0.62f;
+		petal.foot_width = 0.5f;
+		petal.veins = 5;
+		petal.vein = 0.14f;
+		petal.round = 0.2f;
+		petal.brightness = (part == 0 ? 0.92f : 1.0f) * (n < 3 ? 0.92f : 1.0f);
+		draw_wild_petal(canvas, &petal);
+	}
+	if (part == 0)
+	{
+		const float orange_dark[3] = { 0.76f, 0.34f, 0.04f };
+		const float orange[3] = { 0.98f, 0.62f, 0.10f };
+
+		for (int n = 0; n < 3; n++)
+		{
+			float angle = turn + 0.5f + 2.0f * PI_F * (float)n / 3.0f;
+
+			draw_wild_line(canvas, 0.5f, 0.5f, 0.5f + cosf(angle) * 0.06f, 0.5f + sinf(angle) * 0.06f, 0.5f + cosf(angle + 0.2f) * 0.15f, 0.5f + sinf(angle + 0.2f) * 0.15f,
+				0.012f, 0.024f, orange_dark, orange);
+		}
+	}
+}
+
+// A lily of the valley: part 0 its spray of white bells from the side,
+// nodding either side of the stalk, smaller up it, buds at its tip; 1 its
+// leaf: broad, pointed, its veins along it
+static void draw_lily_of_the_valley(canvas_t *canvas, random_t *random, int part)
+{
+	if (part == 1)
+	{
+		const float foot[3] = { 0.42f, 0.56f, 0.24f };
+		const float green[3] = { 0.17f, 0.37f, 0.11f };
+		const float fresh[3] = { 0.25f, 0.46f, 0.15f };
+		wild_petal_t blade = wild_petal(0.5f, canvas->tall - 0.02f, -0.5f * PI_F, canvas->tall - 0.05f, 0.46f, foot, green, fresh);
+
+		blade.widest = 0.46f;
+		blade.tip = 0.85f;
+		blade.foot_width = 0.13f;
+		blade.veins = 9;
+		blade.vein = 0.11f;
+		blade.crease = 0.12f;
+		blade.round = 0.18f;
+		draw_wild_petal(canvas, &blade);
+		return;
+	}
+	float tall = canvas->tall;
+	const int bells = 11;
+
+	draw_wild_line(canvas, 0.5f, tall - 0.005f, 0.48f, tall * 0.5f, 0.52f, 0.05f, 0.022f, 0.008f, WILD_STALK, WILD_STALK_LIGHT);
+	// (from the tip down: the lower ones, larger, over them)
+	for (int n = bells - 1; n >= 0; n--)
+	{
+		float share = (float)n / (float)(bells - 1);
+		float side = n & 1 ? 1.0f : -1.0f;
+		float from_y = mixf(tall * 0.80f, 0.10f, share);
+		float size = mixf(0.170f, 0.055f, powf(share, 1.3f)) * random_range(random, 0.93f, 1.05f);
+		float x = 0.5f + side * mixf(0.215f, 0.05f, share) * random_range(random, 0.85f, 1.1f);
+		float y = from_y + size * 0.15f;
+		float dome[3] = { mixf(0.93f, 0.80f, share * share), mixf(0.94f, 0.88f, share * share), mixf(0.90f, 0.62f, share * share) };
+
+		draw_wild_line(canvas, 0.5f, from_y + 0.03f, 0.5f + (x - 0.5f) * 0.7f, from_y - 0.05f, x, y, 0.009f, 0.007f, WILD_STALK, WILD_STALK_LIGHT);
+		if (n >= bells - 2)
+		{
+			draw_wild_dot(canvas, x, y + size * 0.4f, size * 0.45f, WILD_STALK_LIGHT, dome);
+			continue;
+		}
+		draw_wild_shade(canvas, x, y + size * 0.55f, size * 0.72f, 0.25f);
+		// (its rim's points, turned out, then the globe)
+		for (int k = -1; k <= 1; k++)
+		{
+			wild_petal_t point = wild_petal(x + 0.30f * size * (float)k, y + size * 0.86f, 0.5f * PI_F - 0.75f * (float)k, size * 0.36f, size * 0.17f, WILD_SHADED, WILD_WHITE, WILD_WHITE);
+
+			point.widest = 0.35f;
+			point.tip = 1.0f;
+			point.foot_width = 0.95f;
+			draw_wild_petal(canvas, &point);
+		}
+		{
+			wild_petal_t globe = wild_petal(x, y - size * 0.05f, 0.5f * PI_F, size * 1.12f, size * 0.56f, dome, dome, WILD_SHADED);
+
+			globe.widest = 0.55f;
+			globe.tip = 0.28f;
+			globe.foot_width = 0.35f;
+			globe.round = 0.34f;
+			draw_wild_petal(canvas, &globe);
+		}
+	}
+}
+
+// A yellow flower of five petals: a meadow buttercup's (part 0 above, 1
+// below with its hairy sepals, 2 its leaf cut in five) or a marsh
+// marigold's (3 above, 4 below, 5 its kidney leaf): glossy, a ring of
+// stamens round a green middle
+static void draw_buttercups(canvas_t *canvas, random_t *random, int part)
+{
+	bool marsh = part >= 3;
+	bool under = part == 1 || part == 4;
+
+	if (part == 2)
+	{
+		const float green[3] = { 0.19f, 0.36f, 0.11f };
+		const float fresh[3] = { 0.32f, 0.50f, 0.18f };
+		const float vein[3] = { 0.48f, 0.62f, 0.30f };
+
+		draw_wild_cut_leaf(canvas, random, 5, 0.82f, 0.115f, green, fresh, vein);
+		return;
+	}
+	if (part == 5)
+	{
+		const float green[3] = { 0.15f, 0.36f, 0.09f };
+		const float fresh[3] = { 0.26f, 0.50f, 0.13f };
+		const float vein[3] = { 0.42f, 0.62f, 0.24f };
+
+		draw_wild_round_leaf(canvas, random, 0.0f, 0.90f, 0.66f, 44, 0.035f, green, fresh, vein);
+		return;
+	}
+	const float foot[3] = { 0.80f, 0.60f, 0.03f };
+	const float yellow[3] = { 0.97f, 0.82f, 0.06f };
+	const float end[3] = { 0.98f, 0.87f, 0.13f };
+	const float back[3] = { 0.84f, 0.74f, 0.16f };
+	const float marsh_yellow[3] = { 0.96f, 0.74f, 0.03f };
+	const float marsh_end[3] = { 0.98f, 0.79f, 0.06f };
+	float turn = random_range(random, 0.0f, 6.28f);
+
+	for (int n = 0; n < 5; n++)
+	{
+		int place = (n * 2) % 5;
+		float angle = turn + 2.0f * PI_F * (float)place / 5.0f + random_range(random, -0.05f, 0.05f);
+		wild_petal_t petal = wild_petal(0.5f, 0.5f, angle, 0.47f * random_range(random, 0.95f, 1.02f), marsh ? 0.195f : 0.235f, under ? back : foot,
+			under ? back : (marsh ? marsh_yellow : yellow), marsh ? marsh_end : end);
+
+		petal.widest = marsh ? 0.56f : 0.66f;
+		petal.tip = marsh ? 0.55f : 0.42f;
+		petal.foot_width = 0.25f;
+		petal.notch = marsh ? 0.0f : 0.04f;
+		petal.veins = 5;
+		petal.vein = 0.045f;
+		petal.round = 0.14f;
+		draw_wild_shade(canvas, 0.5f + cosf(angle) * 0.24f, 0.5f + sinf(angle) * 0.24f, 0.24f, 0.14f);
+		draw_wild_petal(canvas, &petal);
+	}
+	if (under)
+	{
+		const float sepal_foot[3] = { 0.46f, 0.56f, 0.16f };
+		const float sepal_end[3] = { 0.72f, 0.72f, 0.26f };
+
+		for (int n = 0; n < (marsh ? 0 : 5); n++)
+		{
+			wild_petal_t sepal = wild_petal(0.5f, 0.5f, turn + 2.0f * PI_F * ((float)n + 0.5f) / 5.0f, 0.26f, 0.065f, sepal_foot, sepal_foot, sepal_end);
+
+			sepal.tip = 0.8f;
+			sepal.widest = 0.45f;
+			draw_wild_petal(canvas, &sepal);
+		}
+		draw_wild_dot(canvas, 0.5f, 0.5f, 0.045f, WILD_STALK, WILD_STALK_LIGHT);
+		return;
+	}
+	{
+		const float dark[3] = { 0.70f, 0.50f, 0.02f };
+		const float light[3] = { 0.98f, 0.80f, 0.14f };
+		const float green_dark[3] = { 0.42f, 0.50f, 0.08f };
+		const float green_light[3] = { 0.70f, 0.76f, 0.20f };
+
+		draw_wild_shade(canvas, 0.5f, 0.5f, 0.19f, 0.30f);
+		draw_wild_stamens(canvas, random, 0.5f, 0.5f, 60, 0.06f, marsh ? 0.19f : 0.16f, 0.0165f, yellow, dark, light);
+		for (int n = 0; n < 16; n++)
+		{
+			float out = 0.055f * sqrtf((float)n / 16.0f);
+
+			draw_wild_dot(canvas, 0.5f + cosf(2.4f * (float)n) * out, 0.5f + sinf(2.4f * (float)n) * out, 0.018f, green_dark, green_light);
+		}
+	}
+}
+
+// A foxglove: part 0 its bell from inside (pale down its floor, dark spots
+// ringed in white), 1 from outside, 2 its leaf: long, its rim toothed, its
+// veins a net
+static void draw_foxglove(canvas_t *canvas, random_t *random, int part)
+{
+	if (part == 2)
+	{
+		const float foot[3] = { 0.44f, 0.54f, 0.32f };
+		const float green[3] = { 0.24f, 0.40f, 0.18f };
+		const float fresh[3] = { 0.32f, 0.47f, 0.23f };
+		wild_petal_t blade = wild_petal(0.5f, canvas->tall - 0.02f, -0.5f * PI_F, canvas->tall - 0.05f, 0.45f, foot, green, fresh);
+
+		blade.widest = 0.52f;
+		blade.tip = 0.8f;
+		blade.foot_width = 0.14f;
+		blade.teeth = 26;
+		blade.tooth = 0.05f;
+		blade.veins = 9;
+		blade.vein = -0.22f;
+		blade.feathered = true;
+		blade.crease = 0.55f;
+		blade.round = 0.18f;
+		draw_wild_petal(canvas, &blade);
+		return;
+	}
+	float s = canvas->scale;
+	const float rim[3] = { 0.80f, 0.36f, 0.64f };
+	const float wall[3] = { 0.68f, 0.24f, 0.52f };
+	const float floor_pale[3] = { 0.93f, 0.80f, 0.88f };
+	const float throat[3] = { 0.42f, 0.14f, 0.32f };
+	const float crown[3] = { 0.52f, 0.50f, 0.30f };
+	float noise = random_range(random, 0.0f, 300.0f);
+
+	for (int y = 0; y < canvas->height; y++)
+	{
+		for (int x = 0; x < canvas->width; x++)
+		{
+			float *pixel = &canvas->pixels[((size_t)y * (size_t)canvas->width + (size_t)x) * 4];
+			float px = ((float)x + 0.5f) / s - 0.5f;
+			float py = ((float)y + 0.5f) / s - 0.5f;
+			float out = sqrtf(px * px + py * py) * 2.0f;
+			float angle = atan2f(py, px);
+			// (five shallow lobes, the lowest the longest)
+			float edge = 0.90f + 0.055f * cosf(5.0f * angle) + 0.03f * cosf(angle);
+			float coverage = clampf((edge - out) * 0.5f * s + 0.5f, 0.0f, 1.0f);
+			float share = out / edge;
+			float low = smooth_step(-0.2f, 0.9f, cosf(angle));
+
+			if (coverage <= 0.0f)
+			{
+				continue;
+			}
+			for (int k = 0; k < 3; k++)
+			{
+				float c;
+
+				if (part == 0)
+				{
+					c = mixf(throat[k], wall[k], smooth_step(0.05f, 0.65f, share));
+					c = mixf(c, floor_pale[k], 0.80f * low * smooth_step(0.2f, 0.6f, share) * (1.0f - 0.6f * smooth_step(0.86f, 1.0f, share)));
+					c = mixf(c, rim[k], smooth_step(0.84f, 0.98f, share) * 0.8f);
+				}
+				else
+				{
+					c = mixf(crown[k], wall[k], smooth_step(0.14f, 0.24f, share));
+					c = mixf(c, rim[k], smooth_step(0.3f, 1.0f, share));
+					c *= 0.97f + 0.05f * cosf(angle * 10.0f);
+				}
+				c *= 0.95f + 0.10f * fractal_noise(noise + px * 12.0f, noise + py * 12.0f, 3);
+				pixel[k] = c * coverage;
+			}
+			pixel[3] = coverage;
+		}
+	}
+	if (part == 0)
+	{
+		const float ring[3] = { 0.96f, 0.90f, 0.93f };
+		const float spot[3] = { 0.34f, 0.05f, 0.20f };
+
+		for (int n = 0; n < 34; n++)
+		{
+			float angle = random_range(random, -1.05f, 1.05f);
+			float out = random_range(random, 0.14f, 0.40f);
+			float size = random_range(random, 0.009f, 0.017f);
+			float x = 0.5f + cosf(angle) * out;
+			float y = 0.5f + sinf(angle) * out;
+
+			draw_wild_dot(canvas, x, y, size * 1.8f, ring, ring);
+			draw_wild_dot(canvas, x, y, size, spot, spot);
+		}
+	}
+	else
+	{
+		for (int n = 0; n < 5; n++)
+		{
+			wild_petal_t sepal = wild_petal(0.5f, 0.5f, 2.0f * PI_F * (float)n / 5.0f, 0.15f, 0.05f, WILD_STALK, WILD_STALK, WILD_STALK_LIGHT);
+
+			sepal.tip = 0.8f;
+			draw_wild_petal(canvas, &sepal);
+		}
+	}
+}
+
+// A fireweed (rosebay willowherb): part 0 its flower from the front (four
+// broad petals, four dark sepals between them, white stamens and a long
+// style), 1 from behind, 2 its leaf: long, narrow, a pale line down it; 3
+// its spike's tip: red buds hanging out from it, smaller up it
+static void draw_fireweed(canvas_t *canvas, random_t *random, int part)
+{
+	const float sepal_color[3] = { 0.50f, 0.13f, 0.34f };
+	const float pink[3] = { 0.80f, 0.33f, 0.70f };
+	const float pale[3] = { 0.87f, 0.46f, 0.79f };
+	const float deep[3] = { 0.66f, 0.20f, 0.54f };
+
+	if (part == 2)
+	{
+		const float foot[3] = { 0.40f, 0.50f, 0.22f };
+		const float green[3] = { 0.21f, 0.37f, 0.13f };
+		const float fresh[3] = { 0.29f, 0.45f, 0.17f };
+		wild_petal_t blade = wild_petal(0.5f, canvas->tall - 0.02f, -0.5f * PI_F, canvas->tall - 0.05f, 0.44f, foot, green, fresh);
+
+		blade.widest = 0.34f;
+		blade.tip = 0.95f;
+		blade.foot_width = 0.3f;
+		blade.veins = 12;
+		blade.vein = 0.07f;
+		blade.feathered = true;
+		blade.crease = 0.75f;
+		draw_wild_petal(canvas, &blade);
+		return;
+	}
+	if (part == 3)
+	{
+		const float stem_dark[3] = { 0.42f, 0.16f, 0.22f };
+		const float stem[3] = { 0.62f, 0.30f, 0.36f };
+		const float bud_dark[3] = { 0.44f, 0.10f, 0.28f };
+		const float bud[3] = { 0.70f, 0.28f, 0.50f };
+		float tall = canvas->tall;
+		const int buds = 22;
+
+		draw_wild_line(canvas, 0.5f, tall - 0.005f, 0.5f, tall * 0.5f, 0.5f, 0.06f, 0.030f, 0.010f, stem_dark, stem);
+		for (int n = buds - 1; n >= 0; n--)
+		{
+			float share = (float)n / (float)(buds - 1);
+			float side = n & 1 ? 1.0f : -1.0f;
+			float y = mixf(tall * 0.80f, 0.05f, share);
+			float reach = mixf(0.40f, 0.035f, powf(share, 0.85f)) * (n % 4 < 2 ? 1.0f : 0.55f);
+			float length = mixf(0.24f, 0.07f, share);
+			// (the lower ones hang, the topmost stand up)
+			float way = mixf(0.55f, -1.1f, share);
+			float x = 0.5f + side * reach * 0.55f;
+			wild_petal_t shape;
+
+			draw_wild_line(canvas, 0.5f, y, 0.5f + side * reach * 0.3f, y - 0.02f, x, y + 0.02f * (1.0f - share), 0.013f, 0.011f, stem_dark, stem);
+			shape = wild_petal(x, y + 0.02f * (1.0f - share), side > 0.0f ? way : PI_F - way, length, length * 0.21f, bud_dark, bud, bud_dark);
+			shape.widest = 0.5f;
+			shape.tip = 0.8f;
+			shape.foot_width = 0.4f;
+			shape.round = 0.35f;
+			draw_wild_petal(canvas, &shape);
+		}
+		return;
+	}
+	float turn = 0.78f;
+
+	for (int n = 0; n < 4; n++)
+	{
+		wild_petal_t sepal = wild_petal(0.5f, 0.5f, turn + 0.25f * PI_F + 0.5f * PI_F * (float)n, 0.44f, 0.05f, sepal_color, sepal_color, sepal_color);
+
+		sepal.tip = 0.9f;
+		draw_wild_petal(canvas, &sepal);
+	}
+	for (int n = 0; n < 4; n++)
+	{
+		// (the upper two and the lower two a little nearer each other)
+		float angle = turn + 0.5f * PI_F * (float)n + (n & 1 ? 0.08f : -0.08f);
+		wild_petal_t petal = wild_petal(0.5f, 0.5f, angle, 0.46f, 0.205f, deep, pink, pale);
+
+		petal.widest = 0.64f;
+		petal.foot_width = 0.16f;
+		petal.notch = 0.05f;
+		petal.veins = 5;
+		petal.vein = 0.11f;
+		petal.round = 0.16f;
+		draw_wild_petal(canvas, &petal);
+	}
+	if (part == 1)
+	{
+		for (int n = 0; n < 4; n++)
+		{
+			wild_petal_t sepal = wild_petal(0.5f, 0.5f, turn + 0.25f * PI_F + 0.5f * PI_F * (float)n, 0.44f, 0.05f, sepal_color, sepal_color, sepal_color);
+
+			sepal.tip = 0.9f;
+			draw_wild_petal(canvas, &sepal);
+		}
+		return;
+	}
+	{
+		const float thread[3] = { 0.94f, 0.86f, 0.93f };
+		const float anther_dark[3] = { 0.44f, 0.14f, 0.24f };
+		const float anther[3] = { 0.66f, 0.30f, 0.38f };
+
+		for (int n = 0; n < 8; n++)
+		{
+			float angle = -0.35f + 0.24f * ((float)n - 3.5f) + random_range(random, -0.05f, 0.05f);
+			float out = random_range(random, 0.20f, 0.29f);
+			float x = 0.5f + cosf(angle) * out;
+			float y = 0.5f + sinf(angle) * out;
+
+			draw_wild_line(canvas, 0.5f, 0.5f, 0.5f + cosf(angle - 0.15f) * out * 0.6f, 0.5f + sinf(angle - 0.15f) * out * 0.6f, x, y, 0.010f, 0.007f, thread, thread);
+			draw_wild_dot(canvas, x, y, 0.021f, anther_dark, anther);
+		}
+		draw_wild_dot(canvas, 0.5f, 0.5f, 0.036f, thread, WILD_WHITE);
+	}
+}
+
+// A wild carrot: part 0 its umbel from above (some thirty little umbels of
+// tiny white flowers, a dark one in the middle), 1 from below (its rays,
+// the feathery bracts under them), 2 its leaf, cut and cut again
+static void draw_wild_carrot(canvas_t *canvas, random_t *random, int part)
+{
+	if (part == 2)
+	{
+		const float green[3] = { 0.20f, 0.37f, 0.12f };
+		const float fresh[3] = { 0.33f, 0.50f, 0.20f };
+		const float dark[3] = { 0.18f, 0.32f, 0.11f };
+		float tall = canvas->tall;
+		const int pairs = 5;
+
+		draw_wild_line(canvas, 0.5f, tall - 0.005f, 0.5f, tall * 0.5f, 0.5f, 0.10f, 0.016f, 0.007f, WILD_STALK, WILD_STALK_LIGHT);
+		for (int n = 0; n < pairs * 2 + 1; n++)
+		{
+			float share = (float)(n / 2) / (float)pairs;
+			bool end = n == pairs * 2;
+			float side = n & 1 ? 1.0f : -1.0f;
+			float from_y = end ? 0.24f : mixf(tall * 0.74f, 0.30f, share);
+			float angle = end ? -0.5f * PI_F : -0.5f * PI_F + side * mixf(1.22f, 0.80f, share);
+			float length = end ? 0.22f : 0.50f * (1.0f - 0.55f * share);
+
+			draw_wild_line(canvas, 0.5f, from_y, 0.5f + cosf(angle) * length * 0.5f, from_y + sinf(angle) * length * 0.5f, 0.5f + cosf(angle) * length * 0.9f,
+				from_y + sinf(angle) * length * 0.9f, 0.009f, 0.005f, dark, green);
+			for (int k = 0; k < 7; k++)
+			{
+				float at = k == 6 ? 0.68f : 0.30f + 0.20f * (float)(k / 2);
+				float lobe_angle = k == 6 ? angle : angle + (k & 1 ? 0.80f : -0.80f);
+				float lobe_length = length * (k == 6 ? 0.36f : 0.36f * (1.0f - 0.40f * at));
+				wild_petal_t lobe = wild_petal(0.5f + cosf(angle) * length * at, from_y + sinf(angle) * length * at, lobe_angle, lobe_length, lobe_length * 0.21f,
+					dark, green, fresh);
+
+				lobe.widest = 0.5f;
+				lobe.tip = 0.9f;
+				lobe.teeth = 2;
+				lobe.tooth = 0.35f;
+				lobe.crease = 0.2f;
+				lobe.brightness = random_range(random, 0.92f, 1.08f);
+				draw_wild_petal(canvas, &lobe);
+			}
+		}
+		return;
+	}
+	const int umbels = 38;
+	float turn = random_range(random, 0.0f, 6.28f);
+
+	if (part == 1)
+	{
+		const float bract_dark[3] = { 0.26f, 0.40f, 0.14f };
+		const float bract[3] = { 0.44f, 0.58f, 0.24f };
+
+		for (int n = 0; n < 22; n++)
+		{
+			float angle = turn + 2.0f * PI_F * (float)n / 22.0f;
+			float out = n & 1 ? 0.40f : 0.34f;
+
+			draw_wild_line(canvas, 0.5f, 0.5f, 0.5f + cosf(angle + 0.05f) * out * 0.5f, 0.5f + sinf(angle + 0.05f) * out * 0.5f, 0.5f + cosf(angle) * out,
+				0.5f + sinf(angle) * out, 0.010f, 0.008f, WILD_STALK, WILD_STALK_LIGHT);
+			for (int k = 0; k < 6; k++)
+			{
+				float away = 2.4f * (float)k;
+
+				draw_wild_dot(canvas, 0.5f + cosf(angle) * (out + 0.03f) + cosf(away) * 0.028f, 0.5f + sinf(angle) * (out + 0.03f) + sinf(away) * 0.028f, 0.019f, WILD_SHADED, WILD_WHITE);
+			}
+		}
+		for (int n = 0; n < 9; n++)
+		{
+			float angle = turn + 0.2f + 2.0f * PI_F * (float)n / 9.0f;
+
+			for (int k = -1; k <= 1; k++)
+			{
+				wild_petal_t shape = wild_petal(0.5f + cosf(angle) * (k == 0 ? 0.0f : 0.11f), 0.5f + sinf(angle) * (k == 0 ? 0.0f : 0.11f), angle + 0.5f * (float)k,
+					k == 0 ? 0.25f : 0.10f, 0.010f, bract_dark, bract, bract);
+
+				shape.tip = 0.8f;
+				draw_wild_petal(canvas, &shape);
+			}
+		}
+		draw_wild_dot(canvas, 0.5f, 0.5f, 0.035f, WILD_STALK, WILD_STALK_LIGHT);
+		return;
+	}
+	for (int n = 0; n < umbels; n++)
+	{
+		float share = sqrtf(((float)n + 0.5f) / (float)umbels);
+		float angle = turn + 2.39996f * (float)n;
+		float x = 0.5f + cosf(angle) * 0.40f * share;
+		float y = 0.5f + sinf(angle) * 0.40f * share;
+		float size = mixf(0.056f, 0.076f, share);
+		const float under_color[3] = { 0.62f, 0.68f, 0.50f };
+
+		// (its green showing between its flowers)
+		draw_wild_dot(canvas, x, y, size * 0.70f, under_color, under_color);
+		for (int k = 0; k < 17; k++)
+		{
+			float out = size * sqrtf(((float)k + 0.3f) / 17.0f);
+			float away = 2.39996f * (float)k + (float)n;
+			float light = random_range(random, 0.88f, 1.0f);
+			const float dark[3] = { 0.80f * light, 0.82f * light, 0.76f * light };
+			const float white[3] = { 0.95f * light, 0.95f * light, 0.92f * light };
+
+			draw_wild_dot(canvas, x + cosf(away) * out, y + sinf(away) * out, size * random_range(random, 0.17f, 0.23f), dark, white);
+		}
+	}
+	{
+		const float dark[3] = { 0.20f, 0.03f, 0.08f };
+		const float red[3] = { 0.40f, 0.08f, 0.16f };
+
+		for (int n = 0; n < 5; n++)
+		{
+			draw_wild_dot(canvas, 0.5f + 0.012f * cosf(1.26f * (float)n), 0.5f + 0.012f * sinf(1.26f * (float)n), 0.012f, dark, red);
+		}
+	}
+}
+
+// The wild flowers' pictures by their kinds' names, how tall each is (of
+// its width), what draws it and which part of it
+typedef struct
+{
+	const char *kind;
+	float tall;
+	void (*draw)(canvas_t *canvas, random_t *random, int part);
+	int part;
+} wild_picture_t;
+
+static const wild_picture_t wild_pictures[] =
+{
+	{ "wood_anemone_flower", 1.0f, draw_wood_anemone, 0 },
+	{ "wood_anemone_flower_under", 1.0f, draw_wood_anemone, 1 },
+	{ "wood_anemone_leaf", 1.1f, draw_wood_anemone, 2 },
+	{ "snowdrop_flower", 1.6f, draw_snowdrop, 0 },
+	{ "snowdrop_leaf", 10.0f, draw_snowdrop, 1 },
+	{ "violet_flower", 1.0f, draw_violet, 0 },
+	{ "violet_flower_under", 1.0f, draw_violet, 1 },
+	{ "violet_leaf", 1.2f, draw_violet, 2 },
+	{ "crocus_flower", 1.0f, draw_crocus, 0 },
+	{ "crocus_flower_under", 1.0f, draw_crocus, 1 },
+	{ "crocus_leaf", 14.0f, draw_crocus, 2 },
+	{ "lily_of_the_valley_bells", 2.2f, draw_lily_of_the_valley, 0 },
+	{ "lily_of_the_valley_leaf", 2.4f, draw_lily_of_the_valley, 1 },
+	{ "buttercup_flower", 1.0f, draw_buttercups, 0 },
+	{ "buttercup_flower_under", 1.0f, draw_buttercups, 1 },
+	{ "buttercup_leaf", 1.1f, draw_buttercups, 2 },
+	{ "marsh_marigold_flower", 1.0f, draw_buttercups, 3 },
+	{ "marsh_marigold_flower_under", 1.0f, draw_buttercups, 4 },
+	{ "marsh_marigold_leaf", 1.2f, draw_buttercups, 5 },
+	{ "foxglove_flower", 1.0f, draw_foxglove, 0 },
+	{ "foxglove_flower_under", 1.0f, draw_foxglove, 1 },
+	{ "foxglove_leaf", 2.4f, draw_foxglove, 2 },
+	{ "fireweed_flower", 1.0f, draw_fireweed, 0 },
+	{ "fireweed_flower_under", 1.0f, draw_fireweed, 1 },
+	{ "fireweed_leaf", 6.0f, draw_fireweed, 2 },
+	{ "fireweed_buds", 2.0f, draw_fireweed, 3 },
+	{ "wild_carrot_head", 1.0f, draw_wild_carrot, 0 },
+	{ "wild_carrot_head_under", 1.0f, draw_wild_carrot, 1 },
+	{ "wild_carrot_leaf", 1.8f, draw_wild_carrot, 2 },
+};
+
+static const wild_picture_t *find_wild_picture(const char *kind)
+{
+	for (size_t i = 0; i < sizeof(wild_pictures) / sizeof(wild_pictures[0]); i++)
+	{
+		if (strcmp(wild_pictures[i].kind, kind) == 0)
+		{
+			return &wild_pictures[i];
+		}
+	}
+	return NULL;
+}
+
 // A stinging nettle's flower spray (a fruit card out of a leaf's foot,
 // standing out sideways): a thin axis out from the picture's foot,
 // branching either side (the branches shorter to its tip, leaning out
@@ -17276,12 +18385,12 @@ int main(int argument_count, char **arguments)
 	}
 	if (kind == NULL || path == NULL || width < 16 || width > 4096)
 	{
-		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|norway_spruce|spruce_bough|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|ramsons_leaf|ramsons_head|ramsons_head_under|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|beech|oak|chestnut|linden|poplar|hornbeam|maple|birch|cherry_leaves|cherry_flowers|dandelion_flower|dandelion_under|dandelion_leaf|tall_grass_1|tall_grass_2|tall_grass_3|tall_grass_4|grass_fescue|grass_reed|fern_frond|fern_slender|mugwort|mugwort_leaf|mugwort_flowers|creosote|creosote_leaf|creosote_bloom|sagebrush_leaf|sagebrush_bloom|bunchgrass_leaf|bunchgrass_head|agave_leaf|agave_flowers|yucca_leaf|yucca_flowers|ocotillo_leaves|ocotillo_flowers|date_palm_frond|date_palm_frond_dead|date_palm_frond_yellow|date_cluster|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
+		fprintf(stderr, "Usage: potop_twig [--width W] [--seed N] pine|pine_brush|pine_rosette|pine_needles|spruce|norway_spruce|spruce_bough|juniper|juniper_spread|juniper_awl|bald_cypress|thuja|cranberry|cranberry_leaves|blueberry_leaves|berry_skin|blueberry_skin|fern|fern_lobed|corn_leaf|corn_cob|corn_ear|corn_tassel|tomato_leaf|tomato_skin|tomato_skin_orange|tomato_skin_green|cabbage_leaf|cabbage_heart|cotton_leaf|cotton_leaf_old|cotton_lint|cotton_bur|cotton_boll_green|stump_end|stump_end_rotten|wood_rotten|rudbeckia_head|rudbeckia_under|rudbeckia_leaf|yarrow_head|yarrow_under|yarrow_leaf|valerian_head|valerian_under|valerian_leaf|henbane_flower|henbane_under|henbane_leaf|belladonna_flower|belladonna_under|belladonna_leaf|belladonna_berry|mullein_flower|mullein_under|mullein_leaf|cattail_leaf|cattail_spike|cattail_male|water_lily_flower|water_lily_under|water_lily_pad|lotus_flower|lotus_under|lotus_leaf|reed_leaf|reed_plume|horsetail_branch|yellow_flag_flower|yellow_flag_under|yellow_flag_leaf|sedge_leaf|sedge_spikes|echinacea_head|echinacea_under|poppy_flower|poppy_under|poppy_leaf|cornflower_head|cornflower_under|cornflower_leaf|nettle_leaf|nettle_flowers|plantain_leaf|plantain_spike|ramsons_leaf|ramsons_head|ramsons_head_under|wood_anemone_flower|wood_anemone_flower_under|wood_anemone_leaf|snowdrop_flower|snowdrop_leaf|violet_flower|violet_flower_under|violet_leaf|crocus_flower|crocus_flower_under|crocus_leaf|lily_of_the_valley_bells|lily_of_the_valley_leaf|buttercup_flower|buttercup_flower_under|buttercup_leaf|marsh_marigold_flower|marsh_marigold_flower_under|marsh_marigold_leaf|foxglove_flower|foxglove_flower_under|foxglove_leaf|fireweed_flower|fireweed_flower_under|fireweed_leaf|fireweed_buds|wild_carrot_head|wild_carrot_head_under|wild_carrot_leaf|daisy_head|daisy_under|chicory_head|chicory_under|campanula_flower|campanula_under|celandine_flower|celandine_under|celandine_leaf|clover_leaf|clover_white|clover_red|burdock_head|burdock_under|burdock_leaf|thistle_head|thistle_under|thistle_leaf|cactus_spines|barrel_spines|cholla_spines|beech|oak|chestnut|linden|poplar|hornbeam|maple|birch|cherry_leaves|cherry_flowers|dandelion_flower|dandelion_under|dandelion_leaf|tall_grass_1|tall_grass_2|tall_grass_3|tall_grass_4|grass_fescue|grass_reed|fern_frond|fern_slender|mugwort|mugwort_leaf|mugwort_flowers|creosote|creosote_leaf|creosote_bloom|sagebrush_leaf|sagebrush_bloom|bunchgrass_leaf|bunchgrass_head|agave_leaf|agave_flowers|yucca_leaf|yucca_flowers|ocotillo_leaves|ocotillo_flowers|date_palm_frond|date_palm_frond_dead|date_palm_frond_yellow|date_cluster|cactus_fruit|opuntia_cactus_flower|opuntia_cactus_under|saguaro_cactus_flower|saguaro_cactus_under|barrel_cactus_flower|barrel_cactus_under|hedgehog_cactus_flower|hedgehog_cactus_under OUT.png\n");
 		return 1;
 	}
 	// (as tall as the kind's twig is: the pine's branch tip square,
 	// the juniper's twig twice as tall as wide)
-	canvas.tall = strcmp(kind, "tall_grass_3") == 0 ? 1.0f : strcmp(kind, "tall_grass_4") == 0 ? 1672.0f / 941.0f : strncmp(kind, "tall_grass_", 11) == 0 ? 1.5f : strncmp(kind, "grass_", 6) == 0 ? 1.5f : strcmp(kind, "fern_frond") == 0 || strcmp(kind, "fern_slender") == 0 ? 2.0f : strcmp(kind, "dandelion_leaf") == 0 ? 1.5f : strncmp(kind, "sunflower", 9) == 0 || strncmp(kind, "dandelion", 9) == 0 || strncmp(kind, "mugwort", 7) == 0 ? 1.0f : strcmp(kind, "cactus_fruit") == 0 ? 1.4f : strstr(kind, "cactus") != NULL || strcmp(kind, "barrel_spines") == 0 ? 1.0f : strcmp(kind, "burdock_leaf") == 0 ? 1.3f : strcmp(kind, "thistle_leaf") == 0 ? 2.6f : strncmp(kind, "burdock", 7) == 0 || strncmp(kind, "thistle", 7) == 0 ? 1.0f : strcmp(kind, "celandine_leaf") == 0 ? 1.6f : strcmp(kind, "clover_leaf") == 0 ? 1.8f : strncmp(kind, "campanula", 9) == 0 || strncmp(kind, "celandine", 9) == 0 || strncmp(kind, "clover", 6) == 0 ? 1.0f : strcmp(kind, "nettle_flowers") == 0 ? 1.6f : strcmp(kind, "nettle_leaf") == 0 ? 1.7f : strcmp(kind, "plantain_leaf") == 0 ? 2.0f : strcmp(kind, "ramsons_leaf") == 0 ? 2.7f : strncmp(kind, "ramsons", 7) == 0 ? 1.0f : strcmp(kind, "plantain_spike") == 0 ? 6.0f : strcmp(kind, "poppy_leaf") == 0 ? 2.4f : strcmp(kind, "cornflower_leaf") == 0 ? 5.0f : strncmp(kind, "poppy", 5) == 0 || strncmp(kind, "cornflower", 10) == 0 ? 1.0f : strcmp(kind, "sedge_leaf") == 0 ? 10.0f : strcmp(kind, "sedge_spikes") == 0 ? 3.0f : strcmp(kind, "yellow_flag_leaf") == 0 ? 10.0f : strncmp(kind, "yellow_flag", 11) == 0 ? 1.0f : strcmp(kind, "horsetail_branch") == 0 ? 8.0f : strcmp(kind, "reed_leaf") == 0 ? 10.0f : strcmp(kind, "reed_plume") == 0 ? 2.2f : strncmp(kind, "lotus", 5) == 0 || strncmp(kind, "water_lily", 10) == 0 ? 1.0f : strcmp(kind, "cattail_leaf") == 0 ? 10.0f : strcmp(kind, "cattail_spike") == 0 ? 2.0f : strcmp(kind, "cattail_male") == 0 ? 5.0f : strcmp(kind, "mullein_leaf") == 0 ? 2.2f : strncmp(kind, "mullein", 7) == 0 ? 1.0f : strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
+	canvas.tall = find_wild_picture(kind) != NULL ? find_wild_picture(kind)->tall : strcmp(kind, "tall_grass_3") == 0 ? 1.0f : strcmp(kind, "tall_grass_4") == 0 ? 1672.0f / 941.0f : strncmp(kind, "tall_grass_", 11) == 0 ? 1.5f : strncmp(kind, "grass_", 6) == 0 ? 1.5f : strcmp(kind, "fern_frond") == 0 || strcmp(kind, "fern_slender") == 0 ? 2.0f : strcmp(kind, "dandelion_leaf") == 0 ? 1.5f : strncmp(kind, "sunflower", 9) == 0 || strncmp(kind, "dandelion", 9) == 0 || strncmp(kind, "mugwort", 7) == 0 ? 1.0f : strcmp(kind, "cactus_fruit") == 0 ? 1.4f : strstr(kind, "cactus") != NULL || strcmp(kind, "barrel_spines") == 0 ? 1.0f : strcmp(kind, "burdock_leaf") == 0 ? 1.3f : strcmp(kind, "thistle_leaf") == 0 ? 2.6f : strncmp(kind, "burdock", 7) == 0 || strncmp(kind, "thistle", 7) == 0 ? 1.0f : strcmp(kind, "celandine_leaf") == 0 ? 1.6f : strcmp(kind, "clover_leaf") == 0 ? 1.8f : strncmp(kind, "campanula", 9) == 0 || strncmp(kind, "celandine", 9) == 0 || strncmp(kind, "clover", 6) == 0 ? 1.0f : strcmp(kind, "nettle_flowers") == 0 ? 1.6f : strcmp(kind, "nettle_leaf") == 0 ? 1.7f : strcmp(kind, "plantain_leaf") == 0 ? 2.0f : strcmp(kind, "ramsons_leaf") == 0 ? 2.7f : strncmp(kind, "ramsons", 7) == 0 ? 1.0f : strcmp(kind, "plantain_spike") == 0 ? 6.0f : strcmp(kind, "poppy_leaf") == 0 ? 2.4f : strcmp(kind, "cornflower_leaf") == 0 ? 5.0f : strncmp(kind, "poppy", 5) == 0 || strncmp(kind, "cornflower", 10) == 0 ? 1.0f : strcmp(kind, "sedge_leaf") == 0 ? 10.0f : strcmp(kind, "sedge_spikes") == 0 ? 3.0f : strcmp(kind, "yellow_flag_leaf") == 0 ? 10.0f : strncmp(kind, "yellow_flag", 11) == 0 ? 1.0f : strcmp(kind, "horsetail_branch") == 0 ? 8.0f : strcmp(kind, "reed_leaf") == 0 ? 10.0f : strcmp(kind, "reed_plume") == 0 ? 2.2f : strncmp(kind, "lotus", 5) == 0 || strncmp(kind, "water_lily", 10) == 0 ? 1.0f : strcmp(kind, "cattail_leaf") == 0 ? 10.0f : strcmp(kind, "cattail_spike") == 0 ? 2.0f : strcmp(kind, "cattail_male") == 0 ? 5.0f : strcmp(kind, "mullein_leaf") == 0 ? 2.2f : strncmp(kind, "mullein", 7) == 0 ? 1.0f : strcmp(kind, "belladonna_berry") == 0 ? 0.5f : strcmp(kind, "belladonna_leaf") == 0 ? 2.0f : strncmp(kind, "belladonna", 10) == 0 ? 1.0f
 		: strcmp(kind, "date_palm_frond") == 0 || strcmp(kind, "date_palm_frond_dead") == 0 || strcmp(kind, "date_palm_frond_yellow") == 0 ? 3.2f : strcmp(kind, "date_cluster") == 0 ? 1.4f : strcmp(kind, "ocotillo_leaves") == 0 ? 3.0f : strcmp(kind, "ocotillo_flowers") == 0 ? 1.3f : strcmp(kind, "yucca_leaf") == 0 ? 9.0f : strcmp(kind, "yucca_flowers") == 0 ? 0.8f : strcmp(kind, "agave_leaf") == 0 ? 4.2f : strcmp(kind, "agave_flowers") == 0 ? 0.8f : strcmp(kind, "bunchgrass_leaf") == 0 ? 30.0f : strcmp(kind, "bunchgrass_head") == 0 ? 2.2f : strcmp(kind, "sagebrush_leaf") == 0 || strcmp(kind, "sagebrush_bloom") == 0 ? 1.3f : strcmp(kind, "creosote_leaf") == 0 || strcmp(kind, "creosote_bloom") == 0 ? 1.0f : strcmp(kind, "henbane_leaf") == 0 ? 1.8f : strncmp(kind, "henbane", 7) == 0 ? 1.0f : strcmp(kind, "valerian_leaf") == 0 ? 2.0f : strncmp(kind, "valerian", 8) == 0 ? 1.0f : strcmp(kind, "yarrow_leaf") == 0 ? 3.5f : strncmp(kind, "yarrow", 6) == 0 ? 1.0f : strcmp(kind, "rudbeckia_leaf") == 0 ? 2.2f : strncmp(kind, "rudbeckia", 9) == 0 || strncmp(kind, "echinacea", 9) == 0 || strncmp(kind, "daisy", 5) == 0 || strncmp(kind, "chicory", 7) == 0 ? 1.0f : strncmp(kind, "stump_end", 9) == 0 || strcmp(kind, "wood_rotten") == 0 || strncmp(kind, "cotton_leaf", 11) == 0 || strcmp(kind, "cotton_lint") == 0 || strcmp(kind, "cotton_bur") == 0 ? 1.0f : strcmp(kind, "cotton_boll_green") == 0 ? 0.5f : strncmp(kind, "cabbage_", 8) == 0 ? 1.25f : strcmp(kind, "corn_leaf") == 0 ? 6.0f : strcmp(kind, "corn_cob") == 0 || strcmp(kind, "corn_ear") == 0 ? 3.0f : strcmp(kind, "corn_tassel") == 0 ? 1.5f : strcmp(kind, "tomato_leaf") == 0 ? 1.6f : strcmp(kind, "pine") == 0 ? 1.75f : (strcmp(kind, "pine_needles") == 0 ? 4.5f : (strcmp(kind, "berry_skin") == 0 || strcmp(kind, "blueberry_skin") == 0 || strncmp(kind, "tomato_skin", 11) == 0 ? 0.5f : 2.0f));
 	canvas.width = width * SUPERSAMPLE;
 	canvas.height = (int)lroundf((float)width * canvas.tall) * SUPERSAMPLE;
@@ -17609,6 +18718,10 @@ int main(int argument_count, char **arguments)
 	{
 		draw_ramsons(&canvas, &random, strcmp(kind, "ramsons_leaf") == 0 ? 0 : (strcmp(kind, "ramsons_head") == 0 ? 1 : 2));
 	}
+	else if (find_wild_picture(kind) != NULL)
+	{
+		find_wild_picture(kind)->draw(&canvas, &random, find_wild_picture(kind)->part);
+	}
 	else if (strcmp(kind, "nettle_flowers") == 0)
 	{
 		draw_nettle_flowers(&canvas, &random);
@@ -17683,7 +18796,7 @@ int main(int argument_count, char **arguments)
 	}
 	else
 	{
-		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, norway_spruce, spruce_bough, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, ramsons_leaf, ramsons_head, ramsons_head_under, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, beech, oak, chestnut, linden, poplar, hornbeam, maple, birch, cherry_leaves, cherry_flowers, dandelion_flower, dandelion_under, dandelion_leaf, tall_grass_1, tall_grass_2, tall_grass_3, tall_grass_4, grass_fescue, grass_reed, fern_frond, fern_slender, mugwort, mugwort_leaf, mugwort_flowers, creosote, creosote_leaf, creosote_bloom, sagebrush_leaf, sagebrush_bloom, bunchgrass_leaf, bunchgrass_head, agave_leaf, agave_flowers, yucca_leaf, yucca_flowers, ocotillo_leaves, ocotillo_flowers, date_palm_frond, date_palm_frond_dead, date_palm_frond_yellow, date_cluster, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
+		fprintf(stderr, "potop_twig: no kind '%s' (pine, pine_brush, pine_rosette, pine_needles, spruce, norway_spruce, spruce_bough, juniper, juniper_spread, juniper_awl, bald_cypress, thuja, cranberry, cranberry_leaves, blueberry_leaves, berry_skin, blueberry_skin, fern, fern_lobed, corn_leaf, corn_cob, corn_ear, corn_tassel, tomato_leaf, tomato_skin, tomato_skin_orange, tomato_skin_green, cabbage_leaf, cabbage_heart, cotton_leaf, cotton_leaf_old, cotton_lint, cotton_bur, cotton_boll_green, stump_end, stump_end_rotten, wood_rotten, rudbeckia_head, rudbeckia_under, rudbeckia_leaf, yarrow_head, yarrow_under, yarrow_leaf, valerian_head, valerian_under, valerian_leaf, henbane_flower, henbane_under, henbane_leaf, belladonna_flower, belladonna_under, belladonna_leaf, belladonna_berry, mullein_flower, mullein_under, mullein_leaf, cattail_leaf, cattail_spike, cattail_male, water_lily_flower, water_lily_under, water_lily_pad, lotus_flower, lotus_under, lotus_leaf, reed_leaf, reed_plume, horsetail_branch, yellow_flag_flower, yellow_flag_under, yellow_flag_leaf, sedge_leaf, sedge_spikes, echinacea_head, echinacea_under, poppy_flower, poppy_under, poppy_leaf, cornflower_head, cornflower_under, cornflower_leaf, nettle_leaf, nettle_flowers, plantain_leaf, plantain_spike, ramsons_leaf, ramsons_head, ramsons_head_under, wood_anemone_flower, wood_anemone_flower_under, wood_anemone_leaf, snowdrop_flower, snowdrop_leaf, violet_flower, violet_flower_under, violet_leaf, crocus_flower, crocus_flower_under, crocus_leaf, lily_of_the_valley_bells, lily_of_the_valley_leaf, buttercup_flower, buttercup_flower_under, buttercup_leaf, marsh_marigold_flower, marsh_marigold_flower_under, marsh_marigold_leaf, foxglove_flower, foxglove_flower_under, foxglove_leaf, fireweed_flower, fireweed_flower_under, fireweed_leaf, fireweed_buds, wild_carrot_head, wild_carrot_head_under, wild_carrot_leaf, daisy_head, daisy_under, chicory_head, chicory_under, campanula_flower, campanula_under, celandine_flower, celandine_under, celandine_leaf, clover_leaf, clover_white, clover_red, burdock_head, burdock_under, burdock_leaf, thistle_head, thistle_under, thistle_leaf, cactus_spines, barrel_spines, cholla_spines, beech, oak, chestnut, linden, poplar, hornbeam, maple, birch, cherry_leaves, cherry_flowers, dandelion_flower, dandelion_under, dandelion_leaf, tall_grass_1, tall_grass_2, tall_grass_3, tall_grass_4, grass_fescue, grass_reed, fern_frond, fern_slender, mugwort, mugwort_leaf, mugwort_flowers, creosote, creosote_leaf, creosote_bloom, sagebrush_leaf, sagebrush_bloom, bunchgrass_leaf, bunchgrass_head, agave_leaf, agave_flowers, yucca_leaf, yucca_flowers, ocotillo_leaves, ocotillo_flowers, date_palm_frond, date_palm_frond_dead, date_palm_frond_yellow, date_cluster, cactus_fruit, opuntia_cactus_flower, opuntia_cactus_under, saguaro_cactus_flower, saguaro_cactus_under, barrel_cactus_flower, barrel_cactus_under, hedgehog_cactus_flower, hedgehog_cactus_under)\n", kind);
 		free(canvas.pixels);
 		return 1;
 	}
