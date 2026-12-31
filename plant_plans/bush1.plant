@@ -10,7 +10,7 @@ output = data/objects/bush1.pobj
 atlas = 
 
 bark_meters = 2.25
-leaf = tree_leaves_dev/tuft2.png
+leaf = plant_plans/twigs/grass_fescue.png
 
 leaf_size = 1.11
 leaves_per_branch = 7
@@ -19,6 +19,9 @@ branch_length = 0
 twig_scale = 1.45
 twig_share = 0.7
 loose_leaves = 0
+lod1 = distance 30, levels 3, thinnest 0.01, sides 6, trunk_sides 12, segments 0.6, foliage 0.7, card_scale 1.2
+lod2 = distance 70, levels 2, thinnest 0.03, sides 4, trunk_sides 6, segments 0.4, foliage 0.45, card_scale 1.45
+lod3 = distance 120, levels 1, thinnest 0.06, sides 3, trunk_sides 4, segments 0.3, foliage 0.25, card_scale 1.8
 crown_start = -1
 leaves_from = -1
 droop = -1
@@ -102,3 +105,4 @@ fruit_cluster = 1, 1
 fruit_per_branch = 1
 fruit_bunch = 0
 fruit_tip = 0
+fruit_open = 0.6

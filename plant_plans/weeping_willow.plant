@@ -9,11 +9,11 @@ height = 0
 output = data/objects/weeping_willow.pobj
 atlas = 
 
-bark = tree_leaves_dev/willow_bark.png | tree_leaves_dev/willow_bark_normal.png
+bark = data/textures/bark_willow.png | data/textures/bark_willow_normal.png | data/textures/bark_willow_arm.png
 bark_meters = 1.5
-twig = tree_leaves_dev/willow_leaves_1.png
-twig = tree_leaves_dev/willow_leaves_2.png
-twig = tree_leaves_dev/willow_leaves_3.png
+twig = plant_plans/twigs/willow_1.png
+twig = plant_plans/twigs/willow_2.png
+twig = plant_plans/twigs/willow_3.png
 
 leaf_size = 0.2
 leaves_per_branch = -1
@@ -105,3 +105,4 @@ fruit_cluster = 1, 1
 fruit_per_branch = 1
 fruit_bunch = 0
 fruit_tip = 0
+fruit_open = 0.6
