@@ -10,7 +10,7 @@ output = data/objects/bush2.pobj
 atlas = 
 
 bark = data/textures/bark_shrub.png
-bark_meters = 1.45
+bark_meters = 0.3
 leaf = plant_plans/twigs/tall_grass_1.png
 leaf = plant_plans/twigs/tall_grass_2.png
 
