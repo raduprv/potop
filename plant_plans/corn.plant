@@ -11,8 +11,8 @@ atlas =
 
 bark_meters = 1.5
 stalk_color = 0.44, 0.58, 0.22
-leaf = plant_plans/twigs/corn_leaf.png
-head = plant_plans/twigs/corn_tassel.png
+leaf = plant_plans/twigs/corn_leaf.png | 512
+head = plant_plans/twigs/corn_tassel.png | 256
 fruit = plant_plans/twigs/corn_ear.png
 
 leaf_size = 0.8
