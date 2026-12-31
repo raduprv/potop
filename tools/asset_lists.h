@@ -148,6 +148,7 @@ static const listed_texture_t listed_textures[] =
 	{ "mill_sail_canvas", "sailcloth", "--house", NULL },
 	// Hay: ricks, haylofts
 	{ "hay", "hay", "--house", NULL },
+	{ "hay_locks", "hay_locks", "--house", NULL },
 	// The dung heap
 	{ "dung", "dung", "--house", NULL },
 	// A crib's corn

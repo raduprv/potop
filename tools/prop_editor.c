@@ -622,7 +622,7 @@ static void panel(editor_t *editor)
 		nk_layout_row_dynamic(context, ROW, 2);
 		label(context, recipe->preset[0] != '\0' ? recipe->preset : "(no preset)");
 		{
-			static const char *const kinds[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge", "tor" };
+			static const char *const kinds[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge", "tor", "haystack" };
 			int kind = (int)recipe->kind;
 
 			kind = nk_combo(context, kinds, PROP_KIND_COUNT, kind, (int)ROW, nk_vec2(200.0f, 120.0f));
@@ -923,6 +923,17 @@ static void panel(editor_t *editor)
 			}
 			slider(context, "Wear (1: broken)", &recipe->wear, 0.0f, 1.0f, 0.02f);
 		}
+		else if (recipe->kind == PROP_KIND_HAYSTACK)
+		{
+			slider(context, "Radius (m)", &recipe->hay_radius, 0.3f, 5.0f, 0.05f);
+			slider(context, "Height (m)", &recipe->hay_height, 0.3f, 8.0f, 0.05f);
+			slider(context, "Narrow (0: a bell, 1: a cone)", &recipe->hay_narrow, 0.0f, 1.0f, 0.02f);
+			slider(context, "Uneven", &recipe->lumps, 0.0f, 1.0f, 0.02f);
+			slider(context, "Shaggy", &recipe->hay_shaggy, 0.0f, 3.0f, 0.05f);
+			slider(context, "Pole out of its top (m)", &recipe->hay_pole, 0.0f, 4.0f, 0.05f);
+			whole(context, "Sticks laid on it", &recipe->hay_sticks, 0, 8);
+			whole(context, "Props leaned on it", &recipe->hay_props, 0, 8);
+		}
 		else
 		{
 			slider(context, "Length (m)", &recipe->fence_length, 0.3f, 30.0f, 0.05f);
@@ -944,7 +955,7 @@ static void panel(editor_t *editor)
 		nk_tree_pop(context);
 	}
 	// (basalt columns: built as prisms, no grid, nothing to say of it)
-	if (recipe->kind != PROP_KIND_FENCE && !(recipe->kind == PROP_KIND_TOR && recipe->shape_only == 6)
+	if (recipe->kind != PROP_KIND_FENCE && recipe->kind != PROP_KIND_HAYSTACK && !(recipe->kind == PROP_KIND_TOR && recipe->shape_only == 6)
 		&& nk_tree_push_id(context, NK_TREE_TAB, "Detail", NK_MINIMIZED, 4))
 	{
 		nk_layout_row_dynamic(context, ROW, 1);

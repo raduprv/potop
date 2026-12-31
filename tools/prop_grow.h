@@ -10,12 +10,13 @@
 // sort of prop (a boulder, a slab, a dry stone wall, a picket fence...),
 // to start from.
 //
-// Three kinds:
+// Kinds, among them:
 //   rock    one stone (or a few: pebbles), carved out of a lump: its own
 //           shape, its lumps, flat faces where it split, layers, holes
 //   wall    a dry stone wall of stones laid in courses, straight, or round
 //           (a well's ring)
 //   fence   a wooden fence: posts, rails, pickets
+//   haystack  hay raked round its pole, or a small heap of it
 // Rocks and walls are textured triplanar (OBJECT_MATERIAL_TRIPLANAR: by the
 // model's own axes, one repeat every texture_meters, no texture
 // coordinates, no seams), and say by their vertices where their crevices,
@@ -52,6 +53,7 @@ typedef enum
 	PROP_KIND_BARREL,
 	PROP_KIND_LEDGE,
 	PROP_KIND_TOR,
+	PROP_KIND_HAYSTACK,
 	PROP_KIND_COUNT
 } prop_kind_t;
 
@@ -133,6 +135,16 @@ typedef struct
 	int lid;                               // 1: a lid on its top; 0: open (a tub)
 	int lying;                             // 1: lying on its side
 	int handle;                            // 1: an iron handle over its top (a bucket)
+
+	// haystack: hay raked round a pole (lumps: how uneven; the textures: the
+	// hay's, the metal's its poles'; its outside: potop_texture hay_locks)
+	float hay_radius;                      // where it is widest (meters)
+	float hay_height;                      // without its pole
+	float hay_narrow;                      // 0: bellied as a bell .. 1: drawn up as a cone from its foot
+	float hay_shaggy;                      // how far its locks stand off it, how many tufts (0..3; 1)
+	float hay_pole;                        // how far its pole stands out of its top (meters; 0: none)
+	int hay_sticks;                        // laid down from its top against the wind
+	int hay_props;                         // poles leaned on it
 
 	// ledge: a sandstone outcrop of beds (its size: length, height, width
 	// above; layer_tilt: the beds' dip, toward a random side; lumps, lump_size: its faces'
@@ -223,6 +235,7 @@ typedef struct
 	char name[PROP_NAME_LENGTH];
 	bool triplanar;                        // its vertices' tangents are the weathering (object_format.h)
 	bool weathered;                        // moss, lichen, snow on it (prop.frag)
+	bool lit_by_normals;                   // cut out: its normals light it, its back as its front (hay's locks)
 	bool cut_out;                          // holes where its color's alpha is low, seen from both sides (never solid)
 	bool collision_only;                   // never drawn
 	bool passable;                         // drawn, not in the way

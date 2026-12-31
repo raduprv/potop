@@ -8487,6 +8487,497 @@ static bool grow_barrel(const prop_recipe_t *recipe, prop_mesh_t *mesh)
 }
 
 // ---------------------------------------------------------------------------
+// A haystack, raked round its pole: a body of hay (triplanar) in a coat of
+// locks hanging down it, course over course as a roof's reeds, cut out by
+// their texture's alpha (potop_texture hay_locks: thick locks in its upper
+// half, thin tufts in its lower), tufts standing out of it, its pole up
+// through its top, sticks laid down from there against the wind, props
+// leaned on it. After photographs from Maramures
+
+#define HAY_PROFILE_COUNT 11
+#define HAY_ARC_COUNT 64
+#define HAY_LOCKS_METERS 1.0f            // the locks' texture across; a row of it half of that
+
+// Its half width by its height (foot to top, shares of its widest): bellied
+// as a bell, or drawn up narrow from its foot
+static const float hay_bell[HAY_PROFILE_COUNT] = { 0.90f, 0.89f, 0.92f, 0.97f, 1.00f, 0.985f, 0.92f, 0.79f, 0.60f, 0.35f, 0.05f };
+static const float hay_cone[HAY_PROFILE_COUNT] = { 1.00f, 0.985f, 0.95f, 0.89f, 0.81f, 0.71f, 0.60f, 0.48f, 0.35f, 0.21f, 0.04f };
+
+typedef struct
+{
+	float radius;
+	float height;
+	float narrow;                        // 0: the bell .. 1: the cone
+	float lumps;
+	float lean[2];                       // how far its top is off its foot's middle (meters)
+	uint32_t seed;
+	float arc;                           // from its foot to its top, over its side (meters)
+	float heights[HAY_ARC_COUNT + 1];    // its height by the share of that way (0..1)
+} haystack_t;
+
+typedef struct
+{
+	int body_columns;
+	int body_rows;
+	float body_inset;                    // the body in under the locks by so much (meters; below 0: out to their middle)
+	float course;                        // meters from a course of locks to the next (0: none)
+	int course_columns;
+	int course_rows;
+	int tufts;                           // tufts a square meter
+	float tuft_size;
+	int pole_sides;
+	float error;                         // about how far off it is (meters)
+} haystack_detail_t;
+
+static const haystack_detail_t haystack_details[4] =
+{
+	{ 40, 22, 0.03f, 0.13f, 44, 3, 34, 1.0f, 8, 0.0f },
+	{ 28, 14, 0.05f, 0.22f, 28, 2, 13, 1.35f, 6, 0.02f },
+	{ 18, 9, 0.09f, 0.27f, 18, 1, 0, 0.0f, 5, 0.05f },
+	{ 12, 7, 0.12f, 0.32f, 12, 1, 0, 0.0f, 3, 0.10f },
+};
+
+static float hay_profile(const float *profile, float share)
+{
+	float at = clamp_float(share, 0.0f, 1.0f) * (float)(HAY_PROFILE_COUNT - 1);
+	int k = (int)at < HAY_PROFILE_COUNT - 2 ? (int)at : HAY_PROFILE_COUNT - 2;
+	float t = at - (float)k;
+	float before = profile[k > 0 ? k - 1 : 0];
+	float after = profile[k + 2 < HAY_PROFILE_COUNT ? k + 2 : HAY_PROFILE_COUNT - 1];
+	float in = 0.5f * (profile[k + 1] - before);
+	float out = 0.5f * (after - profile[k]);
+
+	// (a smooth curve through them)
+	return profile[k] + t * (in + t * (3.0f * (profile[k + 1] - profile[k]) - 2.0f * in - out + t * (2.0f * (profile[k] - profile[k + 1]) + in + out)));
+}
+
+static float hay_width(const haystack_t *hay, float share)
+{
+	return hay->radius * lerp(hay_profile(hay_bell, share), hay_profile(hay_cone, share), hay->narrow);
+}
+
+static void haystack_make(haystack_t *hay, const prop_recipe_t *recipe)
+{
+	enum { STEPS = 512 };
+	float along[STEPS + 1];
+	int k = 0;
+	random_t random;
+	float toward;
+
+	random_seed(&random, recipe->seed * 5381u + 77u);
+	hay->radius = maximum_of(recipe->hay_radius, 0.1f);
+	hay->height = maximum_of(recipe->hay_height, 0.1f);
+	hay->narrow = clamp_float(recipe->hay_narrow, 0.0f, 1.0f);
+	hay->lumps = clamp_float(recipe->lumps, 0.0f, 1.0f);
+	hay->seed = recipe->seed;
+	toward = random_between(&random, 0.0f, 2.0f * PROP_PI);
+	hay->lean[0] = cosf(toward) * hay->lumps * hay->height * 0.06f;
+	hay->lean[1] = sinf(toward) * hay->lumps * hay->height * 0.06f;
+	along[0] = 0.0f;
+	for (int s = 1; s <= STEPS; s++)
+	{
+		float share = (float)s / (float)STEPS;
+
+		along[s] = along[s - 1] + hypotf(hay->height / (float)STEPS, hay_width(hay, share) - hay_width(hay, share - 1.0f / (float)STEPS));
+	}
+	hay->arc = along[STEPS];
+	for (int a = 0; a <= HAY_ARC_COUNT; a++)
+	{
+		float want = hay->arc * (float)a / (float)HAY_ARC_COUNT;
+
+		while (k < STEPS - 1 && along[k + 1] < want)
+		{
+			k++;
+		}
+		hay->heights[a] = ((float)k + clamp_float((want - along[k]) / maximum_of(along[k + 1] - along[k], 1e-6f), 0.0f, 1.0f)) / (float)STEPS;
+	}
+}
+
+// A point of its side: round it, up along it from its foot (meters; under
+// its foot straight down)
+static vec_t hay_point(const haystack_t *hay, float angle, float up)
+{
+	float at = clamp_float(up / hay->arc, 0.0f, 1.0f) * (float)HAY_ARC_COUNT;
+	int k = (int)at < HAY_ARC_COUNT - 1 ? (int)at : HAY_ARC_COUNT - 1;
+	float share = lerp(hay->heights[k], hay->heights[k + 1], at - (float)k);
+	float width = hay_width(hay, share);
+	vec_t way = vec(cosf(angle), 0.0f, sinf(angle));
+	float height = share * hay->height;
+	float broad = noise3(vec(way.x * 1.1f, height * 0.7f, way.z * 1.1f), hay->seed * 13u + 5u);
+	float fine = noise3(vec(way.x * 3.1f, height * 1.9f, way.z * 3.1f), hay->seed * 13u + 6u);
+	float lump = 1.0f + hay->lumps * (0.30f * broad + 0.16f * fine) * (1.0f - 0.7f * share);
+	float lean = share * share;
+
+	return vec(way.x * width * lump + hay->lean[0] * lean, height + minimum_of(up, 0.0f), way.z * width * lump + hay->lean[1] * lean);
+}
+
+static vec_t hay_normal(const haystack_t *hay, float angle, float up)
+{
+	float inside = clamp_float(up, 0.05f, hay->arc - 0.05f);
+	vec_t round_it = sub(hay_point(hay, angle + 0.05f, inside), hay_point(hay, angle - 0.05f, inside));
+	vec_t up_it = sub(hay_point(hay, angle, inside + 0.05f), hay_point(hay, angle, inside - 0.05f));
+
+	return normalized(cross(up_it, round_it));
+}
+
+// The hay itself: closed, a bottom under it (it may be tipped over)
+static bool hay_body(prop_mesh_t *mesh, const haystack_t *hay, const haystack_detail_t *detail)
+{
+	uint32_t base = (uint32_t)mesh->vertex_count;
+	int columns = detail->body_columns;
+	int rows = detail->body_rows;
+
+	for (int r = 0; r <= rows; r++)
+	{
+		float up = hay->arc * (float)r / (float)rows;
+
+		for (int c = 0; c < columns; c++)
+		{
+			float angle = 2.0f * PROP_PI * (float)c / (float)columns;
+			vec_t normal = hay_normal(hay, angle, up);
+			vec_t point = sub(hay_point(hay, angle, up), scale(normal, detail->body_inset * minimum_of(1.0f, 4.0f * (1.0f - (float)r / (float)rows))));
+			// (no crevices, no edges; less sky down by the ground)
+			float weathering[4] = { 0.0f, 0.0f, 0.55f + 0.45f * smooth_step(0.0f, 0.5f, point.y / hay->height), 1.0f };
+
+			point.y = maximum_of(point.y, 0.0f);
+			if (!mesh_vertex(mesh, point, normal, 0.0f, 0.0f, weathering))
+			{
+				return false;
+			}
+		}
+	}
+	for (int r = 0; r < rows; r++)
+	{
+		for (int c = 0; c < columns; c++)
+		{
+			uint32_t a = base + (uint32_t)(r * columns + c);
+			uint32_t b = base + (uint32_t)(r * columns + (c + 1) % columns);
+			uint32_t above_a = a + (uint32_t)columns;
+			uint32_t above_b = b + (uint32_t)columns;
+
+			if (!mesh_triangle(mesh, a, above_a, above_b) || !mesh_triangle(mesh, a, above_b, b))
+			{
+				return false;
+			}
+		}
+	}
+	for (int end = 0; end < 2; end++)
+	{
+		uint32_t ring = base + (uint32_t)(end == 0 ? 0 : rows * columns);
+		uint32_t middle = (uint32_t)mesh->vertex_count;
+		float weathering[4] = { 0.0f, 0.0f, (float)end, 1.0f };
+		vec_t normal = vec(0.0f, end == 0 ? -1.0f : 1.0f, 0.0f);
+
+		if (!mesh_vertex(mesh, vec(end == 0 ? 0.0f : hay->lean[0], end == 0 ? 0.0f : hay->height, end == 0 ? 0.0f : hay->lean[1]), normal, 0.0f, 0.0f, weathering))
+		{
+			return false;
+		}
+		for (int c = 0; c < columns; c++)
+		{
+			vec_t p = vertex_position(mesh, ring + (uint32_t)c);
+
+			if (!mesh_vertex(mesh, p, normal, 0.0f, 0.0f, weathering))
+			{
+				return false;
+			}
+		}
+		for (int c = 0; c < columns; c++)
+		{
+			uint32_t a = middle + 1 + (uint32_t)c;
+			uint32_t b = middle + 1 + (uint32_t)((c + 1) % columns);
+
+			if (!(end == 0 ? mesh_triangle(mesh, middle, a, b) : mesh_triangle(mesh, middle, b, a)))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+// Its coat: courses of locks round it, from its foot up, each one's root
+// under the next one's, its foot standing off a little
+static bool hay_courses(prop_mesh_t *mesh, const haystack_t *hay, const haystack_detail_t *detail, float shaggy)
+{
+	enum { MOST_COLUMNS = 64, MOST_ROWS = 4 };
+	static vec_t points[(MOST_ROWS + 1) * (MOST_COLUMNS + 1)];
+	static vec_t normals[(MOST_ROWS + 1) * (MOST_COLUMNS + 1)];
+	static float uvs[(MOST_ROWS + 1) * (MOST_COLUMNS + 1)][2];
+	float row_meters = HAY_LOCKS_METERS * 0.5f;
+	int columns = detail->course_columns;
+	int rows = detail->course_rows;
+	float root = 0.16f;
+	bool last = false;
+	random_t random;
+
+	random_seed(&random, hay->seed * 911u + 3u);
+	while (!last)
+	{
+		float top = minimum_of(root, hay->arc);
+		// (as many stalks round it as it is wide there, between its root and its foot)
+		vec_t wide = hay_point(hay, 0.0f, top - row_meters * 0.5f);
+		vec_t across = hay_point(hay, PROP_PI, top - row_meters * 0.5f);
+		float round_it = length_of(vec(wide.x - across.x, 0.0f, wide.z - across.z)) * PROP_PI / HAY_LOCKS_METERS;
+		float repeats = maximum_of(1.0f, floorf(round_it + 0.5f));
+		float shift = random_unit(&random);
+		float phase = random_unit(&random) * 6.0f;
+		// (down at the ground cut short, its roots left out)
+		float reach = minimum_of(row_meters, top + 0.1f);
+
+		last = root >= hay->arc;
+
+		for (int r = 0; r <= rows; r++)
+		{
+			float down = (float)r / (float)rows;
+
+			for (int c = 0; c <= columns; c++)
+			{
+				float angle = 2.0f * PROP_PI * (float)c / (float)columns;
+				vec_t way = vec(cosf(angle), 0.0f, sinf(angle));
+				float wave = noise3(vec(way.x * 2.3f + phase, phase, way.z * 2.3f), hay->seed * 17u + 9u);
+				float lift = noise3(vec(way.x * 4.1f, phase * 3.0f, way.z * 4.1f + phase), hay->seed * 17u + 10u);
+				float up = top - down * reach + (last ? 0.0f : 0.12f * wave);
+				float turned = angle + 0.10f * noise3(vec(way.x * 1.7f + phase, 3.0f, way.z * 1.7f), hay->seed * 17u + 11u) * down;
+				vec_t normal = hay_normal(hay, turned, up);
+				float off = -0.012f + down * shaggy * (0.026f + 0.04f * lift);
+				int here = r * (columns + 1) + c;
+
+				points[here] = add(hay_point(hay, turned, maximum_of(up, -0.12f)), scale(normal, off));
+				// (at its foot turned out over the ground)
+				if (up < 0.1f)
+				{
+					points[here] = add(points[here], scale(vec(normal.x, 0.0f, normal.z), (0.1f - up) * 0.4f * shaggy));
+				}
+				normals[here] = normal;
+				uvs[here][0] = shift + repeats * (float)c / (float)columns;
+				uvs[here][1] = 0.492f - (1.0f - down) * reach * 0.976f;
+			}
+		}
+		if (!wood_sheet(mesh, rows + 1, columns + 1, points, normals, (const float (*)[2])uvs))
+		{
+			return false;
+		}
+		root += detail->course * random_between(&random, 0.85f, 1.15f);
+	}
+	return true;
+}
+
+// Tufts out of it: cards of the texture's thin row, hanging away from it
+static bool hay_tufts(prop_mesh_t *mesh, const haystack_t *hay, const haystack_detail_t *detail, float shaggy)
+{
+	int count = (int)((float)detail->tufts * 2.0f * PROP_PI * hay->radius * 0.8f * hay->arc * minimum_of(shaggy, 2.0f));
+	random_t random;
+
+	random_seed(&random, hay->seed * 1201u + 19u);
+	for (int k = 0; k < count; k++)
+	{
+		float angle = random_between(&random, 0.0f, 2.0f * PROP_PI);
+		float share = random_unit(&random);
+		float width = random_between(&random, 0.10f, 0.26f) * detail->tuft_size;
+		float reach = minimum_of(random_between(&random, 0.18f, 0.40f) * detail->tuft_size, 0.47f);
+		float stray = random_unit(&random);
+		// (most lie nearly flat on it, a few stand out)
+		float out = 0.05f + 0.38f * stray * stray * stray;
+		float aside = random_between(&random, -0.6f, 0.6f);
+		float shift = random_unit(&random);
+		float keep = random_unit(&random);
+		float up;
+		vec_t normal;
+		vec_t round_it;
+		vec_t down_it;
+		vec_t root;
+		vec_t way;
+		vec_t side;
+		vec_t points[4];
+		vec_t normals[4];
+		float uvs[4][2];
+
+		// (as many a square meter up at its top as down at its foot)
+		up = share * hay->arc;
+		if (keep * hay->radius > hay_width(hay, hay->heights[(int)(share * (float)HAY_ARC_COUNT)]))
+		{
+			continue;
+		}
+		normal = hay_normal(hay, angle, up);
+		round_it = normalized(cross(normal, vec(0.0f, 1.0f, 0.0f)));
+		down_it = cross(normal, round_it);
+		down_it = down_it.y > 0.0f ? scale(down_it, -1.0f) : down_it;
+		root = sub(hay_point(hay, angle, up), scale(normal, 0.01f));
+		way = normalized(add(down_it, add(scale(normal, out), scale(round_it, aside))));
+		side = normalized(cross(way, normal));
+		for (int c = 0; c < 4; c++)
+		{
+			float across = (c & 1) != 0 ? 0.5f : -0.5f;
+			float along = c >= 2 ? 1.0f : 0.0f;
+
+			points[c] = add(root, add(scale(side, across * width), scale(way, along * reach)));
+			points[c].y = maximum_of(points[c].y, -0.1f);
+			normals[c] = normal;
+			uvs[c][0] = shift + (across + 0.5f) * width / HAY_LOCKS_METERS;
+			// (its tips at the row's, its root somewhere up it)
+			uvs[c][1] = along > 0.5f ? 0.985f : 0.985f - reach / HAY_LOCKS_METERS;
+		}
+		if (!wood_sheet(mesh, 2, 2, points, normals, (const float (*)[2])uvs))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// A stick, a pole: round, a little crooked, its grain along U, closed ends
+static bool hay_stick(prop_mesh_t *mesh, vec_t from, vec_t to, float thick_from, float thick_to, float crooked, int sides, float meters, random_t *random)
+{
+	enum { RINGS = 4, MOST_SIDES = 12 };
+	vec_t points[(RINGS + 1) * (MOST_SIDES + 1)];
+	vec_t normals[(RINGS + 1) * (MOST_SIDES + 1)];
+	float uvs[(RINGS + 1) * (MOST_SIDES + 1)][2];
+	piece_t piece = piece_along(from, sub(to, from), length_of(sub(to, from)), 1.0f, 1.0f, 0.0f);
+	float bow = random_between(random, -crooked, crooked);
+	float bow_across = random_between(random, -crooked, crooked);
+	float shift_u = random_unit(random);
+	float shift_v = random_unit(random);
+
+	for (int r = 0; r <= RINGS; r++)
+	{
+		float share = (float)r / (float)RINGS;
+		float bend = sinf(share * PROP_PI);
+		vec_t middle = add(add(from, scale(piece.axis, piece.length * share)), add(scale(piece.side_a, bow * bend), scale(piece.side_b, bow_across * bend)));
+
+		for (int s = 0; s <= sides; s++)
+		{
+			float angle = 2.0f * PROP_PI * (float)s / (float)sides;
+			vec_t normal = add(scale(piece.side_a, cosf(angle)), scale(piece.side_b, sinf(angle)));
+			int here = r * (sides + 1) + s;
+
+			points[here] = add(middle, scale(normal, 0.5f * lerp(thick_from, thick_to, share)));
+			normals[here] = normal;
+			uvs[here][0] = shift_u + piece.length * share / meters;
+			uvs[here][1] = shift_v + PROP_PI * thick_from * (float)s / (float)sides / meters;
+		}
+	}
+	if (!wood_sheet(mesh, RINGS + 1, sides + 1, points, normals, (const float (*)[2])uvs))
+	{
+		return false;
+	}
+	for (int end = 0; end < 2; end++)
+	{
+		const vec_t *ring = &points[end == 0 ? 0 : RINGS * (sides + 1)];
+
+		for (int s = 1; s + 1 < sides; s++)
+		{
+			vec_t corners[3] = { ring[0], ring[s], ring[s + 1] };
+			float corner_uv[3][2];
+
+			for (int c = 0; c < 3; c++)
+			{
+				corner_uv[c][0] = dot(sub(corners[c], ring[0]), piece.side_a) / meters;
+				corner_uv[c][1] = dot(sub(corners[c], ring[0]), piece.side_b) / meters;
+			}
+			if (!wood_triangle(mesh, corners, (const float (*)[2])corner_uv, scale(piece.axis, end == 0 ? -1.0f : 1.0f)))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+static bool grow_haystack(const prop_recipe_t *recipe, prop_mesh_t *mesh)
+{
+	haystack_t hay;
+	float shaggy = clamp_float(recipe->hay_shaggy, 0.0f, 3.0f);
+	float meters = 0.9f;                 // (the wood's texture)
+	prop_material_t *material;
+
+	haystack_make(&hay, recipe);
+	material = material_begin(mesh, "hay");
+	material->triplanar = true;
+	for (int level = 0; level < 4; level++)
+	{
+		if (level > 0)
+		{
+			mesh->lod_errors[level - 1] = haystack_details[level].error;
+		}
+		if (!hay_body(mesh, &hay, &haystack_details[level]))
+		{
+			return false;
+		}
+		material_level_done(mesh, material, level);
+	}
+	material = material_begin(mesh, "locks");
+	material->cut_out = true;
+	material->lit_by_normals = true;
+	for (int level = 0; level < 4; level++)
+	{
+		const haystack_detail_t *detail = &haystack_details[level];
+
+		if ((detail->course > 0.0f && !hay_courses(mesh, &hay, detail, shaggy)) || (detail->tufts > 0 && !hay_tufts(mesh, &hay, detail, shaggy)))
+		{
+			return false;
+		}
+		material_level_done(mesh, material, level);
+	}
+	if (recipe->hay_pole <= 0.0f && recipe->hay_sticks <= 0 && recipe->hay_props <= 0)
+	{
+		return true;
+	}
+	material = material_begin(mesh, "wood");
+	// (not in the way, nor in its solid shape: the hay is what stands there)
+	material->passable = true;
+	for (int level = 0; level < 4; level++)
+	{
+		const haystack_detail_t *detail = &haystack_details[level];
+		vec_t top = vec(hay.lean[0], hay.height, hay.lean[1]);
+		random_t random;
+
+		random_seed(&random, recipe->seed * 3571u + 29u);
+		if (recipe->hay_pole > 0.0f)
+		{
+			vec_t tip = add(top, vec(hay.lean[0] * 0.3f, recipe->hay_pole, hay.lean[1] * 0.3f));
+
+			if (!hay_stick(mesh, add(top, vec(0.0f, -0.4f, 0.0f)), tip, 0.085f, 0.055f, 0.02f, detail->pole_sides, meters, &random))
+			{
+				return false;
+			}
+		}
+		// The sticks: down its side from the pole, their tails past it
+		for (int k = 0; k < recipe->hay_sticks && level < 3; k++)
+		{
+			float angle = 2.0f * PROP_PI * ((float)k + random_between(&random, -0.3f, 0.3f)) / (float)recipe->hay_sticks;
+			float down = minimum_of(random_between(&random, 0.9f, 1.4f), hay.arc * 0.45f);
+			float tail = random_between(&random, 0.05f, 0.5f);
+			vec_t normal = hay_normal(&hay, angle, hay.arc - down);
+			vec_t foot = add(hay_point(&hay, angle, hay.arc - down), scale(normal, 0.045f));
+			vec_t knot = add(top, vec(cosf(angle) * 0.07f, 0.06f + 0.03f * (float)k, sinf(angle) * 0.07f));
+			vec_t way = normalized(sub(knot, foot));
+
+			if (!hay_stick(mesh, foot, add(knot, scale(way, tail)), 0.030f, 0.020f, 0.03f, detail->pole_sides > 5 ? 5 : detail->pole_sides, meters, &random))
+			{
+				return false;
+			}
+		}
+		// The props: from the ground out from it, up into its side
+		for (int k = 0; k < recipe->hay_props && level < 3; k++)
+		{
+			float angle = 2.0f * PROP_PI * ((float)k + random_between(&random, -0.3f, 0.3f)) / (float)recipe->hay_props + 0.6f;
+			float up = hay.arc * random_between(&random, 0.20f, 0.30f);
+			vec_t held = sub(hay_point(&hay, angle, up), scale(hay_normal(&hay, angle, up), 0.12f));
+			vec_t foot = hay_point(&hay, angle, 0.0f);
+			float out = random_between(&random, 0.35f, 0.6f);
+
+			foot = add(foot, vec(cosf(angle) * out, -0.1f, sinf(angle) * out));
+			if (!hay_stick(mesh, foot, held, 0.065f, 0.045f, 0.03f, detail->pole_sides > 6 ? 6 : detail->pole_sides, meters, &random))
+			{
+				return false;
+			}
+		}
+		material_level_done(mesh, material, level);
+	}
+	return true;
+}
+
+// ---------------------------------------------------------------------------
 // The stand-in textures
 
 typedef struct
@@ -8960,7 +9451,7 @@ bool prop_wood_template(const char *path)
 // ---------------------------------------------------------------------------
 // Recipes
 
-static const char *const kind_names[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge", "tor" };
+static const char *const kind_names[PROP_KIND_COUNT] = { "rock", "wall", "fence", "barrel", "ledge", "tor", "haystack" };
 
 const char *prop_kind_name(prop_kind_t kind)
 {
@@ -9066,6 +9557,13 @@ static const field_t fields[] =
 	{ "lid", FIELD_INT, offsetof(prop_recipe_t, lid) },
 	{ "lying", FIELD_INT, offsetof(prop_recipe_t, lying) },
 	{ "handle", FIELD_INT, offsetof(prop_recipe_t, handle) },
+	{ "hay_radius", FIELD_FLOAT, offsetof(prop_recipe_t, hay_radius) },
+	{ "hay_height", FIELD_FLOAT, offsetof(prop_recipe_t, hay_height) },
+	{ "hay_narrow", FIELD_FLOAT, offsetof(prop_recipe_t, hay_narrow) },
+	{ "hay_shaggy", FIELD_FLOAT, offsetof(prop_recipe_t, hay_shaggy) },
+	{ "hay_pole", FIELD_FLOAT, offsetof(prop_recipe_t, hay_pole) },
+	{ "hay_sticks", FIELD_INT, offsetof(prop_recipe_t, hay_sticks) },
+	{ "hay_props", FIELD_INT, offsetof(prop_recipe_t, hay_props) },
 	{ "beds", FIELD_INT, offsetof(prop_recipe_t, beds) },
 	{ "bed_variety", FIELD_FLOAT, offsetof(prop_recipe_t, bed_variety) },
 	{ "bed_steps", FIELD_FLOAT, offsetof(prop_recipe_t, bed_steps) },
@@ -9215,6 +9713,21 @@ static const preset_t presets[] =
 		"hoops=2 hoop_width=0.04 hoop_thickness=0.004 lid=0 wear=0.3 moss=0.3 lichen=0.15 texture_meters=1" },
 	{ "bucket", "kind=barrel style=wood barrel_height=0.3 barrel_radius=0.15 barrel_end_radius=0.135 staves=14 stave_thickness=0.014 "
 		"hoops=2 hoop_width=0.02 hoop_thickness=0.003 lid=0 handle=1 wear=0.2 moss=0.1 lichen=0.1 texture_meters=1" },
+	{ "haystack", "kind=haystack color_texture=props/textures/hay_color.png normal_texture=props/textures/hay_normal.png "
+		"arm_texture=props/textures/hay_arm.png metal_color_texture=props/textures/house_timber_old_color.png "
+		"metal_normal_texture=props/textures/house_timber_old_normal.png metal_arm_texture=props/textures/house_timber_old_arm.png "
+		"texture_meters=1.4 moss=0 lichen=0 "
+		"hay_radius=1.6 hay_height=3.4 hay_narrow=0 hay_shaggy=1 hay_pole=1.4 hay_sticks=3 hay_props=3 lumps=0.35" },
+	{ "haystack_tall", "kind=haystack color_texture=props/textures/hay_color.png normal_texture=props/textures/hay_normal.png "
+		"arm_texture=props/textures/hay_arm.png metal_color_texture=props/textures/house_timber_old_color.png "
+		"metal_normal_texture=props/textures/house_timber_old_normal.png metal_arm_texture=props/textures/house_timber_old_arm.png "
+		"texture_meters=1.4 moss=0 lichen=0 "
+		"hay_radius=1.45 hay_height=3.9 hay_narrow=0.85 hay_shaggy=1 hay_pole=0.8 hay_sticks=2 hay_props=0 lumps=0.35" },
+	{ "hay_heap", "kind=haystack color_texture=props/textures/hay_color.png normal_texture=props/textures/hay_normal.png "
+		"arm_texture=props/textures/hay_arm.png metal_color_texture=props/textures/house_timber_old_color.png "
+		"metal_normal_texture=props/textures/house_timber_old_normal.png metal_arm_texture=props/textures/house_timber_old_arm.png "
+		"texture_meters=1.4 moss=0 lichen=0 "
+		"hay_radius=0.85 hay_height=1.2 hay_narrow=0.45 hay_shaggy=1.5 hay_pole=0 hay_sticks=0 hay_props=0 lumps=0.6" },
 	{ "picket_fence", "kind=fence style=wood fence_length=4 fence_height=1.0 post_spacing=2 post_thickness=0.1 rails=2 rail_height=0.08 "
 		"rail_depth=0.03 picket_spacing=0.13 picket_width=0.08 picket_point=0.06 wear=0.15 sink=0.3 moss=0.2 lichen=0.3 texture_meters=1" },
 };
@@ -9260,6 +9773,12 @@ static void base_defaults(prop_recipe_t *recipe)
 	recipe->hoop_width = 0.035f;
 	recipe->hoop_thickness = 0.004f;
 	recipe->lid = 1;
+	recipe->hay_radius = 1.6f;
+	recipe->hay_height = 3.4f;
+	recipe->hay_shaggy = 1.0f;
+	recipe->hay_pole = 1.4f;
+	recipe->hay_sticks = 3;
+	recipe->hay_props = 3;
 	recipe->beds = 7;
 	recipe->bed_variety = 0.6f;
 	recipe->bed_steps = 0.3f;
@@ -9532,6 +10051,9 @@ bool prop_grow(const prop_recipe_t *recipe, const char *data_directory, prop_mes
 		case PROP_KIND_BARREL:
 			ok = grow_barrel(recipe, mesh_out);
 			break;
+		case PROP_KIND_HAYSTACK:
+			ok = grow_haystack(recipe, mesh_out);
+			break;
 		case PROP_KIND_LEDGE:
 			ok = grow_ledge(recipe, mesh_out);
 			break;
@@ -9556,16 +10078,25 @@ bool prop_grow(const prop_recipe_t *recipe, const char *data_directory, prop_mes
 	for (int m = 0; m < mesh_out->material_count; m++)
 	{
 		prop_material_t *material = &mesh_out->materials[m];
-		bool metal = strcmp(material->name, "metal") == 0;
+		bool haystack = recipe->kind == PROP_KIND_HAYSTACK;
+		// (a haystack's poles take the metal's place in its recipe)
+		bool metal = strcmp(material->name, "metal") == 0 || (haystack && strcmp(material->name, "wood") == 0);
 		const char (*given)[PROP_PATH_LENGTH] = metal ? recipe->metal_textures : recipe->textures;
 		const char *style = metal ? (recipe->metal_style[0] != '\0' ? recipe->metal_style : "rusty_iron")
 			: (recipe->style[0] != '\0' ? recipe->style : (recipe->kind == PROP_KIND_FENCE || recipe->kind == PROP_KIND_BARREL ? "wood" : "granite"));
 
-		material->triplanar = recipe->kind == PROP_KIND_ROCK || recipe->kind == PROP_KIND_WALL || recipe->kind == PROP_KIND_LEDGE
+		material->triplanar = material->triplanar || recipe->kind == PROP_KIND_ROCK || recipe->kind == PROP_KIND_WALL || recipe->kind == PROP_KIND_LEDGE
 		|| recipe->kind == PROP_KIND_TOR;
-		material->weathered = !metal;
+		// (the hay itself drawn as a farm's: no stone, no moss)
+		material->weathered = haystack ? !material->triplanar : !metal;
 		material->texture_meters = maximum_of(recipe->texture_meters, 0.05f);
-		if (given[0][0] != '\0')
+		if (material->cut_out)
+		{
+			snprintf(material->textures[0], sizeof(material->textures[0]), "props/textures/hay_locks_color.png");
+			snprintf(material->textures[1], sizeof(material->textures[1]), "props/textures/hay_locks_normal.png");
+			snprintf(material->textures[2], sizeof(material->textures[2]), "props/textures/hay_locks_arm.png");
+		}
+		else if (given[0][0] != '\0')
 		{
 			memcpy(material->textures, given, sizeof(material->textures));
 			// No arm map: its factors alone say how rough and how metal (as
@@ -9573,8 +10104,8 @@ bool prop_grow(const prop_recipe_t *recipe, const char *data_directory, prop_mes
 			// would be all metal)
 			if (material->textures[2][0] == '\0')
 			{
-				material->roughness = metal ? 0.6f : 0.85f;
-				material->metallic = metal ? 0.7f : 0.0f;
+				material->roughness = metal && !haystack ? 0.6f : 0.85f;
+				material->metallic = metal && !haystack ? 0.7f : 0.0f;
 			}
 		}
 		else if (!prop_style_textures(style, data_directory, false, material->textures))
@@ -9636,7 +10167,8 @@ bool prop_write(const char *path, const prop_mesh_t *mesh)
 		memset(&material, 0, sizeof(material));
 		snprintf(material.name, sizeof(material.name), "%s", source->name);
 		material.flags = (source->weathered ? OBJECT_MATERIAL_WEATHERED : 0u) | (source->triplanar ? OBJECT_MATERIAL_TRIPLANAR : 0u)
-			| (source->cut_out ? OBJECT_MATERIAL_ALPHA_TESTED | OBJECT_MATERIAL_DOUBLE_SIDED : 0u) | (source->collision_only ? OBJECT_MATERIAL_COLLISION_ONLY : 0u)
+			| (source->cut_out ? OBJECT_MATERIAL_ALPHA_TESTED | OBJECT_MATERIAL_DOUBLE_SIDED : 0u)
+			| (source->lit_by_normals ? OBJECT_MATERIAL_LIGHTING_NORMALS : 0u) | (source->collision_only ? OBJECT_MATERIAL_COLLISION_ONLY : 0u)
 			| (source->passable ? OBJECT_MATERIAL_PASSABLE : 0u);
 		material.index_offset = (uint32_t)source->first_index;
 		material.index_count = (uint32_t)source->own_index_count;
