@@ -14,10 +14,10 @@ stalk_color = 0.36, 0.5, 0.2
 twig = plant_plans/twigs/tomato_leaf_1.png
 twig = plant_plans/twigs/tomato_leaf_2.png
 twig = plant_plans/twigs/tomato_leaf_3.png
-fruit = plant_plans/twigs/tomato_skin.png | 256
-fruit = plant_plans/twigs/tomato_skin.png | 256
-fruit = plant_plans/twigs/tomato_skin_orange.png | 256
-fruit = plant_plans/twigs/tomato_skin_green.png | 256
+fruit = plant_plans/twigs/tomato_skin.png | 64
+fruit = plant_plans/twigs/tomato_skin.png | 64
+fruit = plant_plans/twigs/tomato_skin_orange.png | 64
+fruit = plant_plans/twigs/tomato_skin_green.png | 64
 
 leaf_size = 0.05
 leaves_per_branch = 8
