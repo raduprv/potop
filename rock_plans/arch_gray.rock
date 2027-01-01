@@ -5,6 +5,7 @@ stone granite
 moss 0.3
 lichen 0.4
 step 0.055
+triangles 300000 60000 12000 2000
 
 fin crag
 	at 0 0 0

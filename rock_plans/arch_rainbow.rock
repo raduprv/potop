@@ -5,6 +5,7 @@ stone sandstone
 moss 0
 lichen 0
 step 0.055
+triangles 300000 60000 12000 2000
 
 fin bridge
 	at 0 0 0

@@ -5,6 +5,7 @@ stone sandstone
 moss 0
 lichen 0
 step 0.035
+triangles 200000 30000 6000 1200
 
 fin arch
 	at 0 0 0
