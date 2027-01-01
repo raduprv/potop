@@ -2930,7 +2930,9 @@ static void sign(house_t *house, const face_t *face, float door_along)
 		}
 		cell_quad(builder, LEVEL_FULL | LEVEL_MEDIUM, front, cell, false);
 		cell_quad(builder, LEVEL_FULL | LEVEL_MEDIUM, back, cell, true);
-		dropped(builder, LEVEL_FULL | LEVEL_MEDIUM, board_wide);
+		// (a small thin board gone, not a wall a meter off: told as its
+		// whole width it kept the whole house at level 1 past 2 km)
+		dropped(builder, LEVEL_FULL | LEVEL_MEDIUM, board_high * 0.4f);
 	}
 	anchor(house, "sign", face_point(face, along, height, reach * 0.6f), (float)face->side * -90.0f);
 }
