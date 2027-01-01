@@ -41,7 +41,12 @@
 #define FOOT_SINK_METERS 0.2f
 // The mountain right behind a cliff is at most so much over its top
 #define BURIED_MOST_METERS 2.0f
-#define FOOT_DOWN_MOST_METERS 1.6f
+// Its foot goes down to the lowest ground before it, but so much at the
+// most: where that is lower still, the ground is brought up to it
+#define FOOT_DOWN_MOST_METERS 0.8f
+// How steeply that runs out (meters a meter), from so far off the rock on
+#define RAISED_SLOPE 0.5f
+#define RAISED_LEVEL_METERS 1.5f
 // From one to the next beside it the foot goes up or down so much at the
 // most (the ground there is made so)
 #define FOOT_STEP_METERS 0.6f
@@ -101,6 +106,7 @@ typedef struct
 	float out_z;
 	float scale;
 	float foot;                    // the ground's height at its foot (meters)
+	float stands;                  // the lowest its foot may be seen from, once all the ground is fitted
 } cliff_spot_t;
 
 typedef struct
@@ -993,8 +999,48 @@ static float lowest_foot(const place_t *place, const cliff_spot_t *spot)
 		lowest = SDL_min(lowest, terrain_sample_height_meters(place->terrain, spot->x + spot->out_x * out + spot->out_z * across,
 			spot->z + spot->out_z * out - spot->out_x * across));
 	}
-	// (not much deeper: the ground behind it would stand over its top)
+	// (not much deeper: the ground behind it would stand over its top;
+	// raise_to_foot does the rest)
 	return SDL_max(lowest, spot->foot - FOOT_DOWN_MOST_METERS);
+}
+
+// The ground brought up to a cliff's foot wherever it would hang over it
+static void raise_to_foot(place_t *place, const cliff_spot_t *spot)
+{
+	terrain_t *terrain = place->terrain;
+	const cliff_shape_t *shape = &place->shapes[spot->kind];
+	float cell = terrain->cell_size_meters;
+	float reach = spot_reach(shape, spot->scale) * 1.3f;
+	int32_t bounds[4] = {
+		clamp_int((int32_t)((spot->x - reach) / cell), 0, terrain->size - 1), clamp_int((int32_t)((spot->z - reach) / cell), 0, terrain->size - 1),
+		clamp_int((int32_t)((spot->x + reach) / cell) + 1, 0, terrain->size - 1),
+		clamp_int((int32_t)((spot->z + reach) / cell) + 1, 0, terrain->size - 1) };
+	bool raised = false;
+
+	for (int32_t j = bounds[1]; j <= bounds[3]; j++)
+	{
+		for (int32_t i = bounds[0]; i <= bounds[2]; i++)
+		{
+			cliff_place_t at = place_on_cliff(shape, spot, (float)i * cell, (float)j * cell);
+			int32_t *units = &terrain->heights[terrain_index(terrain, i, j)];
+			float before = SDL_max((at.out - shape->wall_front[at.column]) * spot->scale, 0.0f);
+			float behind = SDL_max((shape->wall_back[at.column] - at.out) * spot->scale, 0.0f);
+			float away = SDL_sqrtf(before * before + behind * behind + at.beside * at.beside);
+			float least = spot->stands - RAISED_SLOPE * SDL_max(away - RAISED_LEVEL_METERS, 0.0f);
+			int32_t least_units = (int32_t)SDL_lround((double)least * (double)TERRAIN_HEIGHT_UNITS_PER_METER);
+
+			// (not on and on down a slope)
+			if (away < FRONT_OUT_METERS && *units < least_units)
+			{
+				*units = least_units;
+				raised = true;
+			}
+		}
+	}
+	if (raised)
+	{
+		terrain_mark_cells_changed(terrain, bounds[0], bounds[1], bounds[2], bounds[3]);
+	}
 }
 
 // --- The objects ----------------------------------------------------------------
@@ -1084,7 +1130,7 @@ static void add_objects(place_t *place, place_cliffs_result_t *result, float fro
 		// Its foot where it was fitted, wherever the ground under its
 		// origin, hidden in the rock, went
 		instance = &objects->instances[objects->instance_count - 1];
-		instance->lift_meters = lowest_foot(place, spot) - FOOT_SINK_METERS - instance->ground_height;
+		instance->lift_meters = spot->stands - FOOT_SINK_METERS - instance->ground_height;
 		instance->y = instance->ground_height + instance->lift_meters;
 		result->cliffs += spot->kind < CLIFF_KINDS ? 1 : 0;
 		result->outcrops += spot->kind < CLIFF_KINDS ? 0 : 1;
@@ -1142,6 +1188,14 @@ bool place_cliffs(objects_t *objects, terrain_t *terrain, const water_t *water, 
 			{
 				fit_ground(&place, &place.spots[n], pass == 1);
 			}
+		}
+		for (int n = 0; n < place.spot_count; n++)
+		{
+			place.spots[n].stands = lowest_foot(&place, &place.spots[n]);
+		}
+		for (int n = 0; n < place.spot_count; n++)
+		{
+			raise_to_foot(&place, &place.spots[n]);
 		}
 		terrain->shadow_dirty = true;
 		result->cleared = clear_nature(&place);
