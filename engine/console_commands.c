@@ -1336,6 +1336,36 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		world_regrow_categories(&potop->world, mask);
 		SDL_Log("Regrown: %d objects on the map (%d before)", potop->world.objects.instance_count, before);
 	}
+	else if (SDL_strcmp(command, "populate") == 0)
+	{
+		// The new populator, a piece at a time
+		const camera_t *camera = &potop->camera;
+		uint64_t start = SDL_GetTicks();
+		place_cliffs_result_t result;
+
+		if (!has_first || SDL_strcmp(first, "cliffs") != 0)
+		{
+			SDL_Log("populate cliffs");
+			return;
+		}
+		physics_wait(&potop->world.physics);
+		if (!world_place_cliffs(&potop->world, camera->eye_position.x, camera->eye_position.z, &result))
+		{
+			SDL_Log("populate cliffs: out of memory");
+			return;
+		}
+		SDL_Log("populate cliffs: %d old ones away; %d cliffs and %d outcrops in %d runs, %d plants and stones out of their way (%llu ms)", result.removed,
+			result.cliffs, result.outcrops, result.runs, result.cleared, (unsigned long long)(SDL_GetTicks() - start));
+		if (result.no_models > 0)
+		{
+			SDL_Log("populate cliffs: %d of the 10 kinds (cliff_1..6, outcrop_1..4) have no model here", result.no_models);
+		}
+		if (result.nearest_meters >= 0.0f)
+		{
+			SDL_Log("populate cliffs: the nearest is %.0f m away, at %.0f, %.0f", (double)result.nearest_meters, (double)result.nearest_x,
+				(double)result.nearest_z);
+		}
+	}
 	else if (SDL_strcmp(command, "aurora") == 0)
 	{
 		// The game's say (aurora_set): on (with a strength) or off

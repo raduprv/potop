@@ -47,6 +47,7 @@
 #include "objects.h"
 #include "particles.h"
 #include "physics.h"
+#include "place_cliffs.h"
 #include "post.h"
 #include "rain.h"
 #include "render_target.h"
@@ -552,6 +553,9 @@ void world_regrow(world_t *world);
 // The same for the categories whose bits are set in category_mask (the
 // others stay as they are)
 void world_regrow_categories(world_t *world, uint32_t category_mask);
+// The cliffs at the mountains' feet, the old ones away (place_cliffs.h);
+// from_x, from_z: where the nearest is told from
+bool world_place_cliffs(world_t *world, float from_x, float from_z, place_cliffs_result_t *result);
 
 void world_touch_water(world_t *world);
 

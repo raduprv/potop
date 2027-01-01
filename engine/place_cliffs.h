@@ -1,0 +1,36 @@
+// The cliffs where the mountains meet the plain: the first piece of the new
+// populator (the console's populate cliffs). Every cliff and outcrop there
+// is on the map is taken away first; then the mountains' feet are looked
+// for (steep above, near level below), and cliff_1.. set along them in
+// runs, side by side, facing out, with gaps between the runs, an outcrop
+// at a run's end. The ground is fitted to each: level at its foot, up to
+// its top behind it, the step between hidden in the rock. No water is
+// touched, nothing that was built or laid out.
+
+#ifndef PLACE_CLIFFS_H
+#define PLACE_CLIFFS_H
+
+#include <stdbool.h>
+
+#include "objects.h"
+#include "terrain.h"
+#include "water.h"
+
+typedef struct
+{
+	int removed;                   // cliffs and outcrops that were on the map
+	int cliffs;
+	int outcrops;
+	int runs;
+	int cleared;                   // plants and stones that stood where they came
+	int no_models;                 // kinds objects.ini has not, or whose model does not load
+	float nearest_x;               // the one nearest to where was asked
+	float nearest_z;
+	float nearest_meters;          // below 0: none placed
+} place_cliffs_result_t;
+
+// water: as it stands now (water_gpu_sync first), may be NULL. from_x,
+// from_z: where the nearest one is told from. False: no memory
+bool place_cliffs(objects_t *objects, terrain_t *terrain, const water_t *water, float from_x, float from_z, place_cliffs_result_t *result);
+
+#endif

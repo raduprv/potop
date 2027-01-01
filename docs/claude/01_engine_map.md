@@ -1571,3 +1571,18 @@ one asked for). Read and ignored: `impostor` in objects.ini and in plant
 recipes, the fourth float of OBJECT_FILE_LOD_METERS, module flag 0x08. The
 model table of objects_cull.comp is five vec4s now (MODEL_WORDS,
 MODEL_FLOATS).
+
+## The new populator, a piece at a time (1 Jan 2027)
+
+Console `populate cliffs` (world_place_cliffs, place_cliffs.c): the first
+piece; villages, roads, fields, small rocks and the woods come after it, each
+a piece of its own, tried on a loaded map (no undo: load the map again). It
+removes every cliff_1..6 and outcrop_1..4, finds the mountains' feet on a
+coarse height field (4 m; snapped to the real ground by ground_along), walks
+along each in runs (a noise leaves gaps), picks the cliff by how high the
+mountain stands behind it, and fits the ground (fit_ground: level in front,
+up to the top behind, the step hidden in the rock by the model's own tops,
+shape_make; a second pass keeps one cliff's ground out of another's front).
+No water within 3 m is touched, nothing built or laid out, no road. Works on
+a baked map too (not tried). All its numbers are defines at the top. Cliffs
+for the slopes themselves (no foot, sunk into the mountain): not made yet.

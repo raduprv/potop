@@ -1,0 +1,1159 @@
+// The cliffs at the mountains' feet. See place_cliffs.h.
+
+#include "place_cliffs.h"
+
+#include <SDL3/SDL.h>
+
+#include "noise.h"
+#include "roads.h"
+
+// --- What may be changed to have it otherwise -----------------------------------
+
+// The ground is looked at on a grid this coarse, each of its heights the
+// mean of its cells and of its neighbours'
+#define FIELD_CELL_METERS 4.0f
+// A foot of a mountain: looked at so far up and so far down from a spot,
+// it climbs at least so much (meters a meter) above and at most so much
+// below
+#define LOOK_METERS 16.0f
+#define CLIMB_LEAST 0.55f
+#define CLIMB_BELOW_MOST 0.27f
+// A run goes on while its next spot still climbs so much above
+#define CLIMB_LEAST_ON 0.45f
+// It is a mountain's: so far up it is at least so much higher, and so far
+// down it is no steeper than that (meters a meter; twice as far down a
+// little more: no shelf half way up a mountain)
+#define MOUNTAIN_METERS 50.0f
+#define MOUNTAIN_RISE_METERS 16.0f
+#define PLAIN_METERS 36.0f
+#define PLAIN_MOST 0.2f
+// The runs and the gaps between them come from a noise this wide; higher:
+// more gaps (0: about half of the feet; steeper ones have fewer)
+#define RUN_NOISE_METERS 170.0f
+#define RUN_GAPS -0.1f
+// Two beside each other share this much of their widths
+#define SIDE_BY_SIDE 0.84f
+// How sharply a run may turn from one to the next (cosine)
+#define TURN_MOST 0.64f
+// The ground hidden in the rock stays so far under its top, the rock's
+// foot so far under the ground
+#define UNDER_TOP_METERS 0.8f
+#define FOOT_SINK_METERS 0.2f
+// The mountain right behind a cliff is at most so much over its top
+#define BURIED_MOST_METERS 2.0f
+#define FOOT_DOWN_MOST_METERS 1.6f
+// From one to the next beside it the foot goes up or down so much at the
+// most (the ground there is made so)
+#define FOOT_STEP_METERS 0.6f
+// Room round a run
+#define RUN_ROOM_METERS 8.0f
+// How far the changed ground takes to run out: in front, to the sides,
+// behind
+#define FRONT_OUT_METERS 6.0f
+#define SIDE_OUT_METERS 5.0f
+#define BEHIND_OUT_METERS 12.0f
+// How steep the earth heaped against a cliff's end lies (meters a meter)
+#define EARTH_SLOPE 1.2f
+// No water within so much of what is changed
+#define WATER_ROOM_METERS 3.0f
+
+// --------------------------------------------------------------------------------
+
+#define CLIFF_KINDS 6
+#define OUTCROP_KINDS 4
+#define KINDS (CLIFF_KINDS + OUTCROP_KINDS)
+// A model's tops are kept on a grid this fine (meters at size 1)
+#define TOP_CELL_METERS 0.5f
+// (the ground's own cells are a meter: it goes straight from one to the
+// next, so it is kept under the lowest top within one)
+#define TOP_REACH 2
+// The run of rock in a column of a model, from the front: none
+#define NO_WALL -1e9f
+
+static const char *const kind_names[KINDS] = { "cliff_1", "cliff_2", "cliff_3", "cliff_4", "cliff_5", "cliff_6",
+	"outcrop_1", "outcrop_2", "outcrop_3", "outcrop_4" };
+
+// What a model is like, seen from above: +z its front (at size 1)
+typedef struct
+{
+	int type;                      // -1: not there
+	int columns;                   // along x
+	int rows;                      // along z
+	float first_x;
+	float first_z;
+	float *tops;                   // its highest point over each cell (0: none there), the lowest of all within TOP_REACH cells
+	float *wall_front;             // per column: where its wall stands (z; NO_WALL: no wall there)
+	float *wall_back;              // where its rock ends behind
+	float *wall_top;               // how high it is at its back
+	int first_column;              // those with a wall
+	int last_column;
+	float stones_front;            // how far out its loose stones lie (z)
+	float back_top;                // the mean of wall_top
+	float deep;                    // the mean from front to back
+} cliff_shape_t;
+
+typedef struct
+{
+	int kind;
+	float x;
+	float z;
+	float out_x;                   // the way it faces
+	float out_z;
+	float scale;
+	float foot;                    // the ground's height at its foot (meters)
+} cliff_spot_t;
+
+typedef struct
+{
+	objects_t *objects;
+	terrain_t *terrain;
+	const water_t *water;
+	float map_meters;
+	cliff_shape_t shapes[KINDS];
+	int field_size;
+	float *field;                  // the coarse heights (meters)
+	uint8_t *taken;                // per coarse cell: what was built or laid out is there (1), a cliff (2), room round a run that is done (4)
+	noise_context_t noise;
+	random_t random;
+	cliff_spot_t *spots;
+	int spot_count;
+	int spot_capacity;
+	int run_first;                 // the spot the run being made began with
+} place_t;
+
+static float smooth_between(float from, float to, float value)
+{
+	float share = SDL_clamp((value - from) / (to - from), 0.0f, 1.0f);
+
+	return share * share * (3.0f - 2.0f * share);
+}
+
+static float mix_float(float from, float to, float share)
+{
+	return from + (to - from) * share;
+}
+
+// --- The models -----------------------------------------------------------------
+
+static void shape_free(cliff_shape_t *shape)
+{
+	SDL_free(shape->tops);
+	SDL_free(shape->wall_front);
+	SDL_free(shape->wall_back);
+	SDL_free(shape->wall_top);
+	shape->tops = NULL;
+	shape->wall_front = NULL;
+	shape->wall_back = NULL;
+	shape->wall_top = NULL;
+}
+
+// The highest point of the model over each cell, from its solid triangles
+static void shape_tops(cliff_shape_t *shape, const object_model_t *model, float *tops)
+{
+	for (int i = 0; i + 2 < model->collision_index_count; i += 3)
+	{
+		const float *a = &model->collision_positions[(size_t)model->collision_indices[i] * 3];
+		const float *b = &model->collision_positions[(size_t)model->collision_indices[i + 1] * 3];
+		const float *c = &model->collision_positions[(size_t)model->collision_indices[i + 2] * 3];
+		float double_area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
+		int low_x = (int)SDL_floorf((SDL_min(a[0], SDL_min(b[0], c[0])) - shape->first_x) / TOP_CELL_METERS - 0.5f);
+		int high_x = (int)SDL_ceilf((SDL_max(a[0], SDL_max(b[0], c[0])) - shape->first_x) / TOP_CELL_METERS - 0.5f);
+		int low_z = (int)SDL_floorf((SDL_min(a[2], SDL_min(b[2], c[2])) - shape->first_z) / TOP_CELL_METERS - 0.5f);
+		int high_z = (int)SDL_ceilf((SDL_max(a[2], SDL_max(b[2], c[2])) - shape->first_z) / TOP_CELL_METERS - 0.5f);
+
+		if (SDL_fabsf(double_area) < 1e-9f)
+		{
+			continue;
+		}
+		for (int row = SDL_max(low_z, 0); row <= SDL_min(high_z, shape->rows - 1); row++)
+		{
+			for (int column = SDL_max(low_x, 0); column <= SDL_min(high_x, shape->columns - 1); column++)
+			{
+				float x = shape->first_x + ((float)column + 0.5f) * TOP_CELL_METERS;
+				float z = shape->first_z + ((float)row + 0.5f) * TOP_CELL_METERS;
+				float share_b = ((x - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (z - a[2])) / double_area;
+				float share_c = ((b[0] - a[0]) * (z - a[2]) - (x - a[0]) * (b[2] - a[2])) / double_area;
+
+				if (share_b >= 0.0f && share_c >= 0.0f && share_b + share_c <= 1.0f)
+				{
+					float *top = &tops[row * shape->columns + column];
+
+					*top = SDL_max(*top, a[1] + share_b * (b[1] - a[1]) + share_c * (c[1] - a[1]));
+				}
+			}
+		}
+	}
+}
+
+static bool shape_make(cliff_shape_t *shape, const object_model_t *model)
+{
+	float *raw;
+	float highest = 0.0f;
+	float wall_least;
+	int walls = 0;
+
+	// (a margin of a cell round it: nothing there)
+	shape->first_x = model->bounds_minimum.x - TOP_CELL_METERS;
+	shape->first_z = model->bounds_minimum.z - TOP_CELL_METERS;
+	shape->columns = (int)SDL_ceilf((model->bounds_maximum.x - shape->first_x) / TOP_CELL_METERS) + 1;
+	shape->rows = (int)SDL_ceilf((model->bounds_maximum.z - shape->first_z) / TOP_CELL_METERS) + 1;
+	shape->tops = SDL_calloc((size_t)shape->columns * (size_t)shape->rows, sizeof(float));
+	shape->wall_front = SDL_calloc((size_t)shape->columns, sizeof(float));
+	shape->wall_back = SDL_calloc((size_t)shape->columns, sizeof(float));
+	shape->wall_top = SDL_calloc((size_t)shape->columns, sizeof(float));
+	raw = SDL_calloc((size_t)shape->columns * (size_t)shape->rows, sizeof(float));
+	if (shape->tops == NULL || shape->wall_front == NULL || shape->wall_back == NULL || shape->wall_top == NULL || raw == NULL)
+	{
+		SDL_free(raw);
+		return false;
+	}
+	shape_tops(shape, model, raw);
+	for (int row = 0; row < shape->rows; row++)
+	{
+		for (int column = 0; column < shape->columns; column++)
+		{
+			float least = 1e9f;
+
+			for (int y = row - TOP_REACH; y <= row + TOP_REACH; y++)
+			{
+				for (int x = column - TOP_REACH; x <= column + TOP_REACH; x++)
+				{
+					least = SDL_min(least, y >= 0 && x >= 0 && y < shape->rows && x < shape->columns ? raw[y * shape->columns + x] : 0.0f);
+				}
+			}
+			shape->tops[row * shape->columns + column] = least;
+			highest = SDL_max(highest, raw[row * shape->columns + column]);
+		}
+	}
+	wall_least = SDL_min(1.6f, 0.4f * highest);
+	shape->first_column = shape->columns;
+	shape->last_column = -1;
+	shape->stones_front = model->bounds_maximum.z;
+	for (int column = 0; column < shape->columns; column++)
+	{
+		int front = -1;
+		int back = -1;
+
+		for (int row = shape->rows - 1; row >= 0; row--)
+		{
+			if (raw[row * shape->columns + column] >= wall_least)
+			{
+				front = front < 0 ? row : front;
+				back = row;
+			}
+		}
+		shape->wall_front[column] = NO_WALL;
+		if (front < 0 || front - back < 1)
+		{
+			continue;
+		}
+		shape->wall_front[column] = shape->first_z + ((float)front + 0.5f) * TOP_CELL_METERS;
+		shape->wall_back[column] = shape->first_z + ((float)back + 0.5f) * TOP_CELL_METERS;
+		shape->wall_top[column] = raw[back * shape->columns + column];
+		shape->first_column = SDL_min(shape->first_column, column);
+		shape->last_column = column;
+		shape->back_top += shape->wall_top[column];
+		shape->deep += shape->wall_front[column] - shape->wall_back[column];
+		walls++;
+	}
+	SDL_free(raw);
+	if (walls < 3)
+	{
+		return false;
+	}
+	shape->back_top /= (float)walls;
+	shape->deep /= (float)walls;
+	// (a column with no wall among those that have one: as the one before)
+	for (int column = shape->first_column + 1; column < shape->last_column; column++)
+	{
+		if (shape->wall_front[column] <= NO_WALL)
+		{
+			shape->wall_front[column] = shape->wall_front[column - 1];
+			shape->wall_back[column] = shape->wall_back[column - 1];
+			shape->wall_top[column] = shape->wall_top[column - 1];
+		}
+	}
+	return true;
+}
+
+static float shape_half_width(const cliff_shape_t *shape)
+{
+	return 0.5f * (float)(shape->last_column - shape->first_column + 1) * TOP_CELL_METERS;
+}
+
+// Where the middle of its wall is, from its origin (x)
+static float shape_middle(const cliff_shape_t *shape)
+{
+	return shape->first_x + 0.5f * (float)(shape->first_column + shape->last_column + 1) * TOP_CELL_METERS;
+}
+
+// --- The mountains' feet --------------------------------------------------------
+
+static bool make_field(place_t *place)
+{
+	const terrain_t *terrain = place->terrain;
+	int cells = SDL_max((int)(FIELD_CELL_METERS / terrain->cell_size_meters + 0.5f), 1);
+	int size = terrain->size / cells;
+	float *means = SDL_malloc((size_t)size * (size_t)size * sizeof(float));
+
+	place->field_size = size;
+	place->field = SDL_malloc((size_t)size * (size_t)size * sizeof(float));
+	place->taken = SDL_calloc((size_t)size * (size_t)size, 1);
+	if (means == NULL || place->field == NULL || place->taken == NULL)
+	{
+		SDL_free(means);
+		return false;
+	}
+#pragma omp parallel for schedule(static)
+	for (int j = 0; j < size; j++)
+	{
+		for (int i = 0; i < size; i++)
+		{
+			int64_t sum = 0;
+
+			for (int y = 0; y < cells; y++)
+			{
+				for (int x = 0; x < cells; x++)
+				{
+					sum += terrain->heights[terrain_index(terrain, i * cells + x, j * cells + y)];
+				}
+			}
+			means[j * size + i] = (float)((double)sum / (double)(cells * cells)) * TERRAIN_METERS_PER_HEIGHT_UNIT;
+		}
+	}
+#pragma omp parallel for schedule(static)
+	for (int j = 0; j < size; j++)
+	{
+		for (int i = 0; i < size; i++)
+		{
+			float sum = 0.0f;
+
+			for (int k = 0; k < 9; k++)
+			{
+				sum += means[clamp_int(j + k / 3 - 1, 0, size - 1) * size + clamp_int(i + k % 3 - 1, 0, size - 1)];
+			}
+			place->field[j * size + i] = sum / 9.0f;
+		}
+	}
+	SDL_free(means);
+	return true;
+}
+
+static float field_at(const place_t *place, float x, float z)
+{
+	float across = SDL_clamp(x / FIELD_CELL_METERS - 0.5f, 0.0f, (float)(place->field_size - 1) - 0.001f);
+	float down = SDL_clamp(z / FIELD_CELL_METERS - 0.5f, 0.0f, (float)(place->field_size - 1) - 0.001f);
+	int i = (int)across;
+	int j = (int)down;
+	const float *row = &place->field[j * place->field_size + i];
+	float share_x = across - (float)i;
+
+	return mix_float(mix_float(row[0], row[1], share_x), mix_float(row[place->field_size], row[place->field_size + 1], share_x), down - (float)j);
+}
+
+// The way up there (a unit), false where it is level
+static bool way_up(const place_t *place, float x, float z, float *up_x, float *up_z)
+{
+	const float span = 8.0f;
+	float slope_x = field_at(place, x + span, z) - field_at(place, x - span, z);
+	float slope_z = field_at(place, x, z + span) - field_at(place, x, z - span);
+	float length = SDL_sqrtf(slope_x * slope_x + slope_z * slope_z);
+
+	if (length < 0.4f)
+	{
+		return false;
+	}
+	*up_x = slope_x / length;
+	*up_z = slope_z / length;
+	return true;
+}
+
+// How much of a mountain's foot a spot is: how much more it climbs above
+// than below (below 0: it is none)
+static float foot_score(const place_t *place, float x, float z, float up_x, float up_z, float climb_least, float *climb_out)
+{
+	float here = field_at(place, x, z);
+	float above = (field_at(place, x + up_x * LOOK_METERS, z + up_z * LOOK_METERS) - here) / LOOK_METERS;
+	float below = (here - field_at(place, x - up_x * LOOK_METERS, z - up_z * LOOK_METERS)) / LOOK_METERS;
+
+	*climb_out = above;
+	if (above < climb_least || below > CLIMB_BELOW_MOST
+		|| field_at(place, x + up_x * MOUNTAIN_METERS, z + up_z * MOUNTAIN_METERS) - here < MOUNTAIN_RISE_METERS
+		|| here - field_at(place, x - up_x * PLAIN_METERS, z - up_z * PLAIN_METERS) > PLAIN_MOST * PLAIN_METERS
+		|| here - field_at(place, x - up_x * 2.0f * PLAIN_METERS, z - up_z * 2.0f * PLAIN_METERS) > 2.4f * PLAIN_MOST * PLAIN_METERS)
+	{
+		return -1.0f;
+	}
+	return above - SDL_max(below, 0.0f);
+}
+
+// The ground itself so far up (or down) from a spot, the mean of it some
+// meters to both sides
+static float ground_along(const place_t *place, float x, float z, float up_x, float up_z, float along)
+{
+	float sum = 0.0f;
+
+	for (int k = -2; k <= 2; k++)
+	{
+		sum += terrain_sample_height_meters(place->terrain, x + up_x * along - up_z * 2.0f * (float)k, z + up_z * along + up_x * 2.0f * (float)k);
+	}
+	return sum / 5.0f;
+}
+
+// The foot nearest to a spot, up or down the slope from it: moved there,
+// its way up told. False: there is none
+static bool snap_to_foot(const place_t *place, float *x, float *z, float *up_x, float *up_z, float *climb_out)
+{
+	float best = 0.0f;
+	float best_x = 0.0f;
+	float best_z = 0.0f;
+
+	if (!way_up(place, *x, *z, up_x, up_z))
+	{
+		return false;
+	}
+	for (float along = -10.0f; along <= 10.0f; along += 1.0f)
+	{
+		float at_x = *x + *up_x * along;
+		float at_z = *z + *up_z * along;
+		float climb;
+		// (rather a near one than one a little better far off)
+		float score = foot_score(place, at_x, at_z, *up_x, *up_z, CLIMB_LEAST_ON, &climb) - 0.01f * SDL_fabsf(along);
+
+		if (score > best)
+		{
+			best = score;
+			best_x = at_x;
+			best_z = at_z;
+			*climb_out = climb;
+		}
+	}
+	if (best <= 0.0f)
+	{
+		return false;
+	}
+	*x = best_x;
+	*z = best_z;
+	if (!way_up(place, *x, *z, up_x, up_z))
+	{
+		return false;
+	}
+	// The coarse heights tell it to within some meters: where the ground
+	// itself begins to climb, from below
+	for (float along = -12.0f; along <= 8.0f; along += 0.5f)
+	{
+		float here = ground_along(place, *x, *z, *up_x, *up_z, along);
+
+		if (ground_along(place, *x, *z, *up_x, *up_z, along + 3.0f) - here >= 3.0f * CLIMB_LEAST_ON
+			&& ground_along(place, *x, *z, *up_x, *up_z, along + 8.0f) - here >= 8.0f * CLIMB_LEAST_ON)
+		{
+			*x += *up_x * along;
+			*z += *up_z * along;
+			return true;
+		}
+	}
+	return false;
+}
+
+// --- What is there already ------------------------------------------------------
+
+static void mark_taken(place_t *place, float x, float z, float radius, uint8_t what)
+{
+	int low_x = SDL_max((int)((x - radius) / FIELD_CELL_METERS), 0);
+	int low_z = SDL_max((int)((z - radius) / FIELD_CELL_METERS), 0);
+	int high_x = SDL_min((int)((x + radius) / FIELD_CELL_METERS), place->field_size - 1);
+	int high_z = SDL_min((int)((z + radius) / FIELD_CELL_METERS), place->field_size - 1);
+
+	for (int j = low_z; j <= high_z; j++)
+	{
+		for (int i = low_x; i <= high_x; i++)
+		{
+			float offset_x = ((float)i + 0.5f) * FIELD_CELL_METERS - x;
+			float offset_z = ((float)j + 0.5f) * FIELD_CELL_METERS - z;
+
+			// (the cell it stands in, and those whose middle it reaches)
+			if (offset_x * offset_x + offset_z * offset_z <= radius * radius || (i == (int)(x / FIELD_CELL_METERS) && j == (int)(z / FIELD_CELL_METERS)))
+			{
+				place->taken[j * place->field_size + i] |= what;
+			}
+		}
+	}
+}
+
+// Whether anything of 'what' is in the circle
+static bool any_taken(const place_t *place, float x, float z, float radius, uint8_t what)
+{
+	int low_x = SDL_max((int)((x - radius) / FIELD_CELL_METERS), 0);
+	int low_z = SDL_max((int)((z - radius) / FIELD_CELL_METERS), 0);
+	int high_x = SDL_min((int)((x + radius) / FIELD_CELL_METERS), place->field_size - 1);
+	int high_z = SDL_min((int)((z + radius) / FIELD_CELL_METERS), place->field_size - 1);
+
+	for (int j = low_z; j <= high_z; j++)
+	{
+		for (int i = low_x; i <= high_x; i++)
+		{
+			float offset_x = ((float)i + 0.5f) * FIELD_CELL_METERS - x;
+			float offset_z = ((float)j + 0.5f) * FIELD_CELL_METERS - z;
+
+			if ((place->taken[j * place->field_size + i] & what) != 0 && offset_x * offset_x + offset_z * offset_z <= radius * radius)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// What grows or lies there by objects.ini's rules: it makes room
+static bool is_nature(const objects_t *objects, const object_instance_t *instance)
+{
+	return instance->group == 0 && objects->types.types[instance->type].spawn_per_hectare > 0.0f;
+}
+
+static int kind_of_type(const place_t *place, int type)
+{
+	for (int k = 0; k < KINDS; k++)
+	{
+		if (place->shapes[k].type == type)
+		{
+			return k;
+		}
+	}
+	return -1;
+}
+
+// What was built, laid out or put there by hand
+static void mark_built(place_t *place)
+{
+	const objects_t *objects = place->objects;
+	const terrain_t *terrain = place->terrain;
+
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		const object_instance_t *instance = &objects->instances[i];
+		int model = objects->types.types[instance->type].model;
+
+		if ((instance->state & OBJECT_STATE_DEAD) == 0 && model >= 0 && !is_nature(objects, instance))
+		{
+			mark_taken(place, instance->x, instance->z, objects->models[model].horizontal_radius * instance->scale + 1.0f, 1);
+		}
+	}
+	for (int j = 0; j < place->field_size && terrain->roads != NULL; j++)
+	{
+		for (int i = 0; i < place->field_size; i++)
+		{
+			road_spot_t road;
+
+			if (roads_at(terrain, ((float)i + 0.5f) * FIELD_CELL_METERS, ((float)j + 0.5f) * FIELD_CELL_METERS, &road))
+			{
+				place->taken[j * place->field_size + i] |= 1;
+			}
+		}
+	}
+}
+
+static bool any_water(const place_t *place, float x, float z, float radius)
+{
+	const water_t *water = place->water;
+	int low_x;
+	int low_z;
+	int high_x;
+	int high_z;
+
+	if (water == NULL || water->depth == NULL)
+	{
+		return false;
+	}
+	low_x = clamp_int((int)((x - radius) / water->cell_size_meters), 0, water->size - 1);
+	low_z = clamp_int((int)((z - radius) / water->cell_size_meters), 0, water->size - 1);
+	high_x = clamp_int((int)((x + radius) / water->cell_size_meters), 0, water->size - 1);
+	high_z = clamp_int((int)((z + radius) / water->cell_size_meters), 0, water->size - 1);
+	for (int j = low_z; j <= high_z; j++)
+	{
+		for (int i = low_x; i <= high_x; i++)
+		{
+			// (a film of it after a rain is no water)
+			if (water->depth[j * water->size + i] > TERRAIN_HEIGHT_UNITS_PER_METER / 20)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// --- The runs -------------------------------------------------------------------
+
+// How far from its middle a cliff's ground is changed at the most
+static float spot_reach(const cliff_shape_t *shape, float scale)
+{
+	return SDL_max(shape_half_width(shape) * scale + SIDE_OUT_METERS, (shape->deep + SDL_max(shape->stones_front, 0.0f)) * scale + BEHIND_OUT_METERS);
+}
+
+// The height of the ground before a foot: the mean along its width
+static float foot_height(const place_t *place, float x, float z, float out_x, float out_z, float half_width)
+{
+	float sum = 0.0f;
+
+	for (int k = -2; k <= 2; k++)
+	{
+		float across = half_width * 0.45f * (float)k;
+
+		sum += terrain_sample_height_meters(place->terrain, x + out_x * 1.5f + out_z * across, z + out_z * 1.5f - out_x * across);
+	}
+	return sum / 5.0f;
+}
+
+// How high the mountain stands over a foot so far behind it: the least of
+// a width's middle and both its sides
+static float risen_behind(const place_t *place, float x, float z, float up_x, float up_z, float half_width, float behind)
+{
+	float least = 1e9f;
+
+	for (int k = -1; k <= 1; k++)
+	{
+		float across = 0.75f * half_width * (float)k;
+
+		least = SDL_min(least, terrain_sample_height_meters(place->terrain, x + up_x * behind - up_z * across, z + up_z * behind + up_x * across));
+	}
+	return least - ground_along(place, x, z, up_x, up_z, -1.5f);
+}
+
+// The kind that goes best with a place: as high at its back as the
+// mountain is there, or a little less; not the one beside it again
+static int pick_kind(place_t *place, float x, float z, float up_x, float up_z, bool outcrop, int not_this)
+{
+	float best = 1e9f;
+	int picked = -1;
+
+	for (int k = outcrop ? CLIFF_KINDS : 0; k < (outcrop ? KINDS : CLIFF_KINDS); k++)
+	{
+		const cliff_shape_t *shape = &place->shapes[k];
+		float behind;
+		float risen;
+		float off;
+
+		if (shape->type < 0)
+		{
+			continue;
+		}
+		behind = shape->deep + 2.5f;
+		risen = risen_behind(place, x, z, up_x, up_z, shape_half_width(shape), behind);
+		off = shape->back_top - UNDER_TOP_METERS - risen;
+		// (too high stands out like a tooth: worse than too low)
+		off = off > 0.0f ? 1.6f * off : -off;
+		off += 2.5f * random_float(&place->random) + (k == not_this ? 4.0f : 0.0f);
+		if (off < best)
+		{
+			best = off;
+			picked = k;
+		}
+	}
+	return picked;
+}
+
+static bool add_spot(place_t *place, const cliff_spot_t *spot)
+{
+	if (place->spot_count >= place->spot_capacity)
+	{
+		int capacity = SDL_max(place->spot_capacity * 2, 256);
+		cliff_spot_t *grown = SDL_realloc(place->spots, sizeof(cliff_spot_t) * (size_t)capacity);
+
+		if (grown == NULL)
+		{
+			return false;
+		}
+		place->spots = grown;
+		place->spot_capacity = capacity;
+	}
+	place->spots[place->spot_count++] = *spot;
+	return true;
+}
+
+// A cliff (or an outcrop) at a foot, if there is room for it
+static bool try_spot(place_t *place, float x, float z, float up_x, float up_z, bool outcrop, int not_this, cliff_spot_t *spot)
+{
+	int kind = pick_kind(place, x, z, up_x, up_z, outcrop, not_this);
+	const cliff_shape_t *shape;
+	const object_type_t *type;
+	float half_width;
+	float reach;
+
+	if (kind < 0)
+	{
+		return false;
+	}
+	shape = &place->shapes[kind];
+	type = &place->objects->types.types[shape->type];
+	spot->kind = kind;
+	spot->scale = mix_float(type->scale_minimum, type->scale_maximum, random_float(&place->random));
+	half_width = shape_half_width(shape) * spot->scale;
+	reach = spot_reach(shape, spot->scale);
+	if (x < reach || z < reach || x > place->map_meters - reach || z > place->map_meters - reach
+		|| any_taken(place, x, z, SDL_max(half_width, shape->deep * spot->scale) + 2.0f, 1) || any_taken(place, x, z, half_width, 4)
+		|| any_water(place, x, z, reach + WATER_ROOM_METERS))
+	{
+		return false;
+	}
+	spot->x = x;
+	spot->z = z;
+	spot->out_x = -up_x;
+	spot->out_z = -up_z;
+	spot->foot = foot_height(place, x, z, spot->out_x, spot->out_z, half_width);
+	// (no mountain behind all of it: the ground heaped up to its top would
+	// be a hump of its own)
+	if (risen_behind(place, x, z, up_x, up_z, half_width, (shape->deep + 7.0f) * spot->scale) < shape->back_top * spot->scale - UNDER_TOP_METERS - 1.0f)
+	{
+		return false;
+	}
+	// (a mountain so steep there that it stands over the cliff as a wall
+	// of earth: no)
+	return ground_along(place, x, z, up_x, up_z, (shape->deep + 2.0f) * spot->scale) - spot->foot < shape->back_top * spot->scale + BURIED_MOST_METERS;
+}
+
+// On along a foot from a cliff, to one side (1, -1)
+static bool run_on(place_t *place, cliff_spot_t from, float side)
+{
+	for (;;)
+	{
+		float half_from = shape_half_width(&place->shapes[from.kind]) * from.scale;
+		cliff_spot_t next;
+		float x = from.x;
+		float z = from.z;
+		float up_x;
+		float up_z;
+		float climb = 0.0f;
+		float step_x = -from.out_z * side;
+		float step_z = from.out_x * side;
+		// (half of the one before, half of a middling one: moved up to it
+		// once it is known which)
+		float step = (half_from + 6.5f) * SIDE_BY_SIDE;
+		bool ends = false;
+
+		x += step_x * step;
+		z += step_z * step;
+		if (!snap_to_foot(place, &x, &z, &up_x, &up_z, &climb) || -(up_x * from.out_x + up_z * from.out_z) < TURN_MOST
+			|| any_taken(place, x, z, 1.0f, 2))
+		{
+			return true;
+		}
+		ends = noise_simplex(&place->noise, x / RUN_NOISE_METERS, z / RUN_NOISE_METERS) + 1.2f * (climb - CLIMB_LEAST) < RUN_GAPS;
+		if (!try_spot(place, x, z, up_x, up_z, ends, from.kind, &next))
+		{
+			return true;
+		}
+		{
+			float half_next = shape_half_width(&place->shapes[next.kind]) * next.scale;
+			float move = (half_from + half_next) * SIDE_BY_SIDE - SDL_sqrtf((x - from.x) * (x - from.x) + (z - from.z) * (z - from.z));
+
+			next.x += next.out_z * -side * move;
+			next.z += next.out_x * side * move;
+			next.foot = foot_height(place, next.x, next.z, next.out_x, next.out_z, half_next);
+			// (beside each other their feet are near one height)
+			if (SDL_fabsf(next.foot - from.foot) > 3.0f)
+			{
+				return true;
+			}
+			next.foot = SDL_clamp(next.foot, from.foot - FOOT_STEP_METERS, from.foot + FOOT_STEP_METERS);
+			if (!add_spot(place, &next))
+			{
+				return false;
+			}
+			mark_taken(place, next.x, next.z, half_next * 0.8f, 2);
+		}
+		if (ends)
+		{
+			return true;
+		}
+		from = next;
+	}
+}
+
+typedef struct
+{
+	float score;
+	int cell;
+} candidate_t;
+
+static int compare_candidates(const void *a, const void *b)
+{
+	const candidate_t *first = a;
+	const candidate_t *second = b;
+
+	return first->score != second->score ? (first->score > second->score ? -1 : 1) : first->cell - second->cell;
+}
+
+static bool find_spots(place_t *place, int *runs_out)
+{
+	int size = place->field_size;
+	candidate_t *candidates = NULL;
+	int count = 0;
+	int capacity = 0;
+
+	for (int j = 0; j < size; j++)
+	{
+		for (int i = 0; i < size; i++)
+		{
+			float x = ((float)i + 0.5f) * FIELD_CELL_METERS;
+			float z = ((float)j + 0.5f) * FIELD_CELL_METERS;
+			float up_x;
+			float up_z;
+			float climb;
+			float score;
+
+			if (!way_up(place, x, z, &up_x, &up_z))
+			{
+				continue;
+			}
+			score = foot_score(place, x, z, up_x, up_z, CLIMB_LEAST, &climb);
+			if (score <= 0.0f || noise_simplex(&place->noise, x / RUN_NOISE_METERS, z / RUN_NOISE_METERS) + 1.2f * (climb - CLIMB_LEAST) < RUN_GAPS)
+			{
+				continue;
+			}
+			if (count >= capacity)
+			{
+				candidate_t *grown;
+
+				capacity = SDL_max(capacity * 2, 4096);
+				grown = SDL_realloc(candidates, sizeof(candidate_t) * (size_t)capacity);
+				if (grown == NULL)
+				{
+					SDL_free(candidates);
+					return false;
+				}
+				candidates = grown;
+			}
+			candidates[count].score = score;
+			candidates[count++].cell = j * size + i;
+		}
+	}
+	if (count > 0)
+	{
+		SDL_qsort(candidates, (size_t)count, sizeof(candidate_t), compare_candidates);
+	}
+	for (int n = 0; n < count; n++)
+	{
+		float x = ((float)(candidates[n].cell % size) + 0.5f) * FIELD_CELL_METERS;
+		float z = ((float)(candidates[n].cell / size) + 0.5f) * FIELD_CELL_METERS;
+		float up_x;
+		float up_z;
+		float climb;
+		cliff_spot_t spot;
+
+		if (!snap_to_foot(place, &x, &z, &up_x, &up_z, &climb) || any_taken(place, x, z, 16.0f, 2)
+			|| !try_spot(place, x, z, up_x, up_z, false, -1, &spot))
+		{
+			continue;
+		}
+		place->run_first = place->spot_count;
+		if (!add_spot(place, &spot))
+		{
+			SDL_free(candidates);
+			return false;
+		}
+		mark_taken(place, spot.x, spot.z, shape_half_width(&place->shapes[spot.kind]) * spot.scale * 0.8f, 2);
+		(*runs_out)++;
+		if (!run_on(place, spot, 1.0f) || !run_on(place, spot, -1.0f))
+		{
+			SDL_free(candidates);
+			return false;
+		}
+		for (int k = place->run_first; k < place->spot_count; k++)
+		{
+			const cliff_spot_t *done = &place->spots[k];
+
+			mark_taken(place, done->x, done->z, shape_half_width(&place->shapes[done->kind]) * done->scale + RUN_ROOM_METERS, 4);
+		}
+	}
+	SDL_free(candidates);
+	return true;
+}
+
+// --- The ground -----------------------------------------------------------------
+
+// A spot of the map as a cliff has it: across it, and out from it (meters
+// at size 1), in which of its columns, how far past them (meters)
+typedef struct
+{
+	float out;
+	int column;
+	float beside;
+	float top;                     // the rock's there, at size 1 (0: none)
+} cliff_place_t;
+
+static cliff_place_t place_on_cliff(const cliff_shape_t *shape, const cliff_spot_t *spot, float x, float z)
+{
+	float offset_x = x - spot->x;
+	float offset_z = z - spot->z;
+	// (its +x: its front turned a quarter; the spot is the middle of its wall)
+	float across = (offset_x * spot->out_z - offset_z * spot->out_x) / spot->scale + shape_middle(shape);
+	cliff_place_t at;
+	int column = (int)SDL_floorf((across - shape->first_x) / TOP_CELL_METERS);
+	int row;
+
+	at.out = (offset_x * spot->out_x + offset_z * spot->out_z) / spot->scale;
+	at.column = clamp_int(column, shape->first_column, shape->last_column);
+	at.beside = (float)SDL_abs(column - at.column) * TOP_CELL_METERS * spot->scale;
+	row = (int)SDL_floorf((at.out - shape->first_z) / TOP_CELL_METERS);
+	at.top = column >= 0 && column < shape->columns && row >= 0 && row < shape->rows ? shape->tops[row * shape->columns + column] : 0.0f;
+	return at;
+}
+
+// The ground fitted to a cliff; or, held_only, only kept out of its front
+// and under its top (after the others' ground was fitted to them)
+static void fit_ground(place_t *place, const cliff_spot_t *spot, bool held_only)
+{
+	terrain_t *terrain = place->terrain;
+	const cliff_shape_t *shape = &place->shapes[spot->kind];
+	float cell = terrain->cell_size_meters;
+	float reach = spot_reach(shape, spot->scale) * 1.3f;
+	int32_t bounds[4] = {
+		clamp_int((int32_t)((spot->x - reach) / cell), 0, terrain->size - 1), clamp_int((int32_t)((spot->z - reach) / cell), 0, terrain->size - 1),
+		clamp_int((int32_t)((spot->x + reach) / cell) + 1, 0, terrain->size - 1),
+		clamp_int((int32_t)((spot->z + reach) / cell) + 1, 0, terrain->size - 1) };
+
+	for (int32_t j = bounds[1]; j <= bounds[3]; j++)
+	{
+		for (int32_t i = bounds[0]; i <= bounds[2]; i++)
+		{
+			cliff_place_t at = place_on_cliff(shape, spot, (float)i * cell, (float)j * cell);
+			int32_t *units = &terrain->heights[terrain_index(terrain, i, j)];
+			float now = (float)((double)*units / (double)TERRAIN_HEIGHT_UNITS_PER_METER);
+			float front = shape->wall_front[at.column];
+			float back = shape->wall_back[at.column];
+			// (under its top there, and behind it on from there)
+			float under = spot->foot + SDL_max(at.top * spot->scale - UNDER_TOP_METERS, 0.0f);
+			float shelf = spot->foot + shape->wall_top[at.column] * spot->scale - UNDER_TOP_METERS;
+			float beside = 1.0f - smooth_between(0.0f, SIDE_OUT_METERS, at.beside);
+			float then = now;
+
+			if (beside <= 0.0f)
+			{
+				continue;
+			}
+			if (at.out > front)
+			{
+				// Before its wall: level, as far as its stones lie, then
+				// out to what was there
+				float away = (at.out - SDL_max(shape->stones_front, front + 1.0f)) * spot->scale;
+				float level = beside * (1.0f - smooth_between(0.0f, FRONT_OUT_METERS, away));
+
+				then = mix_float(now, spot->foot, level);
+				if (held_only)
+				{
+					// (right before the wall alone)
+					then = at.beside <= 0.0f && (at.out - front) * spot->scale < 2.5f ? SDL_min(now, spot->foot) : now;
+				}
+			}
+			else if (at.out >= back)
+			{
+				// In the rock: up from its foot to its top, out of sight
+				float in = (front - at.out) / SDL_max(front - back, 0.01f);
+
+				if (at.beside <= 0.0f)
+				{
+					float low = SDL_min(now, under);
+
+					then = held_only ? low : mix_float(SDL_min(low, mix_float(spot->foot, under, in)), under, smooth_between(0.3f, 0.9f, in));
+				}
+				else if (!held_only)
+				{
+					// (beside it: up against its end as loose earth lies)
+					then = SDL_max(now, SDL_min(mix_float(spot->foot, shelf, in), shelf - EARTH_SLOPE * at.beside));
+				}
+			}
+			else if (!held_only)
+			{
+				// Behind it: on from its top, level, till the mountain is
+				// higher, or it runs out
+				float away = (back - at.out) * spot->scale;
+				float level = beside * (1.0f - smooth_between(0.45f * BEHIND_OUT_METERS, BEHIND_OUT_METERS, away));
+
+				then = mix_float(now, SDL_max(now, shelf + 0.1f * away - EARTH_SLOPE * at.beside), at.beside > 0.0f ? level / beside : level);
+			}
+			*units = (int32_t)SDL_lround((double)then * (double)TERRAIN_HEIGHT_UNITS_PER_METER);
+		}
+	}
+	terrain_fix_layers(terrain, bounds[0], bounds[1], bounds[2], bounds[3]);
+	terrain_mark_cells_changed(terrain, bounds[0], bounds[1], bounds[2], bounds[3]);
+}
+
+// The lowest ground right before a cliff's wall, once all is fitted: its
+// foot goes under that
+static float lowest_foot(const place_t *place, const cliff_spot_t *spot)
+{
+	const cliff_shape_t *shape = &place->shapes[spot->kind];
+	float lowest = spot->foot;
+
+	for (int column = shape->first_column; column <= shape->last_column; column++)
+	{
+		float across = (shape->first_x + ((float)column + 0.5f) * TOP_CELL_METERS - shape_middle(shape)) * spot->scale;
+		float out = (shape->wall_front[column] + 1.0f) * spot->scale;
+
+		lowest = SDL_min(lowest, terrain_sample_height_meters(place->terrain, spot->x + spot->out_x * out + spot->out_z * across,
+			spot->z + spot->out_z * out - spot->out_x * across));
+	}
+	// (not much deeper: the ground behind it would stand over its top)
+	return SDL_max(lowest, spot->foot - FOOT_DOWN_MOST_METERS);
+}
+
+// --- The objects ----------------------------------------------------------------
+
+// What grows or lies where the cliffs come, out
+static int clear_nature(place_t *place)
+{
+	objects_t *objects = place->objects;
+	uint8_t *remove = SDL_calloc((size_t)SDL_max(objects->instance_count, 1), 1);
+	int removed = 0;
+
+	if (remove == NULL)
+	{
+		return 0;
+	}
+	// (by the coarse cells: most objects are near no cliff)
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		const object_instance_t *instance = &objects->instances[i];
+
+		if (!is_nature(objects, instance) || !any_taken(place, instance->x, instance->z, FIELD_CELL_METERS * 2.0f, 2))
+		{
+			continue;
+		}
+		for (int n = 0; n < place->spot_count; n++)
+		{
+			const cliff_spot_t *spot = &place->spots[n];
+			const cliff_shape_t *shape = &place->shapes[spot->kind];
+			cliff_place_t at;
+
+			if (SDL_fabsf(instance->x - spot->x) > 20.0f || SDL_fabsf(instance->z - spot->z) > 20.0f)
+			{
+				continue;
+			}
+			at = place_on_cliff(shape, spot, instance->x, instance->z);
+			if (at.top > 0.05f || (at.beside <= 0.5f && at.out <= shape->wall_front[at.column] + 1.0f && at.out >= shape->wall_back[at.column] - 0.5f))
+			{
+				remove[i] = 1;
+				break;
+			}
+		}
+	}
+	removed = objects_remove_flagged(objects, remove);
+	SDL_free(remove);
+	return removed;
+}
+
+static int remove_old(place_t *place)
+{
+	objects_t *objects = place->objects;
+	uint8_t *remove = SDL_calloc((size_t)SDL_max(objects->instance_count, 1), 1);
+	int removed = 0;
+
+	if (remove == NULL)
+	{
+		return 0;
+	}
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		remove[i] = kind_of_type(place, objects->instances[i].type) >= 0 ? 1 : 0;
+	}
+	removed = objects_remove_flagged(objects, remove);
+	SDL_free(remove);
+	return removed;
+}
+
+static void add_objects(place_t *place, place_cliffs_result_t *result, float from_x, float from_z)
+{
+	objects_t *objects = place->objects;
+
+	result->nearest_meters = -1.0f;
+	for (int n = 0; n < place->spot_count; n++)
+	{
+		const cliff_spot_t *spot = &place->spots[n];
+		const cliff_shape_t *shape = &place->shapes[spot->kind];
+		float middle = shape_middle(shape) * spot->scale;
+		// (the object's origin from the middle of its wall)
+		float x = spot->x - spot->out_z * middle;
+		float z = spot->z + spot->out_x * middle;
+		float away;
+		object_instance_t *instance;
+
+		if (!objects_add(objects, place->terrain, shape->type, x, z, SDL_atan2f(spot->out_x, spot->out_z), spot->scale, 0))
+		{
+			continue;
+		}
+		// Its foot where it was fitted, wherever the ground under its
+		// origin, hidden in the rock, went
+		instance = &objects->instances[objects->instance_count - 1];
+		instance->lift_meters = lowest_foot(place, spot) - FOOT_SINK_METERS - instance->ground_height;
+		instance->y = instance->ground_height + instance->lift_meters;
+		result->cliffs += spot->kind < CLIFF_KINDS ? 1 : 0;
+		result->outcrops += spot->kind < CLIFF_KINDS ? 0 : 1;
+		away = SDL_sqrtf((x - from_x) * (x - from_x) + (z - from_z) * (z - from_z));
+		if (result->nearest_meters < 0.0f || away < result->nearest_meters)
+		{
+			result->nearest_meters = away;
+			result->nearest_x = spot->x;
+			result->nearest_z = spot->z;
+		}
+	}
+}
+
+bool place_cliffs(objects_t *objects, terrain_t *terrain, const water_t *water, float from_x, float from_z, place_cliffs_result_t *result)
+{
+	place_t place;
+	bool ok;
+
+	SDL_zerop(result);
+	result->nearest_meters = -1.0f;
+	SDL_zero(place);
+	place.objects = objects;
+	place.terrain = terrain;
+	place.water = water;
+	place.map_meters = (float)terrain->size * terrain->cell_size_meters;
+	noise_initialize(&place.noise, (uint64_t)terrain->seed * 0x9E3779B97F4A7C15ull + 0xC11FFull);
+	random_seed(&place.random, (uint64_t)terrain->seed + 0xC11FFull);
+	for (int k = 0; k < KINDS; k++)
+	{
+		place.shapes[k].type = object_types_find(&objects->types, kind_names[k]);
+	}
+	result->removed = remove_old(&place);
+	for (int k = 0; k < KINDS; k++)
+	{
+		cliff_shape_t *shape = &place.shapes[k];
+
+		if (shape->type < 0 || !objects_need_type(objects, shape->type)
+			|| !shape_make(shape, &objects->models[objects->types.types[shape->type].model]))
+		{
+			shape->type = -1;
+			result->no_models++;
+		}
+	}
+	ok = make_field(&place);
+	if (ok)
+	{
+		mark_built(&place);
+		ok = find_spots(&place, &result->runs);
+	}
+	if (ok)
+	{
+		for (int pass = 0; pass < 2; pass++)
+		{
+			for (int n = 0; n < place.spot_count; n++)
+			{
+				fit_ground(&place, &place.spots[n], pass == 1);
+			}
+		}
+		terrain->shadow_dirty = true;
+		result->cleared = clear_nature(&place);
+		add_objects(&place, result, from_x, from_z);
+		objects_sort(objects);
+	}
+	for (int k = 0; k < KINDS; k++)
+	{
+		shape_free(&place.shapes[k]);
+	}
+	SDL_free(place.field);
+	SDL_free(place.taken);
+	SDL_free(place.spots);
+	return ok;
+}

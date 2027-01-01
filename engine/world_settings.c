@@ -168,3 +168,18 @@ void world_regrow_categories(world_t *world, uint32_t category_mask)
 	world->ray_scene.made = false;
 	world->sky_window.stale = true;
 }
+
+bool world_place_cliffs(world_t *world, float from_x, float from_z, place_cliffs_result_t *result)
+{
+	bool placed;
+
+	world_refresh_settings(world);
+	// (the water as it stands now: none of it is touched)
+	water_gpu_sync(&world->water, &world->terrain);
+	placed = place_cliffs(&world->objects, &world->terrain, &world->water, from_x, from_z, result);
+	material_map_restamp(&world->terrain, &world->objects);
+	world->ray_scene.made = false;
+	world->sky_window.stale = true;
+	world_touch_water(world);
+	return placed;
+}
