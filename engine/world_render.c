@@ -518,6 +518,13 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 			world->water_shown_seconds = world->elapsed_seconds;
 		}
 		world->water_plenty = world->elapsed_seconds - world->water_shown_seconds < WATER_UNSHOWN_SECONDS;
+		// (not a pixel: water near the eye too is then not in view. Back
+		// with the first pixel of it, the few frames late the answer is)
+		if (!world->water_asked || !known[WATER_OCCLUSION_SLOT] || pixels[WATER_OCCLUSION_SLOT] > 0u)
+		{
+			world->water_any_seconds = world->elapsed_seconds;
+		}
+		world->water_unshown = world->elapsed_seconds - world->water_any_seconds >= WATER_UNSHOWN_SECONDS;
 	}
 	// The card's rays, where it has them: the rays' scene and the fine
 	// window of the sky's light on from the first frame (Radu's; the
@@ -1571,7 +1578,8 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		// by what is in front. Not looked for, the eye under it: drawn)
 		world->objects.no_water_near = world->lit_render.water_reflections && !camera->underwater && !world->water_seen.near
 			&& world->water_seen.hidden == 0;
-		water_in_view = !world->water_hidden && !skipped(world, WORLD_SKIP_WATER) && world->water_seen.any;
+		// (the boxes' word, and the card's: what neither can tell hidden)
+		water_in_view = !world->water_hidden && !skipped(world, WORLD_SKIP_WATER) && world->water_seen.any && !world->water_unshown;
 		world->water_mirror_state = WORLD_MIRROR_OFF;
 		world->water_mirror_draws = 0;
 		if (world->lit_render.water_mirror && world->lit_render.water_reflections)
@@ -1583,14 +1591,14 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 
 			world->water_mirror_elapsed = world->elapsed_seconds;
 			// (the plane: the deep water's in view; none, no mirror)
-			// (water within PUDDLE_WATER_METERS: its mirror whatever the
-			// card said, there the moment it is seen; at night none)
+			// (water within PUDDLE_WATER_METERS: its mirror for any pixel
+			// of it, however few; at night none)
 			bool water_shown = world->water_seen.near || world->water_plenty;
 			bool night = world->daylight.sun_elevation_degrees < WATER_MIRROR_NIGHT_SUN_DEGREES;
 
 			wanted = water_mirror_level(&world->water_mirror, water_in_view && world->water_seen.deep && water_shown && !night,
 				world->water_seen.deep_level, since, &level);
-			world->water_mirror_state = !water_in_view ? (world->water_seen.hidden > 0 ? WORLD_MIRROR_HIDDEN : WORLD_MIRROR_NO_WATER)
+			world->water_mirror_state = !water_in_view ? (world->water_seen.hidden > 0 || (world->water_seen.any && world->water_unshown) ? WORLD_MIRROR_HIDDEN : WORLD_MIRROR_NO_WATER)
 				: (wanted ? WORLD_MIRROR_FAILED : (!world->water_seen.deep ? WORLD_MIRROR_NO_DEEP : (night ? WORLD_MIRROR_NIGHT : WORLD_MIRROR_NO_PIXEL)));
 			if (wanted && water_mirror_camera(camera, level, &mirror_camera))
 			{
@@ -1786,7 +1794,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 
 				puddles_why = terrain_renderer_wet_seen(&world->renderer, &world->terrain, &world->water, world->soils, camera, PUDDLE_WATER_METERS, 15,
 					world->objects.no_terrain_occlusion ? NULL : &world->hiz, &world->wet_seen) ? 2
-					: (world->water_seen.near ? 3 : 0);
+					: (world->water_seen.near && !world->water_unshown ? 3 : 0);
 				world->wet_seen_microseconds = 1e6f * (float)(SDL_GetPerformanceCounter() - wet_start) / (float)SDL_GetPerformanceFrequency();
 			}
 			bool capture;
@@ -1856,7 +1864,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					gpu_pass_shading_rate(pass, (uint32_t)world->water_shading_block, (uint32_t)world->water_shading_block);
 				}
 				// (too little far water to tell what is in it: the sky alone)
-				world->water_renderer.sky_alone = !world->water_seen.near && !world->water_plenty;
+				world->water_renderer.sky_alone = (!world->water_seen.near || world->water_unshown) && !world->water_plenty;
 				gpu_occlusion_begin(WATER_OCCLUSION_SLOT);
 				water_renderer_draw(&world->water_renderer, pass, &world->water, &world->terrain, &world->renderer, camera,
 					&world->lit_render, &world->shadow, &world->near_shadow, mirrored_clouds);

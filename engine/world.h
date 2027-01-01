@@ -261,6 +261,8 @@ typedef struct
 	sky_window_t sky_window;           // the fine window of it round the eye (sky_window.h; a trial: the console's sky_window)
 	double water_shown_seconds;        // when the card last said enough of the water reached the picture, or could not say (world_render.c)
 	bool water_plenty;                 // enough of it by the last answers (the mirror and the reflections are worth their cost)
+	double water_any_seconds;          // when it last said any of it did, or could not say
+	bool water_unshown;                // not a pixel of it for WATER_UNSHOWN_SECONDS, near or far: neither the mirror nor the scene's copy for it
 	uint32_t water_pixels;             // the last answer (the console's gpu_times)
 	bool water_asked;                  // the card can be asked that (the frame's occlusion queries begun)
 	int rock_cost_test;                // what the stone's shader leaves out, to time its parts (the console's rock_cost; prop_body.glsl's rock_test)
