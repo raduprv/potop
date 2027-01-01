@@ -832,7 +832,9 @@ static void update_look_pick(potop_t *potop, int pixel_width, int pixel_height)
 	const input_state_t *input = &potop->input;
 	vec3_t origin;
 	vec3_t direction;
+	vec3_t ground;
 	object_ray_hit_t hit;
+	float farthest = potop->camera.far_distance;
 	int hits;
 	int instance = -1;
 	char text[288];
@@ -860,7 +862,12 @@ static void update_look_pick(potop_t *potop, int pixel_width, int pixel_height)
 		}
 		camera_pixel_ray(&potop->camera, pixel_x, pixel_y, pixel_width, pixel_height, &origin, &direction);
 	}
-	hits = objects_raycast(&potop->world.objects, origin, direction, potop->camera.far_distance, OBJECTS_RAY_ALL, &hit, 1);
+	// (down to the ground: not what stands behind a hill)
+	if (terrain_raycast(&potop->world.terrain, origin, direction, farthest, &ground))
+	{
+		farthest = vec3_length(vec3_subtract(ground, origin)) + 0.05f;
+	}
+	hits = objects_raycast(&potop->world.objects, origin, direction, farthest, OBJECTS_RAY_ALL, &hit, 1);
 	if (hits > 0)
 	{
 		instance = hit.instance;

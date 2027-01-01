@@ -3701,6 +3701,7 @@ static void update_cell_bounds(objects_t *objects, int cell)
 	objects->grid_maximum_y[cell] = maximum;
 	objects->grid_draw_distance[cell] = distance;
 	objects->grid_reach[cell] = reach;
+	objects->grid_reach_most = SDL_max(objects->grid_reach_most, reach);
 	objects->grid_stamp++;
 	objects->block_stale = true;
 }
@@ -4042,6 +4043,7 @@ void objects_sort(objects_t *objects)
 	// table) are stale
 	objects->generation++;
 	objects->id_slots_stale = true;
+	objects->grid_reach_most = OBJECTS_GRID_REACH_METERS;
 	for (int c = 0; c < cell_count; c++)
 	{
 		update_cell_bounds(objects, c);
@@ -9879,6 +9881,7 @@ int objects_raycast(objects_t *objects, vec3_t origin, vec3_t direction, float m
 	int cells = objects->grid_size * objects->grid_size;
 	float horizontal;
 	int steps;
+	int around;
 
 	if (maximum_hits <= 0 || objects->instance_count == 0)
 	{
@@ -9905,7 +9908,9 @@ int objects_raycast(objects_t *objects, vec3_t origin, vec3_t direction, float m
 	}
 	// Along the ray, seen from above, every half cell: the cell there and
 	// the ones around it (an object belongs to the cell of its foot, but a
-	// house or a tree reaches into the next one)
+	// house or a tree reaches into the next one, an arch farther: the cells
+	// past the next ones are looked at only where something reaches so far)
+	around = SDL_max((int)SDL_ceilf(objects->grid_reach_most / OBJECTS_GRID_CELL_METERS), 1);
 	horizontal = maximum_distance * SDL_sqrtf(direction.x * direction.x + direction.z * direction.z);
 	steps = (int)SDL_ceilf(horizontal / (0.5f * OBJECTS_GRID_CELL_METERS)) + 1;
 	for (int step = 0; step <= steps; step++)
@@ -9914,10 +9919,11 @@ int objects_raycast(objects_t *objects, vec3_t origin, vec3_t direction, float m
 		int cell_x = floor_to_int((origin.x + direction.x * along) / OBJECTS_GRID_CELL_METERS);
 		int cell_z = floor_to_int((origin.z + direction.z * along) / OBJECTS_GRID_CELL_METERS);
 
-		for (int j = cell_z - 1; j <= cell_z + 1; j++)
+		for (int j = cell_z - around; j <= cell_z + around; j++)
 		{
-			for (int i = cell_x - 1; i <= cell_x + 1; i++)
+			for (int i = cell_x - around; i <= cell_x + around; i++)
 			{
+				int off = SDL_max(SDL_abs(i - cell_x), SDL_abs(j - cell_z));
 				int cell;
 
 				if (i < 0 || j < 0 || i >= objects->grid_size || j >= objects->grid_size)
@@ -9925,7 +9931,8 @@ int objects_raycast(objects_t *objects, vec3_t origin, vec3_t direction, float m
 					continue;
 				}
 				cell = j * objects->grid_size + i;
-				if (objects->ray_cell_stamps[cell] == objects->ray_stamp)
+				if (objects->ray_cell_stamps[cell] == objects->ray_stamp
+					|| (off > 1 && objects->grid_reach[cell] <= (float)(off - 1) * OBJECTS_GRID_CELL_METERS))
 				{
 					continue;
 				}

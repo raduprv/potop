@@ -352,6 +352,7 @@ typedef struct
 	// How far over its edge a cell's objects reach (m; at least
 	// OBJECTS_GRID_REACH_METERS: an arch reaches forty)
 	float *grid_reach;
+	float grid_reach_most;         // the most any cell's has been since the last sort
 	// The same of blocks of OBJECTS_GRID_BLOCK_CELLS cells a side (a block
 	// with no objects: its distance 0): a pass throws out a block too
 	// far or out of view without walking its cells. Made again when a
