@@ -996,6 +996,7 @@ bool objects_resize_map(objects_t *objects, const terrain_t *terrain)
 	SDL_free(objects->grid_minimum_y);
 	SDL_free(objects->grid_maximum_y);
 	SDL_free(objects->grid_draw_distance);
+	SDL_free(objects->grid_reach);
 	objects->grid_size = SDL_max(1, (int)SDL_ceilf(map_meters / OBJECTS_GRID_CELL_METERS));
 	cell_count = objects->grid_size * objects->grid_size;
 	// One more for the free objects after the cells
@@ -1003,6 +1004,7 @@ bool objects_resize_map(objects_t *objects, const terrain_t *terrain)
 	objects->grid_minimum_y = SDL_calloc((size_t)cell_count, sizeof(float));
 	objects->grid_maximum_y = SDL_calloc((size_t)cell_count, sizeof(float));
 	objects->grid_draw_distance = SDL_calloc((size_t)cell_count, sizeof(float));
+	objects->grid_reach = SDL_calloc((size_t)cell_count, sizeof(float));
 	objects->instance_count = 0;
 	objects->window_id_count = 0;
 	objects->floating_count = 0;
@@ -1012,7 +1014,7 @@ bool objects_resize_map(objects_t *objects, const terrain_t *terrain)
 	objects->far_shadow_dirty = true;
 	objects->near_shadow_dirty = true;
 	return objects->grid_first != NULL && objects->grid_minimum_y != NULL && objects->grid_maximum_y != NULL
-		&& objects->grid_draw_distance != NULL;
+		&& objects->grid_draw_distance != NULL && objects->grid_reach != NULL;
 }
 
 // The shared buffers put aside (objects.h, old_pool_buffers) for the ones
@@ -2132,6 +2134,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->block_minimum_y);
 	SDL_free(objects->block_maximum_y);
 	SDL_free(objects->block_draw_distance);
+	SDL_free(objects->block_reach);
 	SDL_free(objects->near_cell_counts);
 	SDL_free(objects->near_cell_order);
 	SDL_free(objects->draw_order);
@@ -2141,6 +2144,7 @@ void objects_destroy(objects_t *objects)
 	SDL_free(objects->grid_minimum_y);
 	SDL_free(objects->grid_maximum_y);
 	SDL_free(objects->grid_draw_distance);
+	SDL_free(objects->grid_reach);
 	SDL_free(objects->type_rank);
 	SDL_free(objects->pool_kept_bases);
 	objects->pool_kept_bases = NULL;
@@ -3661,12 +3665,16 @@ static int grid_cell_of(const objects_t *objects, float x, float z)
 	return j * objects->grid_size + i;
 }
 
-// Vertical extent and farthest draw distance of one grid cell's objects
+// How far over a cell's edge its objects are taken to reach, at the least (m)
+#define OBJECTS_GRID_REACH_METERS 12.0f
+
+// Vertical extent, farthest draw distance and reach of one grid cell's objects
 static void update_cell_bounds(objects_t *objects, int cell)
 {
 	float minimum = 1e30f;
 	float maximum = -1e30f;
 	float distance = 0.0f;
+	float reach = OBJECTS_GRID_REACH_METERS;
 
 	for (int k = objects->grid_first[cell]; k < objects->grid_first[cell + 1]; k++)
 	{
@@ -3682,10 +3690,17 @@ static void update_cell_bounds(objects_t *objects, int cell)
 		minimum = SDL_min(minimum, instance->ground_height + model->bounds_minimum.y * instance->scale);
 		maximum = SDL_max(maximum, top);
 		distance = SDL_max(distance, type->draw_distance_meters);
+		reach = SDL_max(reach, model->horizontal_radius * instance->scale);
+		// (one laid down: as far as it is tall)
+		if (instance->flatten > 0.0f)
+		{
+			reach = SDL_max(reach, model->bounds_maximum.y * instance->scale);
+		}
 	}
 	objects->grid_minimum_y[cell] = minimum;
 	objects->grid_maximum_y[cell] = maximum;
 	objects->grid_draw_distance[cell] = distance;
+	objects->grid_reach[cell] = reach;
 	objects->grid_stamp++;
 	objects->block_stale = true;
 }
@@ -3702,6 +3717,7 @@ static bool update_block_bounds(objects_t *objects)
 		float *minimum = SDL_realloc(objects->block_minimum_y, SDL_max(bytes, 1));
 		float *maximum;
 		float *distance;
+		float *reach;
 
 		objects->block_grid_size = 0;
 		if (minimum == NULL)
@@ -3721,6 +3737,12 @@ static bool update_block_bounds(objects_t *objects)
 			return false;
 		}
 		objects->block_draw_distance = distance;
+		reach = SDL_realloc(objects->block_reach, SDL_max(bytes, 1));
+		if (reach == NULL)
+		{
+			return false;
+		}
+		objects->block_reach = reach;
 		objects->block_grid_size = objects->grid_size;
 		objects->block_stale = true;
 	}
@@ -3735,6 +3757,7 @@ static bool update_block_bounds(objects_t *objects)
 			float minimum = 1e30f;
 			float maximum = -1e30f;
 			float distance = 0.0f;
+			float reach = OBJECTS_GRID_REACH_METERS;
 
 			for (int j = block_j * OBJECTS_GRID_BLOCK_CELLS; j < SDL_min((block_j + 1) * OBJECTS_GRID_BLOCK_CELLS, objects->grid_size); j++)
 			{
@@ -3749,11 +3772,13 @@ static bool update_block_bounds(objects_t *objects)
 					minimum = SDL_min(minimum, objects->grid_minimum_y[cell]);
 					maximum = SDL_max(maximum, objects->grid_maximum_y[cell]);
 					distance = SDL_max(distance, objects->grid_draw_distance[cell]);
+					reach = SDL_max(reach, objects->grid_reach[cell]);
 				}
 			}
 			objects->block_minimum_y[block_j * blocks_per_side + block_i] = minimum;
 			objects->block_maximum_y[block_j * blocks_per_side + block_i] = maximum;
 			objects->block_draw_distance[block_j * blocks_per_side + block_i] = distance;
+			objects->block_reach[block_j * blocks_per_side + block_i] = reach;
 		}
 	}
 	objects->block_stale = false;
@@ -4381,7 +4406,7 @@ static void tell_draw(const char *kind, const char *name, int level, int triangl
 // (the cells chosen on the card: objects_cull.comp's MODE_CELLS, its
 // cells' table, its cell_work's first words and its units' size)
 #define CULL_CELLS 6
-#define CELL_TABLE_WORDS 6
+#define CELL_TABLE_WORDS 7
 #define CELL_WORK_HEADER 8
 #define UNIT_OBJECTS 8
 #define RECORD_WORDS 10
@@ -6334,10 +6359,11 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 	{
 		int block = block_j * blocks_per_side + block_i;
 		float block_distance = objects->block_draw_distance[block];
-		vec3_t block_minimum = vec3_make((float)(block_i * OBJECTS_GRID_BLOCK_CELLS) * OBJECTS_GRID_CELL_METERS - 12.0f,
-			objects->block_minimum_y[block], (float)(block_j * OBJECTS_GRID_BLOCK_CELLS) * OBJECTS_GRID_CELL_METERS - 12.0f);
-		vec3_t block_maximum = vec3_make((float)((block_i + 1) * OBJECTS_GRID_BLOCK_CELLS) * OBJECTS_GRID_CELL_METERS + 12.0f,
-			objects->block_maximum_y[block], (float)((block_j + 1) * OBJECTS_GRID_BLOCK_CELLS) * OBJECTS_GRID_CELL_METERS + 12.0f);
+		float block_reach = objects->block_reach[block];
+		vec3_t block_minimum = vec3_make((float)(block_i * OBJECTS_GRID_BLOCK_CELLS) * OBJECTS_GRID_CELL_METERS - block_reach,
+			objects->block_minimum_y[block], (float)(block_j * OBJECTS_GRID_BLOCK_CELLS) * OBJECTS_GRID_CELL_METERS - block_reach);
+		vec3_t block_maximum = vec3_make((float)((block_i + 1) * OBJECTS_GRID_BLOCK_CELLS) * OBJECTS_GRID_CELL_METERS + block_reach,
+			objects->block_maximum_y[block], (float)((block_j + 1) * OBJECTS_GRID_BLOCK_CELLS) * OBJECTS_GRID_CELL_METERS + block_reach);
 
 		if (block_distance <= 0.0f || beyond_view(objects, pass, block_minimum, block_maximum)
 			|| (pass != PASS_FAR_SHADOW && distance_to_box_squared(eye, block_minimum, block_maximum) > block_distance * objects->draw_distance_scale * block_distance * objects->draw_distance_scale)
@@ -6357,16 +6383,18 @@ static uint32_t find_cells(objects_t *objects, pass_t pass, const frustum_t *fru
 			vec3_t cell_minimum;
 			vec3_t cell_maximum;
 			float cell_distance = 0.0f;
+			float cell_reach;
 
 			if (first == last)
 			{
 				continue;
 			}
 			// Objects reach over the cell's edge by their radius
-			cell_minimum = vec3_make((float)i * OBJECTS_GRID_CELL_METERS - 12.0f, objects->grid_minimum_y[cell],
-				(float)j * OBJECTS_GRID_CELL_METERS - 12.0f);
-			cell_maximum = vec3_make((float)(i + 1) * OBJECTS_GRID_CELL_METERS + 12.0f, objects->grid_maximum_y[cell],
-				(float)(j + 1) * OBJECTS_GRID_CELL_METERS + 12.0f);
+			cell_reach = objects->grid_reach[cell];
+			cell_minimum = vec3_make((float)i * OBJECTS_GRID_CELL_METERS - cell_reach, objects->grid_minimum_y[cell],
+				(float)j * OBJECTS_GRID_CELL_METERS - cell_reach);
+			cell_maximum = vec3_make((float)(i + 1) * OBJECTS_GRID_CELL_METERS + cell_reach, objects->grid_maximum_y[cell],
+				(float)(j + 1) * OBJECTS_GRID_CELL_METERS + cell_reach);
 			// (too far first: on a big map that is most cells, and cheaper
 			// to tell than the six planes)
 			if (beyond_view(objects, pass, cell_minimum, cell_maximum))
@@ -6729,17 +6757,20 @@ static bool upload_cell_table(objects_t *objects, pass_t pass)
 		{
 			uint32_t *cell = &cells[CELL_TABLE_WORDS * (size_t)c];
 			float heights[3] = { 0.0f, 0.0f, 0.0f };
+			float reach = 0.0f;
 
 			if (c < cell_count)
 			{
 				heights[0] = objects->grid_minimum_y[c];
 				heights[1] = objects->grid_maximum_y[c];
 				heights[2] = objects->grid_draw_distance[c];
+				reach = objects->grid_reach[c];
 			}
 			cell[0] = (uint32_t)objects->grid_first[c];
 			cell[1] = (uint32_t)objects->grid_first[c + 1];
 			SDL_memcpy(&cell[2], heights, sizeof(heights));
 			cell[5] = runs ? (uint32_t)objects->run_first[c] : 0u;
+			SDL_memcpy(&cell[6], &reach, sizeof(reach));
 		}
 		for (uint32_t r = 0; r < run_count; r++)
 		{

@@ -349,6 +349,9 @@ typedef struct
 	float *grid_minimum_y;
 	float *grid_maximum_y;
 	float *grid_draw_distance;
+	// How far over its edge a cell's objects reach (m; at least
+	// OBJECTS_GRID_REACH_METERS: an arch reaches forty)
+	float *grid_reach;
 	// The same of blocks of OBJECTS_GRID_BLOCK_CELLS cells a side (a block
 	// with no objects: its distance 0): a pass throws out a block too
 	// far or out of view without walking its cells. Made again when a
@@ -356,6 +359,7 @@ typedef struct
 	float *block_minimum_y;
 	float *block_maximum_y;
 	float *block_draw_distance;
+	float *block_reach;
 	int block_grid_size;               // the grid they were made for
 	bool block_stale;
 	bool grid_dirty;               // instances were removed (or a module added): sort again before use

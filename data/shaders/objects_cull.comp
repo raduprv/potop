@@ -193,11 +193,11 @@ layout(std430, set = READWRITE_SET, binding = 6) buffer cell_work_buffer { uint 
 #define UNIT_OBJECTS 8u
 // A cell's words in cell_words, from grid.y on (objects.c's upload): its
 // first object in the order, one past its last, its lowest and highest
-// points, the farthest any of its types is drawn, its first run; a run's,
-// from grid.z on: its type's draw distance, where it starts in the order
-#define CELL_TABLE_WORDS 6u
+// points, the farthest any of its types is drawn, its first run, how far
+// over its edge its objects reach (m); a run's, from grid.z on: its type's
+// draw distance, where it starts in the order
+#define CELL_TABLE_WORDS 7u
 #define GRID_CELL_METERS 32.0
-#define GRID_CELL_REACH 12.0
 
 layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 {
@@ -1017,10 +1017,11 @@ void choose_cell(int i, int j)
 		return;
 	}
 	// (objects reach over the cell's edge by their radius)
-	vec3 minimum = vec3(float(i) * GRID_CELL_METERS - GRID_CELL_REACH, uintBitsToFloat(cell_words[entry + 2u]),
-		float(j) * GRID_CELL_METERS - GRID_CELL_REACH);
-	vec3 maximum = vec3(float(i + 1) * GRID_CELL_METERS + GRID_CELL_REACH, uintBitsToFloat(cell_words[entry + 3u]),
-		float(j + 1) * GRID_CELL_METERS + GRID_CELL_REACH);
+	float reach = uintBitsToFloat(cell_words[entry + 6u]);
+	vec3 minimum = vec3(float(i) * GRID_CELL_METERS - reach, uintBitsToFloat(cell_words[entry + 2u]),
+		float(j) * GRID_CELL_METERS - reach);
+	vec3 maximum = vec3(float(i + 1) * GRID_CELL_METERS + reach, uintBitsToFloat(cell_words[entry + 3u]),
+		float(j + 1) * GRID_CELL_METERS + reach);
 
 	// (past the view's distance, the camera's passes)
 	if (pass_kind == PASS_CAMERA && view_reach.z > 0.0)
