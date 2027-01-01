@@ -110,9 +110,9 @@ void hiz_read_update(hiz_t *hiz);
 
 // Whether a box of the world (upright, along its axes) was hidden, whole,
 // by what was drawn in the frame the level last taken is of: its nearest
-// corner farther than the farthest depth over its outline. False whenever
-// that cannot be told: no level taken, a corner behind that frame's eye,
-// the outline reaching out of that frame's view
+// corner farther than the farthest depth over its outline, of it what was in
+// that frame's view. False whenever that cannot be told: no level taken, a
+// corner behind that frame's eye, the outline wholly out of that frame's view
 bool hiz_read_hidden(const hiz_t *hiz, vec3_t minimum, vec3_t maximum);
 
 #endif

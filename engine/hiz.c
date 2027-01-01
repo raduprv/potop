@@ -268,11 +268,18 @@ bool hiz_read_hidden(const hiz_t *hiz, vec3_t minimum, vec3_t maximum)
 		most_v = SDL_max(most_v, v);
 		nearest = SDL_min(nearest, clip.z / clip.w);
 	}
-	// Out of that frame's view, some of it: what was drawn there is not known
-	if (nearest <= 0.0f || least_u < 0.0f || least_v < 0.0f || most_u > 1.0f || most_v > 1.0f)
+	// Out of that frame's view, all of it: what was drawn there is not known.
+	// Some of it: told by the part that was in view (the rest was off the
+	// screen, and is still but for what the camera turned in a few frames: a
+	// lake behind a cliff at the screen's edge was taken for seen, for good)
+	if (nearest <= 0.0f || most_u <= 0.0f || most_v <= 0.0f || least_u >= 1.0f || least_v >= 1.0f)
 	{
 		return false;
 	}
+	least_u = SDL_max(least_u, 0.0f);
+	least_v = SDL_max(least_v, 0.0f);
+	most_u = SDL_min(most_u, 1.0f);
+	most_v = SDL_min(most_v, 1.0f);
 	// The texels over the outline: by level 0's, halved level by level (a
 	// level's texel covers 2^level of level 0's, the last of a row or
 	// column the rest besides)
