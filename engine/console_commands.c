@@ -379,6 +379,154 @@ static int model_level_triangles(const object_model_t *model, int level)
 	return triangles;
 }
 
+typedef struct
+{
+	int index;
+	float distance_squared;
+} found_object_t;
+
+static int SDLCALL compare_found(const void *a, const void *b)
+{
+	float first = ((const found_object_t *)a)->distance_squared;
+	float second = ((const found_object_t *)b)->distance_squared;
+
+	return first < second ? -1 : (first > second ? 1 : 0);
+}
+
+// Why a type has no object on the map, as far as its rules tell
+static void say_why_none(const object_type_t *type)
+{
+	if (type->model < 0)
+	{
+		SDL_Log("find: there is no '%s' on the map: its model, '%s', is not there or could not be read", type->name, type->model_path);
+	}
+	else if (type->spawn_per_hectare <= 0.0f)
+	{
+		SDL_Log("find: there is no '%s' on the map: objects.ini does not have it grow by itself (no spawn_per_hectare)", type->name);
+	}
+	else
+	{
+		SDL_Log("find: there is no '%s' on the map: it was planted before this was in objects.ini (regrow plants it anew), or the type's rules"
+			" (soil, slope, height, water, neighbors) left it no place; %.3g a hectare asked", type->name, (double)type->spawn_per_hectare);
+	}
+}
+
+// The console's find: to the nearest object of a type (or of all those with
+// that in their names), or the which-th nearest, the eye turned to it
+static void console_find(potop_t *potop, const char *name, int which)
+{
+	objects_t *objects = &potop->world.objects;
+	const object_types_t *types = &objects->types;
+	camera_t *camera = &potop->camera;
+	float from_x = camera->first_person ? camera->walker_x : camera->target_x;
+	float from_z = camera->first_person ? camera->walker_z : camera->target_z;
+	bool *wanted = SDL_calloc((size_t)types->type_count + 1, sizeof(bool));
+	found_object_t *found = SDL_malloc(sizeof(found_object_t) * ((size_t)objects->instance_count + 1));
+	int exact = object_types_find(types, name);
+	int wanted_count = 0;
+	int last_wanted = -1;
+	int count = 0;
+
+	if (wanted == NULL || found == NULL)
+	{
+		SDL_free(wanted);
+		SDL_free(found);
+		return;
+	}
+	for (int t = 0; t < types->type_count; t++)
+	{
+		wanted[t] = exact >= 0 ? t == exact : SDL_strcasestr(types->types[t].name, name) != NULL;
+		if (wanted[t])
+		{
+			wanted_count++;
+			last_wanted = t;
+		}
+	}
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		const object_instance_t *instance = &objects->instances[i];
+
+		if (instance->type >= 0 && instance->type < types->type_count && wanted[instance->type]
+			&& (instance->state & (OBJECT_STATE_DEAD | OBJECT_STATE_HIDDEN)) == 0)
+		{
+			float offset_x = instance->x - from_x;
+			float offset_z = instance->z - from_z;
+
+			found[count].index = i;
+			found[count].distance_squared = offset_x * offset_x + offset_z * offset_z;
+			count++;
+		}
+	}
+	if (wanted_count == 0)
+	{
+		SDL_Log("find: no object type is called '%s', nor has it in its name (objects.ini, as read when the game started)", name);
+	}
+	else if (count == 0 && wanted_count == 1)
+	{
+		say_why_none(&types->types[last_wanted]);
+	}
+	else if (count == 0)
+	{
+		SDL_Log("find: none on the map of the %d types with '%s' in their names", wanted_count, name);
+	}
+	else if (which > count)
+	{
+		SDL_Log("find: there are only %d on the map", count);
+	}
+	else
+	{
+		const object_instance_t *instance;
+		const object_type_t *type;
+		float half_height = 0.5f;
+		float away = 2.0f;
+		float distance;
+		float way_x = 0.0f;
+		float way_z = 1.0f;
+
+		SDL_qsort(found, (size_t)count, sizeof(found[0]), compare_found);
+		instance = &objects->instances[found[which - 1].index];
+		type = &types->types[instance->type];
+		distance = SDL_sqrtf(found[which - 1].distance_squared);
+		if (type->model >= 0 && type->model < objects->model_count && !objects->models[type->model].waiting)
+		{
+			const object_model_t *model = &objects->models[type->model];
+			float height = SDL_max(model->bounds_maximum.y, 0.0f) * instance->scale;
+
+			half_height = 0.5f * height;
+			away = model->horizontal_radius * instance->scale + SDL_clamp(height, 1.5f, 15.0f);
+		}
+		// (on the side one comes from)
+		if (distance > 0.5f)
+		{
+			way_x = (from_x - instance->x) / distance;
+			way_z = (from_z - instance->z) / distance;
+		}
+		SDL_Log("find: '%s' at x %.1f z %.1f, %.0f m away (%d of %d on the map, the nearest first); back: goto %.1f %.1f", type->name,
+			(double)instance->x, (double)instance->z, (double)distance, which, count, (double)from_x, (double)from_z);
+		if (camera->first_person)
+		{
+			float eye;
+			float aim = objects_instance_base_y(instance) + half_height;
+			float across;
+
+			camera_go_to(camera, &potop->world.terrain, instance->x + way_x * away, NAN, instance->z + way_z * away);
+			// (from where it stands now: the map's edge may have held it)
+			way_x = camera->walker_x - instance->x;
+			way_z = camera->walker_z - instance->z;
+			across = SDL_max(SDL_sqrtf(way_x * way_x + way_z * way_z), 0.01f);
+			eye = camera->walker_feet + 1.7f;
+			camera_set_heading(camera, &potop->settings.camera, SDL_atan2f(way_x, way_z) * 180.0f / SDL_PI_F,
+				SDL_atan2f(aim - eye, across) * 180.0f / SDL_PI_F);
+		}
+		else
+		{
+			camera_go_to(camera, &potop->world.terrain, instance->x, NAN, instance->z);
+		}
+	}
+	SDL_free(wanted);
+	SDL_free(found);
+}
+
 // The console's lod: a type's objects held at one level of detail
 static void console_lod(objects_t *objects, const char *name, const char *wanted)
 {
@@ -678,6 +826,17 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		}
 		camera_go_to(&potop->camera, &potop->world.terrain, x, height, z);
 		say_where(potop);
+	}
+	else if (SDL_strcmp(command, "find") == 0)
+	{
+		float which = 1.0f;
+
+		if (!has_first || (has_second && (!read_number(second, &which) || which < 1.0f)))
+		{
+			SDL_Log("find <object type> [which]  (which: 1 the nearest, 2 the next...)");
+			return;
+		}
+		console_find(potop, first, (int)which);
 	}
 	else if (SDL_strcmp(command, "bake") == 0 && has_first && SDL_strcmp(first, "paths") == 0)
 	{

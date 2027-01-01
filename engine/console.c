@@ -21,6 +21,7 @@ const console_command_t console_commands[] =
 	{ "apply", "", "rebuilds what waits for Apply in the render settings (texture sizes, shadow maps)" },
 	{ "where", "", "where the eye is and where it looks" },
 	{ "goto", "<x> <z> [height]", "goes to a point of the map (meters; on foot: stands there)" },
+	{ "find", "<object type> [which]", "goes to the nearest object of that type and looks at it; which: 2 the next nearest, and so on. A part of a name finds every type that has it (find fern). None on the map: says why it may be so" },
 	{ "look", "<yaw> [pitch]", "turns the eye (degrees, as where shows them; pitch up is positive)" },
 	{ "water", "[x z]", "the water simulation at x z, or where the middle of the screen looks: the cell, its tile, and 5 x 5 cells round it (depth, walls)" },
 	{ "cell", "<actor type> <x> <z>", "what an actor of that type finds at x z for its ways (room, what takes it, water, steepness)" },

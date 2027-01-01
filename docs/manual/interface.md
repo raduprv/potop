@@ -80,6 +80,7 @@ are engine/ui.c; both draw with the same backend, font and colors.
   | `apply` | what waits for Apply in the render settings (texture sizes, shadow maps) |
   | `where` | where the eye is and its yaw and pitch |
   | `goto <x> <z> [height]` | to a point of the map, in meters (on foot it stands there, or falls from the height) |
+  | `find <object type> [which]` | to the nearest object of that type, looking at it (`which` 2: the next nearest, and so on); a part of a name finds every type that has it (`find fern`). With none on the map it says why that may be: no such type, no model, not planted |
   | `look <yaw> [pitch]` | turns the eye, in degrees as `where` gives them |
   | `distance <meters>` | how far the eye is from what it looks at (as the wheel's zoom) |
   | `time [speed]` | how fast the sky's clock goes: the clouds' wind, their forming and fading (1 as the game, 60 a minute a second, 0 still) |
