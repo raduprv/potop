@@ -4,7 +4,7 @@ stone limestone
 moss 0.25
 lichen 0.3
 step 0.032
-triangles 140000 42000 12000 3000
+triangles 140000 42000 12000 800
 
 boulder -3.02 1.24 -2.21 size 0.82 2.25 2.07 turn 32 3 3 point 0.12 knocked 0.36 round 0.06 rough 1.15 pits 0.23 cracks 1 beds 1.05 seed 7201
 boulder -3.17 5.11 -2.40 size 0.71 2.79 1.96 turn 23 5 4 point 0.27 knocked 0.62 round 0.06 rough 1.19 pits 0.37 cracks 2 beds 1.05 seed 7202
