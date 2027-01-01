@@ -1,15 +1,9 @@
-# Come down from a limestone cliff (crag_6's shape): two or three fallen together
+# Broken off a cliff: a small one, sharp
 
 stone limestone
 moss 0.25
 lichen 0.3
 step 0.012
-triangles 10000 3300 1000 300
+triangles 10000 3200 1000 300
 
-crag rock
-	size 1.3 0.8 0.95
-	block 0.6 0.45 0.55
-	lean 300 -18 12
-	peak 0.3 0
-	cuts 2
-	seed 59
+boulder 0 0.35 0 size 0.8 0.6 0.6 turn 50 18 -14 point 0.45 peak -0.3 0.2 knocked 0.9 round 0.009 rough 1.1 pits 0.15 seed 967

@@ -117,10 +117,9 @@ static const char *const kind_names[KINDS] = { "cliff_1", "cliff_2", "cliff_3", 
 	"outcrop_1", "outcrop_2", "outcrop_3", "outcrop_4" };
 
 #define BOULDER_KINDS 8
-// (the first BOULDER_BIG_KINDS may be a fall's big one; not the blade, on
-// end alone in a meadow it looks like a gravestone)
+// (the first BOULDER_BIG_KINDS may be a fall's big one)
 #define BOULDER_BIG_KINDS 4
-static const char *const boulder_names[BOULDER_KINDS] = { "fallen_4", "fallen_1", "fallen_7", "fallen_3", "fallen_2", "fallen_5", "fallen_6", "fallen_8" };
+static const char *const boulder_names[BOULDER_KINDS] = { "fallen_1", "fallen_2", "fallen_3", "fallen_4", "fallen_5", "fallen_6", "fallen_7", "fallen_8" };
 
 // What a model is like, seen from above: +z its front (at size 1)
 typedef struct

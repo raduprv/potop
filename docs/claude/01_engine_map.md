@@ -1589,7 +1589,7 @@ for the slopes themselves (no foot, sunk into the mountain): not made yet.
 
 Console `populate boulders` (world_place_boulders, place_boulders, the end of
 place_cliffs.c), after the cliffs: what came down from them. fallen_1..8
-(rock_plans: crag_1..8's shapes in the cliffs' limestone; crag_* itself is
+(rock_plans: blocks broken off in the cliffs' limestone; crag_* is
 quartzite and is left alone) in heaps, a big one and 4 to 12 lesser round it,
 under most cliffs and, by a noise, along the other feet. Each leans with the
 ground and a little besides, sunk until its whole foot is in it
