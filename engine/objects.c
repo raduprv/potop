@@ -9201,6 +9201,25 @@ static float type_reach(objects_t *objects, int type_index)
 	return reach;
 }
 
+// Whether a mode's ray looks at an object at all
+static bool ray_wants(const objects_t *objects, const object_instance_t *instance, vec3_t origin, objects_ray_mode_t mode)
+{
+	if (mode == OBJECTS_RAY_INTERACTIVE)
+	{
+		return (instance->state & OBJECT_STATE_INTERACTIVE) != 0;
+	}
+	if (mode == OBJECTS_RAY_DRAWN)
+	{
+		// (objects_cull.comp's rule, visible)
+		const object_type_t *type = &objects->types.types[instance->type];
+		vec3_t away = vec3_make(instance->x - origin.x, objects_instance_base_y(instance) - origin.y, instance->z - origin.z);
+
+		return vec3_length(away) < type->draw_distance_meters * objects->draw_distance_scale
+			&& !(type->category >= 0 && type->category < OBJECT_CATEGORIES_MAX && objects->category_hidden[type->category]);
+	}
+	return true;
+}
+
 static int ray_instances(objects_t *objects, int first, int last, vec3_t origin, vec3_t direction, float maximum_distance,
 	objects_ray_mode_t mode, object_ray_hit_t *hits, int count, int maximum_hits)
 {
@@ -9215,10 +9234,6 @@ static int ray_instances(objects_t *objects, int first, int last, vec3_t origin,
 		float along;
 		float radius;
 
-		if (mode == OBJECTS_RAY_INTERACTIVE && !(instance->state & OBJECT_STATE_INTERACTIVE))
-		{
-			continue;
-		}
 		// A ball around its foot first, as far as its model's box goes from
 		// there: no turning it, and the reach asked once for a run of one
 		// type (a cell's objects are sorted by it). Nearly every object of
@@ -9246,7 +9261,7 @@ static int ray_instances(objects_t *objects, int first, int last, vec3_t origin,
 		{
 			continue;
 		}
-		if (ray_object(objects, instance, origin, direction, &distance))
+		if (ray_wants(objects, instance, origin, mode) && ray_object(objects, instance, origin, direction, &distance))
 		{
 			count = insert_hit(hits, count, maximum_hits, i, distance, origin, direction);
 		}
@@ -9335,7 +9350,7 @@ int objects_raycast(objects_t *objects, vec3_t origin, vec3_t direction, float m
 		{
 			continue;
 		}
-		if (mode == OBJECTS_RAY_INTERACTIVE && !(objects->instances[k].state & OBJECT_STATE_INTERACTIVE))
+		if (!ray_wants(objects, &objects->instances[k], origin, mode))
 		{
 			continue;
 		}

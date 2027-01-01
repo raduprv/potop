@@ -898,7 +898,8 @@ typedef struct
 typedef enum
 {
 	OBJECTS_RAY_INTERACTIVE = 0,   // only what the game can do something with (OBJECT_STATE_INTERACTIVE)
-	OBJECTS_RAY_ALL                // everything, grass too (the editor, debugging)
+	OBJECTS_RAY_ALL,               // everything, grass too (the editor, debugging)
+	OBJECTS_RAY_DRAWN              // the same, but only what is drawn seen from the ray's origin: within its draw distance, its category not hidden
 } objects_ray_mode_t;
 
 // The objects the ray (direction normalized) goes through before

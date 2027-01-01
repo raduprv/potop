@@ -836,7 +836,8 @@ static void update_look_pick(potop_t *potop, int pixel_width, int pixel_height)
 	float farthest = potop->camera.far_distance;
 	int hits;
 	int instance = -1;
-	char text[288];
+	bool is_drawn = true;
+	char text[320];
 
 	if (!input->pick_held || input->keyboard_captured)
 	{
@@ -866,7 +867,14 @@ static void update_look_pick(potop_t *potop, int pixel_width, int pixel_height)
 	{
 		farthest = vec3_length(vec3_subtract(ground, origin)) + 0.05f;
 	}
-	hits = objects_raycast(&potop->world.objects, origin, direction, farthest, OBJECTS_RAY_ALL, &hit, 1);
+	hits = objects_raycast(&potop->world.objects, origin, direction, farthest, OBJECTS_RAY_DRAWN, &hit, 1);
+	// (nothing that is drawn: what stands there too far off to be, told so;
+	// never in place of what is seen behind it)
+	if (hits <= 0)
+	{
+		is_drawn = false;
+		hits = objects_raycast(&potop->world.objects, origin, direction, farthest, OBJECTS_RAY_ALL, &hit, 1);
+	}
 	if (hits > 0)
 	{
 		instance = hit.instance;
@@ -901,7 +909,8 @@ static void update_look_pick(potop_t *potop, int pixel_width, int pixel_height)
 		{
 			SDL_snprintf(drawn, sizeof(drawn), "LOD %d: %d of %d triangles", level, triangles, finest);
 		}
-		SDL_snprintf(text, sizeof(text), "%s (model %s) #%u, %.1f m, %s", type->name, type->model_path, object->id, (double)hit.distance, drawn);
+		SDL_snprintf(text, sizeof(text), "%s (model %s) #%u, %.1f m, %s%s", type->name, type->model_path, object->id, (double)hit.distance, drawn,
+			is_drawn ? "" : ", NOT DRAWN from here (too far, or hidden)");
 	}
 	else
 	{
