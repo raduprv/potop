@@ -60,7 +60,7 @@
 #define FADE_FROM_METERS 76.0f
 #define CLUMPS_FROM_METERS 68.0f
 #define CLUMPS_FADE_METERS 220.0f
-// (radians, in a gale: less than half of what the blades of grass.c do)
+// (radians, in a gale)
 #define GALE_BOW 0.4f
 
 #define MODE_BEGIN 1
@@ -256,7 +256,7 @@ typedef struct
 	int32_t control[4];                    // mode, the clumps' first shape, draws, the arid ground's first shape (up to the clumps')
 } cull_uniforms_t;
 
-// scatter_test.vert's block: the blades' (grass.vert)
+// scatter_test.vert's block
 typedef struct
 {
 	float wind[4];
@@ -915,7 +915,8 @@ static bool make_pipelines(scatter_test_t *scatter)
 	scatter->cull_pipeline = gpu_load_compute("scatter_test.comp", &layout);
 	SDL_zero(info);
 	info.vertex_shader = gpu_load_shader("scatter_test.vert", 0, 0, 2);
-	// (as the blades': grass.c)
+	// (where the card has rays, the one whose local lights cast shadows by
+	// them: lights.glsl's LIGHT_SHADOWS; the plain one if it was not built)
 	info.fragment_shader = gpu_rays_available() ? gpu_load_shader("grass.frag.shadows", 3, LIGHTS_STORAGE_BUFFERS, 1) : NULL;
 	if (info.fragment_shader == NULL)
 	{
@@ -1052,7 +1053,7 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 	SDL_free(mesh.indices);
 	if (!made)
 	{
-		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "The trial scatter: its shaders or buffers are not there; the old grass instead");
+		SDL_LogError(SDL_LOG_CATEGORY_RENDER, "The trial scatter: its shaders or buffers are not there; no grass");
 		scatter_test_stop(scatter);
 	}
 	return made;
@@ -1183,7 +1184,7 @@ static uint32_t gather_groups(scatter_test_t *scatter, const frustum_t *frustum,
 // This frame's, from the gathering to the steps
 static cull_uniforms_t begun;
 
-static void dispatch(const scatter_test_t *scatter, const grass_world_t *world, cull_uniforms_t *uniforms, int mode, uint32_t groups)
+static void dispatch(const scatter_test_t *scatter, const scatter_world_t *world, cull_uniforms_t *uniforms, int mode, uint32_t groups)
 {
 	// (what is not there: anything stands in, not read, as the blades' scatter has it)
 	gpu_sampled_texture_t samplers[6] =
@@ -1218,7 +1219,7 @@ static void dispatch(const scatter_test_t *scatter, const grass_world_t *world, 
 }
 
 void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
-	const grass_world_t *world, bool stones)
+	const scatter_world_t *world, bool stones)
 {
 	cull_uniforms_t uniforms;
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
@@ -1283,7 +1284,7 @@ void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const
 	scatter->group_count = group_count;
 }
 
-void scatter_test_step(scatter_test_t *scatter, const grass_world_t *world, scatter_step_t step)
+void scatter_test_step(scatter_test_t *scatter, const scatter_world_t *world, scatter_step_t step)
 {
 	const uint32_t draw_groups = (DRAW_COUNT + CULL_THREADS - 1) / CULL_THREADS;
 
@@ -1322,7 +1323,7 @@ void scatter_test_step(scatter_test_t *scatter, const grass_world_t *world, scat
 }
 
 void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const camera_t *camera, uint32_t scene_height,
-	const render_settings_t *render, const grass_world_t *world)
+	const render_settings_t *render, const scatter_world_t *world)
 {
 	draw_uniforms_t uniforms;
 

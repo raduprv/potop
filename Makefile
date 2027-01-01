@@ -142,7 +142,7 @@ endif
 all: $(TARGET) $(EDITOR)
 
 # The compute shaders with subgroup variants (Vulkan 1.1: SPIR-V 1.3)
-SUBGROUP_SHADERS = grass.comp objects_cull.comp
+SUBGROUP_SHADERS = objects_cull.comp
 SUBGROUP_BINARIES = $(SUBGROUP_SHADERS:%=data/shaders/spirv/%.subgroups.spv)
 
 # The objects' fragment shaders a second time, reading their materials'

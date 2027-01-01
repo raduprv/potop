@@ -115,7 +115,6 @@
 #include "senses.h"
 #include "aurora.h"
 #include "rain.h"
-#include "grass.h"
 #include "ground_overlay.h"
 #include "waterfalls.h"
 #include "weapons.h"

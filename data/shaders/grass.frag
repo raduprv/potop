@@ -8,11 +8,11 @@
 #include "common.glsl"
 #include "scene.glsl"
 
-// A blade of grass (grass.vert): lit as the terrain is (the sun through the
+// A blade of grass (scatter_test.vert): lit as the terrain is (the sun through the
 // shadow maps, looked up here, a pixel at a time: a blade all lit or all
 // in the shade by one lookup of the scatter's jumped as the shadows' edges
 // went over it, now that they follow the sun all the time; the clouds'
-// shadows, once a blade by the scatter: grass.comp; the sky and the
+// shadows, once a blade by the scatter: scatter_test.comp; the sky and the
 // ground around, the lamps), and besides: the sun through the blade from behind (thin, it lets
 // light through), a sheen along it, darker in its own shade low down, wet
 // in the rain; into the haze and under the water as everything.
@@ -34,10 +34,10 @@ layout(set = TEXTURE_SET, binding = 2) uniform sampler2D variation_texture;   //
 layout(location = 0) centroid in vec3 world_position;
 layout(location = 1) centroid in vec3 world_normal;
 layout(location = 2) centroid in vec3 albedo;
-layout(location = 3) centroid in float sunlit;            // grass.vert's: what the clouds leave of the sun (a blade's)
-layout(location = 4) centroid in float haze;             // grass.vert's haze_amount
+layout(location = 3) centroid in float sunlit;            // scatter_test.vert's: what the clouds leave of the sun (a blade's)
+layout(location = 4) centroid in float haze;             // scatter_test.vert's haze_amount
 layout(location = 5) centroid in float along;
-layout(location = 6) centroid in float sky_light;         // grass.vert's: the sky seen
+layout(location = 6) centroid in float sky_light;         // scatter_test.vert's: the sky seen
 
 layout(location = 0) out vec4 fragment_color;
 #include "scene_depth.glsl"

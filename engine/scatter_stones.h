@@ -27,7 +27,6 @@
 
 #include "camera.h"
 #include "gpu.h"
-#include "grass.h"
 #include "scatter_test.h"
 #include "settings.h"
 #include "terrain.h"
@@ -74,12 +73,12 @@ int scatter_stones_lying(const terrain_t *terrain, scatter_look_t look, float x,
 // Lays the tiles that are missing (a few a frame) and gathers those in view,
 // before the scene's pass; the card chooses in steps, as scatter_test.h's. look: the grass's
 void scatter_stones_prepare(scatter_stones_t *stones, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
-	const grass_world_t *world, scatter_look_t look);
+	const scatter_world_t *world, scatter_look_t look);
 
-void scatter_stones_step(scatter_stones_t *stones, const grass_world_t *world, scatter_step_t step);
+void scatter_stones_step(scatter_stones_t *stones, const scatter_world_t *world, scatter_step_t step);
 
 // Draws them, in the scene's pass (its block pushed)
-void scatter_stones_draw(scatter_stones_t *stones, gpu_render_pass_t *pass, const grass_world_t *world);
+void scatter_stones_draw(scatter_stones_t *stones, gpu_render_pass_t *pass, const scatter_world_t *world);
 
 // The shade under them, over the terrain drawn
 void scatter_stones_draw_shade(scatter_stones_t *stones, gpu_render_pass_t *pass);

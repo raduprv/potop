@@ -30,10 +30,8 @@
 #include "ground_footprints.h"
 #include "fog.h"
 #include "gpu_timer.h"
-#include "grass.h"
 #include "scatter_stones.h"
 #include "scatter_test.h"
-#include "grass_mask.h"
 #include "terrain_sketch.h"
 #include "ground_items.h"
 #include "ground_overlay.h"
@@ -89,7 +87,7 @@ enum
 	WORLD_SKIP_PLANTS,             // the plants' models
 	WORLD_SKIP_PLANT_LIGHT,        // the plants' lighting alone: drawn and cut out, but only their depth (they show as holes)
 	WORLD_SKIP_IMPOSTORS,          // far things drawn as pictures of themselves
-	WORLD_SKIP_GRASS,              // the blades (their scattering too)
+	WORLD_SKIP_GRASS,              // the grass
 	WORLD_SKIP_ACTORS,
 	WORLD_SKIP_TERRAIN,
 	WORLD_SKIP_SKY,
@@ -274,11 +272,9 @@ typedef struct
 	double rock_cost_results[13];
 	bool rays_started;                 // the rays' scene and that window turned on once, where the card has rays (the first frame)
 	ambient_occlusion_t ambient_occlusion; // the small scale ambient occlusion from the scene's depth (ambient_occlusion.h)
-	grass_t grass;                 // blades made on the GPU every frame (grass.h)
-	scatter_test_t scatter_test;   // the new scatter's trial (scatter_test.h)
+	scatter_test_t scatter_test;   // the grass (scatter_test.h) (scatter_test.h)
 	scatter_stones_t scatter_stones; // the small stones lying about, a trial too (scatter_stones.h)
 	bool scatters_apart;           // the card chooses the two's one after the other, not side by side (console: scatter_beside)
-	grass_mask_t grass_mask;       // where they thin away round the things that stand (grass_mask.h)
 	ground_overlay_t ground_overlay; // snow on the ground (ground_overlay.h)
 	water_ice_t ice;               // the ice on the water (water_ice.h)
 	int frames_since_load;         // the first frames after a map was loaded: their times logged (what the GPU took up)
@@ -419,7 +415,7 @@ typedef struct
 	float far_shadow_center_x;
 	float far_shadow_center_z;
 	float far_shadow_half_side;
-	// The editor's layers: the water, the actors, the grass blades not drawn
+	// The editor's layers: the water, the actors, the grass not drawn
 	// (all of them go on, only unseen)
 	bool water_hidden;
 	bool actors_hidden;
@@ -619,7 +615,6 @@ enum
 	WORLD_HUNT_FAR_SHADOW,         // the far shadow map: neither drawn nor used
 	WORLD_HUNT_NEAR_SHADOW,        // the near one
 	WORLD_HUNT_CLOUD_WORK,         // the clouds' dome's passes and their shadow map's rows (the dome stays as it was)
-	WORLD_HUNT_GRASS_SCATTER,      // the blades scattered again each frame (they stay as they were)
 	WORLD_HUNT_OBJECTS_CULL,       // the camera's objects culled each frame (drawn from the last cull: objects.h, cull_held)
 	WORLD_HUNT_COUNT
 };

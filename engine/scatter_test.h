@@ -1,8 +1,7 @@
-// A trial of the new scatter: tufts of grass made of triangles alone, no
-// texture, nothing cut out, wherever the ground shows grass, in place of
-// the blades of grass.h. On from the start; the console's scatter_test
-// tells which look it has, or puts the old blades back (off). Nothing of it
-// saved.
+// The grass: tufts made of triangles alone, no texture, nothing cut out,
+// wherever the ground shows grass. On from the start; the console's
+// scatter_test tells which look it has, or turns it off (the bare ground's
+// texture). Nothing of it saved.
 //
 // The tufts stand on tiles of the ground (SCATTER_TEST_TILE_METERS a side)
 // round the eye, out to SCATTER_TEST_REACH_METERS: a tile is laid once, on
@@ -12,8 +11,7 @@
 // tiles in view are gathered here, of a far one only as many tufts as can
 // show there; the card (scatter_test.comp) looks at those one by one,
 // chooses each one's level and writes it into its shape's list, drawn by
-// one indirect draw a list. Lit as the blades are (grass.frag). They cast
-// no shadows, as the blades. Past them, out to
+// one indirect draw a list. Lit by grass.frag. They cast no shadows. Past them, out to
 // SCATTER_TEST_CLUMP_REACH_METERS, clumps: a mesh of a dozen wide blades for
 // all the tufts of some two square meters, colored as the ground there
 // (scatter_meadow), on larger tiles, laid and chosen the same way.
@@ -31,7 +29,6 @@
 
 #include "camera.h"
 #include "gpu.h"
-#include "grass.h"
 #include "scatter_ground.h"
 #include "settings.h"
 #include "terrain.h"
@@ -96,12 +93,12 @@ void scatter_test_forget(scatter_test_t *scatter);
 // card chooses this frame's tufts (scatter_test_step, every step in order). stones: the scattered stones are there
 // (scatter_stones.h): no tufts on them
 void scatter_test_prepare(scatter_test_t *scatter, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
-	const grass_world_t *world, bool stones);
+	const scatter_world_t *world, bool stones);
 
-void scatter_test_step(scatter_test_t *scatter, const grass_world_t *world, scatter_step_t step);
+void scatter_test_step(scatter_test_t *scatter, const scatter_world_t *world, scatter_step_t step);
 
 // Draws them, in the scene's pass (its block pushed), scene_height pixels high
 void scatter_test_draw(scatter_test_t *scatter, gpu_render_pass_t *pass, const camera_t *camera, uint32_t scene_height,
-	const render_settings_t *render, const grass_world_t *world);
+	const render_settings_t *render, const scatter_world_t *world);
 
 #endif

@@ -174,7 +174,6 @@ typedef struct
 	bool water_reflections;       // the water mirrors the land and the trees (on screen) and the volumetric clouds; off: the sky alone
 	bool puddles;                 // the ground holds puddles after rain (and the thin water on it): flat, dark, mirroring the scene (puddles.h)
 	bool water_reflections_half_size; // the reflections marched for a quarter of the pixels, apart (faster, a little softer)
-	float water_mirror_grass;     // in that mirror, which has no blades, the ground's grass takes the blades' color times this (0: left as the ground's)
 	bool water_mirror_impostors;  // in that mirror, whatever has an impostor is drawn as it, however near
 	bool water_mirror;            // the big water mirrors the scene drawn again for it, from under its plane (water_mirror.h); other water, and all of it with this off, what the march finds on the screen
 	float water_choppiness;       // how steep the small ripples over the waves are (0: a mirror between the waves)
@@ -662,45 +661,8 @@ typedef struct
 	// What lies wholly under the water is not drawn farther than this from
 	// the eye (m): the water hides it there (0: drawn at any distance)
 	float underwater_hide_meters;
-	// Grass blades made on the GPU (grass.h): out to grass_distance_meters
-	// from the eye; grass_density blades a square meter near the eye
-	// (farther they thin out, wider); their height and width (meters, give
-	// or take); the ground's grass color times grass_tint; the share of
-	// dry, yellowed blades
+	// The grass (scatter_test.h)
 	bool grass;
-	bool grass_mask;
-	// Leaving out what decides whether a blade is there, to find what thins
-	// it (a sum): 1 the pyramid's (what the frame before drew), 2 the ground
-	// (material, snow: all of it grass), 4 the mask (and the no grass bit),
-	// 8 the thinning by distance (every blade kept, whole), 16 the water
-	float grass_distance_meters;
-	float grass_density;
-	// Nearest the eye grass_near_density times as dense, back to
-	// grass_density by grass_near_meters; past the full disc (grass_full_meters)
-	// the share kept falls with the distance to the power grass_falloff (2:
-	// as the blades widen, covering the ground alike; more: sparser far)
-	float grass_near_density;
-	float grass_near_meters;
-	float grass_falloff;
-	float grass_height_meters;
-	float grass_width_meters;
-	float grass_tint[3];
-	float grass_dry_share;
-	// Past grass_coarse_meters (0: nowhere) a blade is one triangle,
-	// grass_coarse_width times as wide (cheaper: its segments are not seen)
-	float grass_coarse_meters;
-	float grass_coarse_width;
-	// The far grass: the full disc out to grass_full_meters at most (a
-	// quarter of the grass's distance, no more than this: past it the
-	// blades thin out, so a wider disc is denser far off, and costs more
-	// blades); how much of their widening the thinned out blades keep
-	// (grass_far_width: 1 all of it, covering the ground alike; less:
-	// narrower, the ground showing between them); and how much taller they
-	// grow with the distance (grass_far_height: the power of the distance
-	// over the full disc's; 0 not at all)
-	float grass_full_meters;
-	float grass_far_width;
-	float grass_far_height;
 	// The particle effects buildings carry (a forge's fire, a chimney's
 	// smoke: object_effects.h) play within this many meters of the eye (0:
 	// nowhere)

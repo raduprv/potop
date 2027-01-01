@@ -2507,7 +2507,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		if (has_first && SDL_strcmp(first, "off") == 0)
 		{
 			scatter_test_stop(&potop->world.scatter_test);
-			SDL_Log("The trial scatter is off: the old grass");
+			SDL_Log("The grass is off");
 		}
 		else if (look == SCATTER_LOOK_COUNT)
 		{
@@ -2515,7 +2515,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		}
 		else if (scatter_test_start(&potop->world.scatter_test, look))
 		{
-			SDL_Log("The trial scatter: %s", has_first ? first : "green");
+			SDL_Log("The grass: %s", has_first ? first : "green");
 		}
 	}
 	else if (SDL_strcmp(command, "rock_cost") == 0)

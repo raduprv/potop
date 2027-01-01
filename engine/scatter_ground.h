@@ -8,7 +8,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "gpu.h"
 #include "math3d.h"
+#include "scene_uniforms.h"
 #include "terrain.h"
 
 // The card's steps of choosing a frame's: each waits for the one before.
@@ -22,6 +24,24 @@ typedef enum
 	SCATTER_STEP_COPY,                     // copied to where the draws read them
 	SCATTER_STEP_COUNT
 } scatter_step_t;
+
+// What the scatters need of the world, as the renderers have it
+typedef struct
+{
+	gpu_texture_t *water_texture;         // RG32F (water_gpu_depth_texture)
+	gpu_texture_t *overlay_texture;       // R16F: snow (ground_overlay.h; NULL: none)
+	gpu_texture_t *variation_texture;
+	gpu_texture_t *cloud_shadow_texture;  // NULL: the variation texture stands in
+	gpu_texture_t *sky_occlusion_texture; // the sky's light on the ground (sky_occlusion.h; NULL: none)
+	gpu_texture_t *sky_layers_texture;    // its layers, the light the land round sends back (NULL with it)
+	int map_size;                          // cells per side
+	float cell_size_meters;
+	float max_height_meters;
+	const float *wind_uniform;             // objects_t.wind_uniform (8 floats: the plants' wind)
+	const scene_uniforms_t *scene;
+	gpu_texture_t *far_shadow_texture;
+	gpu_texture_t *near_shadow_texture;   // (none: the far one)
+} scatter_world_t;
 
 // A spot's own number, the same every time (never 0): what chance starts from there
 uint32_t scatter_spot_hash(int32_t x, int32_t y);

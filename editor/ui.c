@@ -1556,7 +1556,7 @@ static void tool_bar(ui_t *ui, const ui_view_t *view)
 	{
 		static const char *const layer_names[UI_LAYER_COUNT] = { "Grass", "Plants", "Trees", "Rocks", "Buildings", "Water", "Actors" };
 		static const char *const layer_tips[UI_LAYER_COUNT] = {
-			"The grass blades shown or hidden",
+			"The grass shown or hidden",
 			"Bushes, flowers, grass tufts, crops, cacti, dead wood shown or hidden",
 			"The trees shown or hidden",
 			"The rocks shown or hidden",
@@ -2244,7 +2244,7 @@ static void world_window(ui_t *ui, const ui_view_t *view)
 				const char *tooltip;
 			} offs[] =
 			{
-				{ "This map: no grass", "objects.grass", "false", "The grass blades never made on this map (a desert, ice): their cost saved" },
+				{ "This map: no grass", "objects.grass", "false", "The grass never made on this map (a desert, ice): their cost saved" },
 				{ "This map: no fog", "render.fog_mode", "0", "No fog on this map, at any hour" },
 				{ "This map: no fireflies", "render.fireflies", "0", "No fireflies on this map's nights" },
 				{ "This map: no puddles", "render.puddles", "false", "No puddles after rain on this map" },

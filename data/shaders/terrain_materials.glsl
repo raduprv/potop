@@ -1,5 +1,5 @@
 // Which material the ground shows where: the terrain draws it
-// (terrain.frag), the grass grows where it shows grass (grass.comp). One
+// (terrain.frag), the grass grows where it shows grass (scatter_test.c). One
 // code for both, or the blades grow on bare clay and miss the grass.
 //
 // Wants constants.glsl (MATERIAL_*), value_noise() and a block with

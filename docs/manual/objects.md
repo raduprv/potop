@@ -160,39 +160,15 @@ rule above holds. It is for what the general rule gets wrong, found by
 eye: a rock formation of 300 thousand triangles whose levels cannot be
 told apart, kept whole far too long. The Alt look tells the level drawn.
 
-Grass (`grass.c`, `grass.comp`, `grass.vert`, `grass.frag`): blades made
-on the GPU every frame around the eye, nothing stored, on the ground the
-terrain shows as grass (the material map's cells, less under the snow). A compute shader looks at the spots of
-a grid fixed to the world (so the blades stay put when the eye moves),
-fine near the eye and coarser ring after ring farther out (each twice as
-far, looking at every second spot of the ring inside it), the blades
-thinning with the square of the distance and growing wider (each blade has
-a threshold of its own and shrinks into the ground as the share kept there
-nears it: they go and come back one by one, never a ring at once; the
-blades of the coarser grids have the lower thresholds, so a ring's edge
-changes nothing), so about as many show on the screen near or far
-and the work grows only with the logarithm of the distance; they sink
-into the ground over the last fifth of the distance. It keeps those in
-view and writes them, with the indirect draw's arguments; the vertex
-shader makes each blade from nothing, a strip of seven vertices up a bowed
-curve: leaning a little its own way, with the wind (the plants' wind and
-gusts, the trees' own, plus a sway of its own) and laid down the way the
-water flows over it (the more, the faster and deeper; drowned deeper than
-itself by 40 cm, it is gone), staying down and muddy in the silt the water
-left. Its color is the ground's grass texture under it, with the terrain's
-variation, darker at its foot and wet, a little yellow at the tip, some
-blades dry. It is lit as the terrain is, the sun shining through it from
-behind; it takes the shadows and casts none. The settings (Grass, in the
-objects' tab; `[objects]` in settings.ini): `grass` (on), `grass_distance_meters`
-(50: how far from the eye), `grass_density` (550 blades a square meter near
-the eye; below some 300 it looks thin), `grass_near_density` (2: nearest the eye
-that many times as dense, back to `grass_density` by `grass_near_meters`, 1),
-`grass_falloff` (3: past the full disc, 6 to 20 m off, the share kept falls
-with the distance to this power; 2 keeps the ground covered alike as the blades widen,
-more is sparser far away), `grass_height_meters` (0.3), `grass_width_meters` (0.018),
-`grass_tint` (multiplies the ground's color) and `grass_dry_share` (0.12).
-The grass objects (the `tuft`s of objects.ini) are still planted as they
-were: drop their `spawn_per_hectare` to leave the meadows to the blades.
+Grass (`scatter_test.c`, `scatter_test.comp`, `scatter_test.vert`,
+`grass.frag`): tufts made of triangles alone, on the ground the terrain
+shows as grass, over earth with patches of turf. They stand on tiles of 8
+meters laid round the eye as it moves, out to 96 meters, always the same
+for the same spot of the map; past them, out to 288 meters, clumps, a mesh
+for all the tufts of some two square meters. Every frame a compute shader
+chooses those in view and their levels of detail. They bow in the wind,
+take the shadows and cast none. `grass` in `[objects]` of settings.ini (the
+objects' tab) turns it off; the console's `scatter_test` changes its look.
 
 The plants (`potop_plant`'s, `.pobj` version 3 with `OBJECT_FILE_PLANT`)
 have shaders of their own (`plant.vert`, `plant.frag`, `plant_shadow_packed.vert`,

@@ -900,7 +900,7 @@ static bool make_pipelines(scatter_stones_t *stones)
 	stones->cull_pipeline = gpu_load_compute("scatter_stones.comp", &layout);
 	SDL_zero(info);
 	info.vertex_shader = gpu_load_shader("scatter_stones.vert", 0, 0, 1);
-	// (as the blades': grass.c)
+	// (as the grass's: scatter_test.c)
 	info.fragment_shader = gpu_rays_available() ? gpu_load_shader("scatter_stones.frag.shadows", 5, LIGHTS_STORAGE_BUFFERS, 1) : NULL;
 	if (info.fragment_shader == NULL)
 	{
@@ -1200,7 +1200,7 @@ static uint32_t gather_groups(scatter_stones_t *stones, const frustum_t *frustum
 // This frame's, from the gathering to the steps
 static cull_uniforms_t begun;
 
-static void dispatch(const scatter_stones_t *stones, const grass_world_t *world, cull_uniforms_t *uniforms, int mode, uint32_t groups)
+static void dispatch(const scatter_stones_t *stones, const scatter_world_t *world, cull_uniforms_t *uniforms, int mode, uint32_t groups)
 {
 	// (what is not there: anything stands in, not read)
 	gpu_sampled_texture_t samplers[6] =
@@ -1235,7 +1235,7 @@ static void dispatch(const scatter_stones_t *stones, const grass_world_t *world,
 }
 
 void scatter_stones_prepare(scatter_stones_t *stones, const camera_t *camera, const terrain_t *terrain, const render_settings_t *render,
-	const grass_world_t *world, scatter_look_t look)
+	const scatter_world_t *world, scatter_look_t look)
 {
 	cull_uniforms_t uniforms;
 	frustum_t frustum = frustum_from_matrix(camera->view_projection);
@@ -1286,7 +1286,7 @@ void scatter_stones_prepare(scatter_stones_t *stones, const camera_t *camera, co
 	stones->group_count = group_count;
 }
 
-void scatter_stones_step(scatter_stones_t *stones, const grass_world_t *world, scatter_step_t step)
+void scatter_stones_step(scatter_stones_t *stones, const scatter_world_t *world, scatter_step_t step)
 {
 	const uint32_t draw_groups = (DRAW_COUNT + CULL_THREADS - 1) / CULL_THREADS;
 
@@ -1332,7 +1332,7 @@ static void bind_shapes(const scatter_stones_t *stones, gpu_render_pass_t *pass)
 	gpu_pass_index_buffer(pass, stones->index_buffer, SDL_GPU_INDEXELEMENTSIZE_32BIT);
 }
 
-void scatter_stones_draw(scatter_stones_t *stones, gpu_render_pass_t *pass, const grass_world_t *world)
+void scatter_stones_draw(scatter_stones_t *stones, gpu_render_pass_t *pass, const scatter_world_t *world)
 {
 	gpu_sampled_texture_t fragment_samplers[5] =
 	{

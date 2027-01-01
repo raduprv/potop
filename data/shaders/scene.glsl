@@ -109,7 +109,7 @@ vec3 ground_bounce_color(float sunlit)
 	return GROUND_ALBEDO * (sky_color + sun_color * (shadow_soft.z * sunlit));
 }
 
-// How much a gust bows the grass at spot now (0..1: grass.vert's)
+// How much a gust bows the grass at spot now (0..1: scatter_test.vert's)
 float gust_sheen_at(vec2 spot)
 {
 	if (scene_wind.z <= 0.0)

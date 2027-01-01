@@ -86,8 +86,6 @@ typedef struct
 	int32_t padding[3];
 	float macro_averages[MATERIAL_COUNT][4];   // each material's macro texture's average (rgb as the texture holds it; a: its luminance)
 	float grass_green[4];                      // rock_weathering's green: the grass's own texture's average, linear, times 0.8; w: 1 puddles (puddles.glsl)
-	float mirror_grass[4];                     // the water's mirror: the ground's color where it is grass times rgb; w: 1 there is grass on it
-	float mirror_grass_dry[4];                 // ...plus rgb
 	float road_window[4];                      // the roads' texture's (road_texture.h)
 	float scatter_ground[4];                   // x: the trial scatter's look + 1 (scatter_test.h; 0: none)
 } terrain_fragment_uniforms_t;
@@ -1969,8 +1967,6 @@ void terrain_renderer_draw(terrain_renderer_t *renderer, gpu_render_pass_t *pass
 		}
 	}
 	fragment.grass_green[3] = settings->puddles ? 1.0f : 0.0f;
-	SDL_memcpy(fragment.mirror_grass, renderer->mirror_grass, sizeof(fragment.mirror_grass));
-	SDL_memcpy(fragment.mirror_grass_dry, renderer->mirror_grass_dry, sizeof(fragment.mirror_grass_dry));
 	SDL_memcpy(fragment.road_window, renderer->roads.window, sizeof(fragment.road_window));
 	fragment.scatter_ground[0] = (float)renderer->scatter_look;
 	fragment.brush_line[0] = brush->start_x;

@@ -3,9 +3,9 @@
 #include "common.glsl"
 #include "scene.glsl"
 
-// A tuft of the trial scatter (scatter_test.h): its shape's vertex, turned,
-// sized, widened where they are thinned out, bowed by the wind as the
-// blades are (grass.vert). Shaded by grass.frag: its outputs are grass.vert's
+// A tuft of grass (scatter_test.h): its shape's vertex, turned, sized,
+// widened where they are thinned out, bowed by the wind. Shaded by
+// grass.frag
 
 layout(location = 0) in vec3 vertex_center;       // the middle of the blade there
 layout(location = 1) in vec4 vertex_normal;

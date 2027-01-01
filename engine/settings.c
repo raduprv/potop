@@ -117,7 +117,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "water_reflections_half_size", SETTING_BOOL, render.water_reflections_half_size),
 	FIELD("render", "water_mirror", SETTING_BOOL, render.water_mirror),
 	FIELD("render", "water_mirror_impostors", SETTING_BOOL, render.water_mirror_impostors),
-	FIELD("render", "water_mirror_grass", SETTING_FLOAT, render.water_mirror_grass),
 	FIELD("render", "puddles", SETTING_BOOL, render.puddles),
 	FIELD("render", "water_refraction", SETTING_FLOAT, render.water_refraction),
 	FIELD("render", "water_choppiness", SETTING_FLOAT, render.water_choppiness),
@@ -350,22 +349,7 @@ static const setting_field_t setting_fields[] =
 	FIELD("objects", "occlusion_shrink", SETTING_FLOAT, objects.occlusion_shrink),
 	FIELD("objects", "underwater_hide_meters", SETTING_FLOAT, objects.underwater_hide_meters),
 	FIELD("objects", "grass", SETTING_BOOL, objects.grass),
-	FIELD("objects", "grass_mask", SETTING_BOOL, objects.grass_mask),
-	FIELD("objects", "grass_distance_meters", SETTING_FLOAT, objects.grass_distance_meters),
-	FIELD("objects", "grass_density", SETTING_FLOAT, objects.grass_density),
-	FIELD("objects", "grass_near_density", SETTING_FLOAT, objects.grass_near_density),
-	FIELD("objects", "grass_near_meters", SETTING_FLOAT, objects.grass_near_meters),
-	FIELD("objects", "grass_falloff", SETTING_FLOAT, objects.grass_falloff),
-	FIELD("objects", "grass_height_meters", SETTING_FLOAT, objects.grass_height_meters),
-	FIELD("objects", "grass_width_meters", SETTING_FLOAT, objects.grass_width_meters),
-	FIELD("objects", "grass_tint", SETTING_COLOR, objects.grass_tint),
-	FIELD("objects", "grass_dry_share", SETTING_FLOAT, objects.grass_dry_share),
-	FIELD("objects", "grass_coarse_meters", SETTING_FLOAT, objects.grass_coarse_meters),
 	FIELD("objects", "effects_meters", SETTING_FLOAT, objects.effects_meters),
-	FIELD("objects", "grass_coarse_width", SETTING_FLOAT, objects.grass_coarse_width),
-	FIELD("objects", "grass_full_meters", SETTING_FLOAT, objects.grass_full_meters),
-	FIELD("objects", "grass_far_width", SETTING_FLOAT, objects.grass_far_width),
-	FIELD("objects", "grass_far_height", SETTING_FLOAT, objects.grass_far_height),
 	FIELD("objects", "brush_fill_seconds", SETTING_FLOAT, objects.brush_fill_seconds),
 
 	FIELD("physics", "enabled", SETTING_BOOL, physics.enabled),
@@ -576,7 +560,6 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.water_reflections_half_size = false;
 	settings->render.water_mirror = false;
 	settings->render.water_mirror_impostors = false;
-	settings->render.water_mirror_grass = 0.75f;
 	settings->render.puddles = true;
 	settings->render.gpu_subgroups = true;
 	// (tried in a wood: the same picture, 2 to 3% slower: the second pass of the vertices costs more than the lighting saved)
@@ -657,24 +640,7 @@ void settings_set_defaults(settings_t *settings)
 	settings->objects.occlusion_shrink = 0.3f;
 	settings->objects.underwater_hide_meters = 20.0f;
 	settings->objects.grass = true;
-	settings->objects.grass_mask = true;
-	settings->objects.grass_distance_meters = 50.0f;
-	settings->objects.grass_density = 550.0f;
-	settings->objects.grass_near_density = 2.0f;
-	settings->objects.grass_near_meters = 1.0f;
-	settings->objects.grass_falloff = 3.0f;
-	settings->objects.grass_height_meters = 0.3f;
-	settings->objects.grass_width_meters = 0.018f;
-	settings->objects.grass_tint[0] = 1.0f;
-	settings->objects.grass_tint[1] = 1.0f;
-	settings->objects.grass_tint[2] = 1.0f;
-	settings->objects.grass_dry_share = 0.12f;
-	settings->objects.grass_coarse_meters = 18.0f;
 	settings->objects.effects_meters = 150.0f;
-	settings->objects.grass_coarse_width = 1.3f;
-	settings->objects.grass_full_meters = 20.0f;
-	settings->objects.grass_far_width = 1.0f;
-	settings->objects.grass_far_height = 0.0f;
 	settings->objects.brush_fill_seconds = 0.6f;
 	settings->render.render_scale = 1.0f;
 	settings->render.taa = true;
@@ -1094,8 +1060,6 @@ static bool is_cost(const char *full_key)
 {
 	static const char *const costs[] =
 	{
-		"objects.grass_distance_meters", "objects.grass_density", "objects.grass_near_density", "objects.grass_near_meters",
-		"objects.grass_full_meters",
 		"objects.draw_distance_scale", "camera.view_distance_meters", "render.fog_mode", "render.fog_quality", "render.fireflies",
 	};
 
