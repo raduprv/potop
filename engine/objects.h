@@ -1337,7 +1337,8 @@ void objects_draw_occlusion_debug(objects_t *objects, gpu_render_pass_t *pass, f
 // The models' textures brought to what is drawn near (object_model.h's
 // streaming): every frame, outside one. Each model's textures are wanted by
 // how far its nearest object in view is (whole within texture_full_meters,
-// a level less each doubling), whole while a picture of it waits to be
+// a level less each doubling; farther for the rocks whose far levels of
+// detail have less of the texture a meter), whole while a picture of it waits to be
 // baked; one texture at a time is changed, and every model pointed at the
 // new one
 void objects_stream_textures(objects_t *objects);

@@ -94,6 +94,11 @@ typedef struct
 	// (their first indices; else the material's own index_offset)
 	bool lod_meshes;
 	int lod_index_offset[3];
+	// The least scale any of those meshes has its textures at, of the
+	// material's own mesh's (1: the same; a baked rock's far levels have
+	// places of their own on its texture, smaller ones: tools/rock_bake.c).
+	// The textures' streaming leaves out less for it
+	float lod_texture_scale;
 	// A plant's (object_format.h, OBJECT_FILE_PLANT): drawn with the plants'
 	// shaders
 	bool plant;

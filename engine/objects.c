@@ -1631,7 +1631,6 @@ void objects_stream_textures(objects_t *objects)
 		{
 			const object_model_t *model = &objects->models[m];
 			float distance = measured && m < objects->model_distance_capacity ? objects->model_distance[m] : 0.0f;
-			uint32_t left_out = 0;
 
 			// (the loose ones are in no cell: taken for near; so is one a
 			// picture waits for)
@@ -1649,13 +1648,13 @@ void objects_stream_textures(objects_t *objects)
 			{
 				continue;
 			}
-			if (distance > full)
-			{
-				left_out = (uint32_t)SDL_min(SDL_floorf(SDL_log(distance / full) / SDL_log(2.0f)), 15.0f);
-			}
 			for (int k = 0; k < model->material_count; k++)
 			{
 				const object_material_t *material = &model->materials[k];
+				// (one whose far levels have less of the texture a meter needs
+				// it as large as from nearer by: object_material_t.lod_texture_scale)
+				float as_from = distance * (material->lod_texture_scale > 0.0f ? material->lod_texture_scale : 1.0f);
+				uint32_t left_out = as_from > full ? (uint32_t)SDL_min(SDL_floorf(SDL_logf(as_from / full) / SDL_logf(2.0f)), 15.0f) : 0u;
 
 				object_texture_cache_want(&objects->textures, material->texture, left_out);
 				object_texture_cache_want(&objects->textures, material->normal_texture, left_out);

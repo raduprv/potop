@@ -2146,6 +2146,48 @@ static void sort_foliage_for_test(const object_model_t *model, const object_vert
 	SDL_Log("Model '%s': its leaves sorted the nearest first from %g,%g,%g (a test)", model->name, (double)x, (double)y, (double)z);
 }
 
+// How much of its texture a mesh has for each meter of it (texture
+// coordinates a meter, the average over its surface; 0: none)
+static float mesh_texture_scale(const object_file_vertex_t *vertices, uint32_t vertex_count, const uint32_t *indices, size_t index_count)
+{
+	double surface = 0.0;
+	double texture = 0.0;
+
+	for (size_t i = 0; i + 2 < index_count; i += 3)
+	{
+		const object_file_vertex_t *corners[3];
+		float along[3];
+		float across[3];
+		float u[2];
+		float v[2];
+		vec3_t normal;
+
+		if (indices[i] >= vertex_count || indices[i + 1] >= vertex_count || indices[i + 2] >= vertex_count)
+		{
+			continue;
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			corners[k] = &vertices[indices[i + (size_t)k]];
+		}
+		for (int k = 0; k < 3; k++)
+		{
+			along[k] = corners[1]->position[k] - corners[0]->position[k];
+			across[k] = corners[2]->position[k] - corners[0]->position[k];
+		}
+		for (int k = 0; k < 2; k++)
+		{
+			u[k] = corners[k + 1]->uv[0] - corners[0]->uv[0];
+			v[k] = corners[k + 1]->uv[1] - corners[0]->uv[1];
+		}
+		normal = vec3_make(along[1] * across[2] - along[2] * across[1], along[2] * across[0] - along[0] * across[2],
+			along[0] * across[1] - along[1] * across[0]);
+		surface += (double)SDL_sqrtf(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
+		texture += (double)SDL_fabsf(u[0] * v[1] - u[1] * v[0]);
+	}
+	return surface > 0.0 ? (float)SDL_sqrt(texture / surface) : 0.0f;
+}
+
 static bool load_pobj(object_model_t *model, const char *relative_path, object_texture_cache_t *cache)
 {
 	size_t file_size = 0;
@@ -2467,6 +2509,7 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 		}
 		material->lods = (source->flags & OBJECT_MATERIAL_LODS) != 0;
 		material->lod_meshes = material->lods && (source->flags & OBJECT_MATERIAL_LOD_MESHES) != 0;
+		material->lod_texture_scale = 1.0f;
 		if (material->lod_meshes)
 		{
 			// The levels' own meshes, one after the other after its own
@@ -2483,6 +2526,25 @@ static bool load_pobj(object_model_t *model, const char *relative_path, object_t
 				material->lod_index_offset[k] = (int)next;
 				material->lod_index_count[k] = (int)count;
 				next += count;
+			}
+			// (not the triplanar ones, which have no use for their texture
+			// coordinates, nor the buildings and the plants, whose levels
+			// share the same places on their textures)
+			if (!material->triplanar && !material->aged && plant_vertices == NULL)
+			{
+				float own = mesh_texture_scale(source_vertices, header->vertex_count, &source_indices[material->index_offset], (size_t)material->index_count);
+
+				for (int k = 0; k < 3 && own > 0.0f; k++)
+				{
+					float scale = mesh_texture_scale(source_vertices, header->vertex_count, &source_indices[material->lod_index_offset[k]],
+						(size_t)material->lod_index_count[k]) / own;
+
+					// (0: no such level. No less than an eighth, whatever the file says)
+					if (scale > 0.0f)
+					{
+						material->lod_texture_scale = SDL_min(material->lod_texture_scale, SDL_max(scale, 0.125f));
+					}
+				}
 			}
 		}
 		for (int k = 0; k < 3 && !material->lod_meshes; k++)
