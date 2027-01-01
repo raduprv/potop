@@ -116,7 +116,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "water_reflections", SETTING_BOOL, render.water_reflections),
 	FIELD("render", "water_reflections_half_size", SETTING_BOOL, render.water_reflections_half_size),
 	FIELD("render", "water_mirror", SETTING_BOOL, render.water_mirror),
-	FIELD("render", "water_mirror_impostors", SETTING_BOOL, render.water_mirror_impostors),
 	FIELD("render", "puddles", SETTING_BOOL, render.puddles),
 	FIELD("render", "water_refraction", SETTING_FLOAT, render.water_refraction),
 	FIELD("render", "water_choppiness", SETTING_FLOAT, render.water_choppiness),
@@ -170,7 +169,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "far_shadow_least_meters", SETTING_FLOAT, render.far_shadow_least_meters),
 	FIELD("render", "far_shadow_pinned", SETTING_BOOL, render.far_shadow_pinned),
 	FIELD("render", "far_shadow_draw_seconds", SETTING_FLOAT, render.far_shadow_draw_seconds),
-	FIELD("render", "far_shadow_impostor_meters", SETTING_FLOAT, render.far_shadow_impostor_meters),
 	FIELD("render", "far_shadow_beyond_meters", SETTING_FLOAT, render.far_shadow_beyond_meters),
 	FIELD("render", "actor_shadow_update_seconds", SETTING_FLOAT, render.actor_shadow_update_seconds),
 	FIELD("render", "wreck_shadow_update_seconds", SETTING_FLOAT, render.wreck_shadow_update_seconds),
@@ -259,7 +257,6 @@ static const setting_field_t setting_fields[] =
 	FIELD("render", "shadow_penumbra_quick", SETTING_BOOL, render.shadow_penumbra_quick),
 	FIELD("render", "shadow_penumbra", SETTING_FLOAT, render.shadow_penumbra),
 	FIELD("render", "terrain_shadow_quick", SETTING_BOOL, render.terrain_shadow_quick),
-	FIELD("render", "impostor_shadow_quick", SETTING_BOOL, render.impostor_shadow_quick),
 	FIELD("render", "leaf_shadow_quick", SETTING_BOOL, render.leaf_shadow_quick),
 	FIELD("render", "background_turns", SETTING_BOOL, render.background_turns),
 	FIELD("render", "underwater_visibility_meters", SETTING_FLOAT, render.underwater_visibility_meters),
@@ -330,18 +327,12 @@ static const setting_field_t setting_fields[] =
 	FIELD("objects", "populate", SETTING_BOOL, objects.populate),
 	FIELD("objects", "density_scale", SETTING_FLOAT, objects.density_scale),
 	FIELD("objects", "draw_distance_scale", SETTING_FLOAT, objects.draw_distance_scale),
-	FIELD("objects", "impostors", SETTING_BOOL, objects.impostors),
-	FIELD("objects", "show_impostors", SETTING_BOOL, objects.show_impostors),
 	FIELD("objects", "tiny_boxes_pixels", SETTING_FLOAT, objects.tiny_boxes_pixels),
-	FIELD("objects", "plant_impostors", SETTING_BOOL, objects.plant_impostors),
-	FIELD("objects", "impostor_pixels", SETTING_FLOAT, objects.impostor_pixels),
-	FIELD("objects", "plant_impostor_pixels", SETTING_FLOAT, objects.plant_impostor_pixels),
 	FIELD("objects", "lod", SETTING_BOOL, objects.lod),
 	FIELD("objects", "lod_distance_scale", SETTING_FLOAT, objects.lod_distance_scale),
 	FIELD("objects", "lod_foliage_kept", SETTING_FLOAT, objects.lod_foliage_kept),
 	FIELD("objects", "leaves_prepass", SETTING_BOOL, objects.leaves_prepass),
 	FIELD("objects", "leaves_before_bark", SETTING_BOOL, objects.leaves_before_bark),
-	FIELD("objects", "impostor_least_meters", SETTING_FLOAT, objects.impostor_least_meters),
 	FIELD("objects", "lod_full_detail_meters", SETTING_FLOAT, objects.lod_full_detail_meters),
 	FIELD("objects", "prop_lod_pixels", SETTING_FLOAT, objects.prop_lod_pixels),
 	FIELD("objects", "wood_lod_nearer", SETTING_FLOAT, objects.wood_lod_nearer),
@@ -559,7 +550,6 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.water_choppiness = 1.0f;
 	settings->render.water_reflections_half_size = false;
 	settings->render.water_mirror = false;
-	settings->render.water_mirror_impostors = false;
 	settings->render.puddles = true;
 	settings->render.gpu_subgroups = true;
 	// (tried in a wood: the same picture, 2 to 3% slower: the second pass of the vertices costs more than the lighting saved)
@@ -567,7 +557,6 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.shadow_penumbra_quick = false;
 	settings->render.shadow_penumbra = 1.0f;
 	settings->render.terrain_shadow_quick = false;
-	settings->render.impostor_shadow_quick = false;
 	settings->render.leaf_shadow_quick = true;
 	settings->render.background_turns = true;
 	settings->render.water_reflection_meters = 250.0f;
@@ -610,7 +599,6 @@ void settings_set_defaults(settings_t *settings)
 	settings->render.far_shadow_least_meters = 1.5f;
 	settings->render.far_shadow_pinned = true;
 	settings->render.far_shadow_draw_seconds = 2.0f;
-	settings->render.far_shadow_impostor_meters = 0.0f;
 	settings->render.far_shadow_beyond_meters = 50.0f;
 	settings->render.actor_shadow_update_seconds = 0.0f;
 	settings->render.wreck_shadow_update_seconds = 0.1f;
@@ -624,15 +612,10 @@ void settings_set_defaults(settings_t *settings)
 	settings->objects.populate = true;
 	settings->objects.density_scale = 1.0f;
 	settings->objects.draw_distance_scale = 1.0f;
-	settings->objects.impostors = true;
-	settings->objects.plant_impostors = true;
-	settings->objects.impostor_pixels = 64.0f;
-	settings->objects.plant_impostor_pixels = 128.0f;
 	settings->objects.lod = true;
 	settings->objects.lod_distance_scale = 1.0f;
 	settings->objects.lod_foliage_kept = 1.0f;
 	settings->objects.leaves_before_bark = true;
-	settings->objects.impostor_least_meters = 0.0f;
 	settings->objects.lod_full_detail_meters = 0.0f;
 	settings->objects.prop_lod_pixels = 0.5f;
 	settings->objects.wood_lod_nearer = 1.7f;

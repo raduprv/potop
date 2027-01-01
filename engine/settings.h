@@ -174,7 +174,6 @@ typedef struct
 	bool water_reflections;       // the water mirrors the land and the trees (on screen) and the volumetric clouds; off: the sky alone
 	bool puddles;                 // the ground holds puddles after rain (and the thin water on it): flat, dark, mirroring the scene (puddles.h)
 	bool water_reflections_half_size; // the reflections marched for a quarter of the pixels, apart (faster, a little softer)
-	bool water_mirror_impostors;  // in that mirror, whatever has an impostor is drawn as it, however near
 	bool water_mirror;            // the big water mirrors the scene drawn again for it, from under its plane (water_mirror.h); other water, and all of it with this off, what the march finds on the screen
 	float water_choppiness;       // how steep the small ripples over the waves are (0: a mirror between the waves)
 	float water_refraction;       // how far the ripples bend what is seen under the water (with the reflections: the scene's copy); 0: not at all
@@ -347,7 +346,7 @@ typedef struct
 	// and warmth (fractions either way), its weathered patches, runs down the
 	// slope, mended stretches; how much old wood dulls where the sky does not
 	// reach it
-	// The sun through the leaves (plant.frag, impostor.frag). leaf_through:
+	// The sun through the leaves (plant.frag). leaf_through:
 	// how much of it a leaf turned from the sun lets through (a real one
 	// lets through about what it sends back; the crown behind it is what
 	// stops the light, and that is the plants' own shade). The glow seen
@@ -408,9 +407,6 @@ typedef struct
 	// far_shadow_turn_degrees)
 	float far_shadow_draw_seconds;
 	bool far_shadow_pinned;
-	// Its plants as their impostors (two triangles a tree, its picture from
-	// the sun's side) from so far from the eye on; below 0: their meshes
-	float far_shadow_impostor_meters;
 	// What is farther from the eye than its type's draw distance and so
 	// many meters casts no shadow in the far shadow map (the meters: for
 	// the way the eye goes until the map is drawn again; only when it is
@@ -427,7 +423,6 @@ typedef struct
 	// so no frame carries two of them (off: each whenever its clock says)
 	bool background_turns;
 	bool leaf_shadow_quick;       // the leaves' shadow by one comparison of the far map, not four (coarser edges on the crowns; to compare)
-	bool impostor_shadow_quick;   // the same on the plants' impostors (to compare)
 	bool terrain_shadow_quick;    // the same on the ground, both maps (to compare)
 	float shadow_penumbra;        // the ground's shadow in the near map sharp where the thing casting it stands, softer the further from it: times the real sun's (1: a centimeter a meter; 0: off, as it was)
 	bool shadow_penumbra_quick;   // the soft shadows' reads halved where all round is lit or dark, by a guess (a small shadow's edge may step; to compare)
@@ -608,17 +603,7 @@ typedef struct
 	float density_scale;
 	// Multiplies every type's draw distance: lower is faster
 	float draw_distance_scale;
-	// Far away, the bigger models are drawn as pictures of themselves
-	// (impostors.h): much faster, the same at that size
-	bool impostors;
-	bool plant_impostors;         // the plants (potop_plant's trees) far away as impostors too (no wind, no season there)
-	bool show_impostors;          // debugging: the objects drawn as impostors tinted magenta
 	float tiny_boxes_pixels;      // debugging: the objects drawn, but smaller than this on the screen (their longest side, pixels), framed (0: none)
-	// An object becomes its impostor once its bounding sphere is smaller
-	// than this on screen (pixels across, 64; the pictures are
-	// IMPOSTOR_CELL_PIXELS: above that, a picture is seen enlarged)
-	float impostor_pixels;
-	float plant_impostor_pixels;   // the same for the plants, whose pictures are larger (IMPOSTOR_PLANT_CELL_PIXELS)
 	// Levels of detail (the trees tools/potop_plant makes): the smaller a
 	// tree is on screen, the fewer of its branches are drawn, the finest
 	// first, then the next; lod_distance_scale moves where (higher: farther
@@ -638,9 +623,6 @@ typedef struct
 	// lod_full_detail_meters: whatever its size, nothing leaves its full
 	// detail nearer than this, and its later levels follow as far apart as
 	// a taller thing's (0: by its size on screen alone)
-	// Nothing, however small, is drawn as its impostor nearer than this (0:
-	// by its size on screen alone, impostor_pixels)
-	float impostor_least_meters;
 	float lod_full_detail_meters;
 	// The props' (tools/potop_prop: rocks, walls) levels: each drawn once
 	// how far off it is from the full one is less than this on screen

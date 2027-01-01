@@ -2,32 +2,31 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 
-// Bakes one picture of an impostor (see impostor_bake_packed.vert), in one of two
+// The editor's picture of a model (see thumbnail.glsl), in one of two
 // passes: the color (sRGB, as the model's texture has it, darkened where a
 // plant's crown is deep; alpha: covered), or the normal (in the model's
-// axes, * 0.5 + 0.5) and the depth (alpha).
+// axes, * 0.5 + 0.5). thumbnails.c lights it with them.
 
 layout(set = TEXTURE_SET, binding = 0) uniform sampler2D color_texture;
 
-layout(std140, set = UNIFORM_SET, binding = 0) uniform bake_material_block
+layout(std140, set = UNIFORM_SET, binding = 0) uniform material_block
 {
 	int alpha_tested;
 	int lighting_normals;
-	int mode;                      // 0: the color, 1: the normal and depth
+	int mode;                      // 0: the color, 1: the normal
 	int plant;                     // a plant's foliage: its cards tinted as plant.frag tints them
 };
 
 layout(location = 0) in vec2 texture_uv;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in float tangent_size;
-layout(location = 3) in vec4 card;                        // impostor_bake.glsl's
+layout(location = 3) in vec4 card;                        // thumbnail.glsl's
 
 layout(location = 0) out vec4 fragment_color;
 
 void main()
 {
-	// A level finer than the picture's own (its texels are seen again
-	// through the atlas' mipmaps: filtered twice, the leaves blurred)
+	// (a level finer than the picture's own: crisper)
 	vec4 color = texture(color_texture, texture_uv, -1.0);
 	vec3 facing_normal = normalize(normal);
 
@@ -66,8 +65,8 @@ void main()
 	}
 	else
 	{
-		// (a plant's leaves a quarter as long: impostor.frag tells them from
-		// its bark by it, a texel at a time)
-		fragment_color = vec4(facing_normal * (plant != 0 && alpha_tested != 0 ? 0.125 : 0.5) + 0.5, gl_FragCoord.z);
+		// (a plant's leaves a quarter as long: thumbnails.c tells them from
+		// its bark by it)
+		fragment_color = vec4(facing_normal * (plant != 0 && alpha_tested != 0 ? 0.125 : 0.5) + 0.5, 1.0);
 	}
 }

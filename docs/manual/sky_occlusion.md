@@ -24,7 +24,7 @@ It is worked out in the air too: four layers that follow the ground, 2, 6,
 map), one under the other in a texture, weighted by how high each
 direction is (what lights a thing there from the sky); `sky_occlusion_layers.bin`
 in the map, the same way. Things on the ground (rocks, trunks, crowns,
-houses, actors, their impostors far off: `data/shaders/sky_occlusion.glsl`)
+houses, actors: `data/shaders/sky_occlusion.glsl`)
 take the value at their height above the ground, between the ground's and
 the layers'; above the last, the last: the foot of a rock, the trunks in a
 dense wood, an actor under the crowns, a tree on a crater's floor (all the
@@ -47,8 +47,7 @@ faces back, in the land's color on the whole (`SKY_BOUNCE_ALBEDO`,
 sunlit wall, a cliff's foot its face's; a crown overhead shows its
 underside, out of the sun, and sends none. `render.bounce_light` (Bounce
 light, live) says how much. One way per texel: in a narrow valley lit on
-both sides it is their mean. The grass, the plants' leaves and the
-impostors work both out per vertex (`sky_vertex.glsl`: a blade, a card,
-an impostor's middle; they are drawn over and over on the same pixels and
+both sides it is their mean. The grass and the plants' leaves
+work both out per vertex (`sky_vertex.glsl`: a blade, a card; they are drawn over and over on the same pixels and
 the light changes slowly); the terrain and the solid objects per pixel,
 once each.

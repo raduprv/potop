@@ -44,7 +44,7 @@ window, the input and the sound. Linux is where it is made and tested.
   bounced light from the screen (GTAO, with its own temporal filter).
 * Volumetric clouds and fog, rain, snow, a rainbow, the seasons and a day
   and night cycle with the moon and the stars.
-* GPU culling with occlusion, impostors for distant objects, temporal
+* GPU culling with occlusion, levels of detail, temporal
   anti-aliasing on the buildings, everything drawn relative to the eye (no
   shimmer kilometers from the origin).
 

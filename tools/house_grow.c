@@ -2191,7 +2191,7 @@ static house_module_t *house_module(house_t *house)
 		{
 			return NULL;
 		}
-		module_file_add_part(&mesh->module->file, "body", "", NULL, 0.0f, MODULE_PART_COLLISION | MODULE_PART_SHADOW | MODULE_PART_IMPOSTOR);
+		module_file_add_part(&mesh->module->file, "body", "", NULL, 0.0f, MODULE_PART_COLLISION | MODULE_PART_SHADOW);
 	}
 	return mesh->module;
 }

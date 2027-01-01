@@ -76,24 +76,22 @@ layout(local_size_x = 256) in;
 #define FLAG_WOOD_MINUS_Z 0x40000000u
 #define ORDER_NONE 0xFFFFFFFFu     // the order's: no slot there
 #define MODEL_NONE 0xFFFFu
-#define IMPOSTOR 8.0
 // A record's flags: the water's marks left on the spot are not drawn on it
 // DRY_FADE added to the fade of an object in a grid cell with no water
 // anywhere near (ground_water.glsl; the cell's bit in cell_words, from
 // water.x on: objects.c's find_cells)
 #define DRY_FADE 4096.0
 // BURN_FADE times its fire's slot + 1 added on top (burning.h; object.frag,
-// ground_water.glsl): not to an impostor (it has no fire drawn)
+// ground_water.glsl)
 #define BURN_FADE 8192.0
 
 #define RECORD_WORDS 10u
 #define INSTANCE_FLOATS 16u
 #define DRAW_ARGUMENT_WORDS 5u
 // Levels of detail (object_format.h, OBJECT_MATERIAL_LODS): the objects of
-// a model are counted and written per level (level * model_count + model),
-// its impostors after all of them (LOD_LEVELS * model_count + model)
+// a model are counted and written per level (level * model_count + model)
 #define LOD_LEVELS 4u
-#define MODEL_WORDS 7u
+#define MODEL_WORDS 5u
 #define DRAW_SHUFFLED 0x100u
 #define DRAW_POOLED 0x200u            // drawn from the shared buffers in the shadows (objects.c)
 #define DRAW_POOLED_CAMERA 0x400u     // ...and by the camera (a building's)
@@ -130,12 +128,10 @@ layout(std430, set = READONLY_SET, binding = 3) readonly buffer slot_cell_buffer
 // Per type: draw distance (m), shadow (SHADOW_; 8 more a plant; 16 times its own distance in the far shadow map, whole m), its model, 1 there, 0 hidden (objects_update_hidden)
 layout(std430, set = READONLY_SET, binding = 4) readonly buffer type_buffer { vec4 types[]; };
 // Per model, four each: horizontal radius, lowest and highest point (y),
-// the farthest any point is from the origin; its impostor's bounding sphere
-// (center, radius; radius 0: it has none, see impostors.h); 1 if it has
+// the farthest any point is from the origin; 1 if it has
 // levels of detail, and its height (3: a plant's own levels, from so many
 // meters on each); its box across (least x and z, most x and z); its
-// shared buffers' places, its impostor's layer and look; a building's
-// look; its impostor from so many meters on (x; 0: by the settings)
+// shared buffers' places (x, y); a building's look
 layout(std430, set = READONLY_SET, binding = 5) readonly buffer model_buffer { vec4 models[]; };
 // Per draw (a material of a model at a level of detail): its count's place
 // (level * model_count + model, see LOD_LEVELS), index count, first index,
@@ -154,13 +150,13 @@ layout(std430, set = READONLY_SET, binding = 8) readonly buffer hiz_buffer { flo
 // none), then the strays' slots
 layout(std430, set = READONLY_SET, binding = 9) readonly buffer order_buffer { uint order_slots[]; };
 
-// Per model, then per model's impostor (model_count + model): the count,
+// Per model at each level (level * model_count + model): the count,
 // the next free place, the first place
 layout(std430, set = READWRITE_SET, binding = 0) buffer count_buffer { uint counts[]; };
 layout(std430, set = READWRITE_SET, binding = 1) buffer instance_buffer { float instances[]; };
 layout(std430, set = READWRITE_SET, binding = 2) buffer argument_buffer { uint arguments[]; };
-// Per slot, two each: COUNT's decision, its fade (below 0: not drawn;
-// IMPOSTOR added: drawn as its impostor); its level of detail.
+// Per slot, two each: COUNT's decision, its fade (below 0: not drawn);
+// its level of detail.
 // Then, after the slots (from 2 * slot_count), per object looked at: its
 // slot as COUNT found it (ORDER_NONE: none), so SCATTER need not search the
 // ranges again
@@ -212,7 +208,7 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	int highlight_slot;            // -1: none
 	int has_frustum;
 	float far_beyond;              // the far shadow map: nothing farther from the eye than its draw distance and so much, less one (m), but the types' own; below 0: those alone; 0: however far
-	float impostor_factor;         // camera: an object whose radius over its distance, times this, is below 1 is drawn as its impostor (0: never)
+	float cull_unused;
 	float least_height;            // the far shadow map: things lower than this (m) left out (the sky's occlusion: no plant shading itself; 0 all)
 	int free_filter;               // the near shadow map: 0 all, 1 those standing still (in a grid cell), 2 only the loose ones (objects_shadow_layer_t)
 	mat4 view_projection;          // the camera's the pyramid was made with, depth 0..1 as drawn
@@ -223,8 +219,8 @@ layout(std140, set = UNIFORM_SET, binding = 0) uniform cull_block
 	// first (the shadow maps: their objects at least so coarse); w the share of a shuffled foliage drawn at level 3 (halfway at 2)
 	vec4 lod;
 	vec4 lod_pixels;               // a model's height on screen (pixels) below which it is drawn at levels 1, 2, 3; w: a prop's levels' error (pixels, objects.prop_lod_pixels)
-	vec4 debug;                    // x: 1 the camera's pass keeps the boxes it hid (occlusion_buffer); y: impostor_factor for the plants' (their pictures larger); z: the far shadow map's plants as impostors from z - 1 meters on (0: none); w: with x 3 (only the drawn kept), none past so many meters of the eye
-	vec4 least;                    // x: no impostor nearer than this (m; objects.impostor_least_meters); y: the least height (m) a model's level of detail is judged by (objects.lod_full_detail_meters); z: the view asked of a model's box this much smaller, a share of its size (objects.cull_shrink); w: the same for the occlusion (objects.occlusion_shrink)
+	vec4 debug;                    // x: 1 the camera's pass keeps the boxes it hid (occlusion_buffer); z: with x 4, the pixels a meter is a meter away; w: with x 3 (only the drawn kept), none past so many meters of the eye
+	vec4 least;                    // y: the least height (m) a model's level of detail is judged by (objects.lod_full_detail_meters); z: the view asked of a model's box this much smaller, a share of its size (objects.cull_shrink); w: the same for the occlusion (objects.occlusion_shrink)
 	ivec4 work;                    // x: the objects looked at, y: the ranges, z: where the strays start in the order, w: where the ranges start in cell_words
 	ivec4 water;                   // x: where the cells' dry bits start in cell_words, y: 1 if they are there (the camera's pass); z: 1 the far map leaves out the plants
 	ivec4 hiz_levels[16];          // the pyramid's levels (hiz_level_table): where each starts in hiz_depths, its width, its height
@@ -296,7 +292,7 @@ bool cell_in_view(uint cell)
 bool own_box_in_view(uint model, vec4 placement, vec4 rotation)
 {
 	vec4 model_data = models[MODEL_WORDS * model];
-	vec4 across = models[MODEL_WORDS * model + 3u];
+	vec4 across = models[MODEL_WORDS * model + 2u];
 	float shrink = 0.5 * least.z;
 	vec3 whole_least = vec3(across.x, model_data.y, across.y);
 	vec3 whole_most = vec3(across.z, model_data.z, across.w);
@@ -434,7 +430,7 @@ void keep_unjudged(vec3 corners[8], uint slot)
 void keep_tiny(uint slot, uint model, vec4 placement)
 {
 	vec4 size = models[MODEL_WORDS * model];
-	vec4 across = models[MODEL_WORDS * model + 3u];
+	vec4 across = models[MODEL_WORDS * model + 2u];
 	float longest = max(size.z - size.y, max(across.z - across.x, across.w - across.y)) * placement.w;
 	vec3 middle = placement.xyz + vec3(0.0, 0.5 * (size.y + size.z) * placement.w, 0.0);
 	float pixels = longest * debug.z / max(distance(middle, eye.xyz), 0.01);
@@ -595,9 +591,9 @@ float wood_factor(uint cell_word, vec3 place, float height)
 }
 
 // Whether the pass draws the slot's object, its model, its fade (1: the
-// instances' fade carries only what is added to it, below) and whether as
-// its impostor (small on the camera's screen)
-bool visible(uint slot, out uint model, out float fade, out bool impostor, out uint level)
+// instances' fade carries only what is added to it, below), its level of
+// detail
+bool visible(uint slot, out uint model, out float fade, out uint level)
 {
 	uint cell_word = slot_cells[slot];
 	uint cell = cell_word & CELL_NONE;
@@ -610,7 +606,6 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 
 	model = model_type & 0xFFFFu;
 	fade = 1.0;
-	impostor = false;
 	level = 0u;
 	if (model == MODEL_NONE)
 	{
@@ -705,47 +700,15 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 				}
 			}
 		}
-		// Smaller on screen than a picture of its impostor: the impostor
-		// (not what tumbles: its pictures are taken upright)
-		if (impostor_factor > 0.0 && (cell_word & FLAG_TUMBLES) == 0u)
-		{
-			float impostor_radius = models[MODEL_WORDS * model + 1u].w * placement.w;
-			// (a plant's impostor: its look below 0, objects.c's tables)
-			float factor = models[MODEL_WORDS * model + 4u].w < 0.0 ? debug.y : impostor_factor;
-
-			// (and none nearer than least_impostor_meters, however small)
-			impostor = impostor_radius > 0.0 && impostor_radius * factor < distance && distance >= least.x;
-			// (its recipe's own distance, where it gave one: from there on,
-			// exactly)
-			float own_meters = models[MODEL_WORDS * model + 6u].x;
-
-			if (own_meters > 0.0)
-			{
-				impostor = impostor_radius > 0.0 && distance >= own_meters;
-			}
-		}
-	}
-	// The far shadow map: a plant as its impostor (its picture from the
-	// sun's side, impostor_shadow.vert: two triangles, not its mesh), from
-	// debug.z - 1 meters from the eye on (0: none). A plant's (-1 there), or
-	// what is leaves for the most part (the share of its triangles in cut
-	// out materials: a tree that is no plant to the engine, thousands of
-	// triangles each at its one level); not a house with a cut out window
-	else if (debug.z > 0.0 && (cell_word & FLAG_TUMBLES) == 0u
-		&& (models[MODEL_WORDS * model + 4u].w < 0.0 || models[MODEL_WORDS * model + 4u].w >= 0.5))
-	{
-		float impostor_radius = models[MODEL_WORDS * model + 1u].w * placement.w;
-
-		impostor = impostor_radius > 0.0 && length(placement.xyz - eye.xyz) >= debug.z - 1.0;
 	}
 	// Its level of detail: the smaller it is on screen, the coarser (the
 	// shadow maps at least lod.z)
-	if (models[MODEL_WORDS * model + 2u].x > 0.5)
+	if (models[MODEL_WORDS * model + 1u].x > 0.5)
 	{
 		level = uint(lod.z);
 		if (lod.x > 0.0 && pass_kind != PASS_FAR_SHADOW)
 		{
-			vec4 levels = models[MODEL_WORDS * model + 2u];
+			vec4 levels = models[MODEL_WORDS * model + 1u];
 			float distance = max(length(placement.xyz - eye.xyz), 0.01);
 			uint seen = 0u;
 			// (off for now, TODO.md's "Trees in a wood")
@@ -837,7 +800,7 @@ bool visible(uint slot, out uint model, out float fade, out bool impostor, out u
 		}
 		else
 		{
-			vec4 across = models[MODEL_WORDS * model + 3u];
+			vec4 across = models[MODEL_WORDS * model + 2u];
 			vec4 rotation = unpack_rotation(uvec2(records[base + 4u], records[base + 5u]));
 
 			// (smaller about its middle by least.w of its size,
@@ -1091,7 +1054,7 @@ void main()
 		{
 			occlusion_count = 0u;
 		}
-		for (uint m = k; m < (LOD_LEVELS + 1u) * uint(model_count); m += stride)
+		for (uint m = k; m < LOD_LEVELS * uint(model_count); m += stride)
 		{
 			counts[3u * m] = 0u;
 		}
@@ -1159,7 +1122,7 @@ void main()
 		{
 			occlusion_count = 0u;
 		}
-		for (uint m = gl_GlobalInvocationID.x; m < (LOD_LEVELS + 1u) * uint(model_count); m += stride)
+		for (uint m = gl_GlobalInvocationID.x; m < LOD_LEVELS * uint(model_count); m += stride)
 		{
 			counts[3u * m] = 0u;
 		}
@@ -1175,7 +1138,6 @@ void main()
 			uint slot = item_slot(item);
 			uint model;
 			float fade;
-			bool impostor;
 
 			// (the CPU's objects: the slot kept for SCATTER, which need not
 			// search the ranges again; a unit's item is found again there)
@@ -1189,19 +1151,19 @@ void main()
 			{
 				continue;
 			}
-			if (visible(slot, model, fade, impostor, level))
+			if (visible(slot, model, fade, level))
 			{
-				count_add(3u * (impostor ? LOD_LEVELS * uint(model_count) + model : level * uint(model_count) + model));
+				count_add(3u * (level * uint(model_count) + model));
 				// (the camera's: its model's nearest so far, for the draws'
-				// order; an impostor's draw is in no class)
-				if (pass_kind == PASS_CAMERA && !impostor)
+				// order)
+				if (pass_kind == PASS_CAMERA)
 				{
 					vec3 place = vec3(uintBitsToFloat(records[slot * RECORD_WORDS]), uintBitsToFloat(records[slot * RECORD_WORDS + 1u]),
 						uintBitsToFloat(records[slot * RECORD_WORDS + 2u]));
 
 					atomicMin(nearest[model], floatBitsToUint(distance(place, eye.xyz)));
 				}
-				decisions[2u * slot] = fade + (impostor ? IMPOSTOR : 0.0);
+				decisions[2u * slot] = fade;
 				decisions[2u * slot + 1u] = float(level);
 			}
 			else
@@ -1214,7 +1176,7 @@ void main()
 	{
 		// (one work group: the CPU dispatches one)
 		uint thread = gl_LocalInvocationID.x;
-		uint entry_count = (LOD_LEVELS + 1u) * uint(model_count);
+		uint entry_count = LOD_LEVELS * uint(model_count);
 
 		// (the cells chosen on the card: how many units COUNT went through
 		// kept for SCATTER, and none for the pass's next MODE_CELLS)
@@ -1293,7 +1255,7 @@ void main()
 			// model's first index and vertex there
 			if ((draw.w & (pass_kind == PASS_CAMERA ? DRAW_POOLED_CAMERA : DRAW_POOLED)) != 0u)
 			{
-				vec4 pool = models[MODEL_WORDS * (draw.x % uint(model_count)) + 4u];
+				vec4 pool = models[MODEL_WORDS * (draw.x % uint(model_count)) + 3u];
 
 				arguments[word + 2u] = draw.z + floatBitsToUint(pool.x);
 				arguments[word + 3u] = floatBitsToUint(pool.y);
@@ -1397,20 +1359,10 @@ void main()
 				continue;
 			}
 			model = records[slot * RECORD_WORDS + 6u] & 0xFFFFu;
-			vec4 look = models[MODEL_WORDS * model + 5u];
+			vec4 look = models[MODEL_WORDS * model + 4u];
 			uint level = uint(decisions[2u * slot + 1u] + 0.5);
-			uint drawn_model = model;
-			bool as_impostor = fade >= IMPOSTOR;
 
-			if (as_impostor)
-			{
-				fade -= IMPOSTOR;
-				model += LOD_LEVELS * uint(model_count);
-			}
-			else
-			{
-				model += level * uint(model_count);
-			}
+			model += level * uint(model_count);
 			place = count_add(3u * model + 1u);
 			if (place >= counts[3u * model + 2u] + counts[3u * model])
 			{
@@ -1430,14 +1382,14 @@ void main()
 			instances[base + 7u] = rotation.w;
 			// Highlighted: the fade carries it (see object.frag), and dry
 			// (in a cell with no water near; a loose one never: it may be
-			// anywhere; not for impostors: they have no water)
+			// anywhere)
 			// (a stray neither: it may have left its cell)
 			uint cell_word = slot_cells[slot];
 			uint cell = cell_word & CELL_NONE;
-			bool dry = water.y != 0 && cell != CELL_NONE && (cell_word & FLAG_STRAY) == 0u && model < LOD_LEVELS * uint(model_count)
+			bool dry = water.y != 0 && cell != CELL_NONE && (cell_word & FLAG_STRAY) == 0u
 				&& (cell_words[uint(water.x) + (cell >> 5)] & (1u << (cell & 31u))) != 0u;
 			instances[base + 8u] = fade + (int(slot) == highlight_slot ? 2.0 : 0.0) + (dry ? DRY_FADE : 0.0)
-				+ (as_impostor ? 0.0 : BURN_FADE * float(records[record + 7u] & 0xFFu));
+				+ BURN_FADE * float(records[record + 7u] & 0xFFu);
 			instances[base + 9u] = uintBitsToFloat(records[record + 8u]);
 			instances[base + 10u] = uintBitsToFloat(records[record + 9u]);
 			// (its model's look, a building's: prop_body.glsl)
@@ -1448,20 +1400,6 @@ void main()
 			// (a breakable building's piece: its place on the wreck atlas,
 			// over its fire's slot: building.vert)
 			instances[base + 15u] = uintBitsToFloat(records[record + 7u] >> 8u);
-			// An impostor's: its model's sphere, and its layer in its kind's
-			// arrays and how leafy (impostor.vert; it has no lights, no look)
-			if (as_impostor)
-			{
-				vec4 sphere = models[MODEL_WORDS * drawn_model + 1u];
-				vec4 pool = models[MODEL_WORDS * drawn_model + 4u];
-
-				instances[base + 9u] = sphere.x;
-				instances[base + 10u] = sphere.y;
-				instances[base + 11u] = sphere.z;
-				instances[base + 12u] = sphere.w;
-				instances[base + 13u] = pool.z;
-				instances[base + 14u] = pool.w;
-			}
 		}
 	}
 }

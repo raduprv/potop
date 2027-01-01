@@ -245,7 +245,6 @@ static void load_waiting(objects_t *objects, int m)
 	objects->type_reaches_capacity = -1;
 	objects->window_types_capacity = -1;
 	set_model_in_pool(objects, m, false);
-	objects->impostors_pending = true;
 	release_tables(objects);
 }
 
@@ -796,101 +795,9 @@ static bool create_model_pipelines(objects_t *objects)
 
 static bool create_pipelines(objects_t *objects)
 {
-	gpu_pipeline_info_t info;
 	bool ok = create_model_pipelines(objects);
 
-	// The impostors (impostors.h): a square per instance, from the
-	// instance buffer alone (its corners from the vertex index)
-	if (ok)
-	{
-		static const SDL_GPUVertexBufferDescription impostor_buffers[1] =
-		{
-			{ 0, sizeof(float) * INSTANCE_FLOATS, SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0 },
-		};
-		// (an impostor's instance: placement, rotation, fade; then its
-		// model's sphere and its layer and look, objects_cull.comp)
-		static const SDL_GPUVertexAttribute impostor_attributes[5] =
-		{
-			{ 0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, 0 },
-			{ 1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 4 },
-			{ 2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, sizeof(float) * 8 },
-			{ 3, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, sizeof(float) * 9 },
-			{ 4, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, sizeof(float) * 13 },
-		};
-		static const uint16_t square[6] = { 0, 1, 2, 2, 1, 3 };
-		gpu_shader_t *impostor_vertex = gpu_load_shader("impostor.vert", 2, 0, 2);
-		gpu_shader_t *impostor_fragment = gpu_load_shader("impostor.frag", IMPOSTOR_FRAGMENT_SAMPLERS, LIGHTS_STORAGE_BUFFERS, 2);
-
-		if (impostor_vertex != NULL && impostor_fragment != NULL)
-		{
-			SDL_zero(info);
-			info.vertex_shader = impostor_vertex;
-			info.fragment_shader = impostor_fragment;
-			info.vertex_buffers = impostor_buffers;
-			info.vertex_buffer_count = 1;
-			info.vertex_attributes = impostor_attributes;
-			info.vertex_attribute_count = 5;
-			info.cull = SDL_GPU_CULLMODE_NONE;
-			info.depth_test = true;
-			info.depth_write = true;
-			info.multisampled = true;
-			info.alpha_to_coverage = true;
-			objects->impostor_pipeline = gpu_make_pipeline(&info, "impostors");
-		}
-		// Their shadows in the far shadow map: the same instances, the
-		// depth alone
-		{
-			gpu_shader_t *shadow_vertex = gpu_load_shader("impostor_shadow.vert", 0, 0, 1);
-			gpu_shader_t *shadow_fragment = gpu_load_shader("impostor_shadow.frag", 2, 0, 0);
-
-			if (shadow_vertex != NULL && shadow_fragment != NULL)
-			{
-				SDL_zero(info);
-				info.vertex_shader = shadow_vertex;
-				info.fragment_shader = shadow_fragment;
-				info.vertex_buffers = impostor_buffers;
-				info.vertex_buffer_count = 1;
-				info.vertex_attributes = impostor_attributes;
-				info.vertex_attribute_count = 5;
-				info.cull = SDL_GPU_CULLMODE_NONE;
-				info.depth_test = true;
-				info.depth_write = true;
-				info.depth_only = true;
-				info.depth_bias_constant = 4.0f;
-				info.depth_bias_slope = 2.0f;
-				objects->impostor_shadow_pipeline = gpu_make_pipeline(&info, "impostor shadows");
-			}
-			if (shadow_vertex != NULL)
-			{
-				gpu_release_shader(shadow_vertex);
-			}
-			if (shadow_fragment != NULL)
-			{
-				gpu_release_shader(shadow_fragment);
-			}
-		}
-		if (impostor_vertex != NULL)
-		{
-			gpu_release_shader(impostor_vertex);
-		}
-		if (impostor_fragment != NULL)
-		{
-			gpu_release_shader(impostor_fragment);
-		}
-		objects->impostor_group = gpu_group_create(GPU_LEVEL_MATERIAL, "impostors");
-		objects->impostor_shadow_group = gpu_group_create(GPU_LEVEL_MATERIAL, "impostors, shadow");
-		objects->occlusion_debug_group = gpu_group_create(GPU_LEVEL_DRAW, "occlusion debug");
-		objects->impostor_index_buffer = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_INDEX, sizeof(square));
-		if (objects->impostor_index_buffer != NULL)
-		{
-			gpu_upload_buffer(objects->impostor_index_buffer, 0, square, sizeof(square));
-		}
-		// Without them, the objects are drawn whole at every distance
-		if (objects->impostor_pipeline == NULL || objects->impostor_index_buffer == NULL)
-		{
-			SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Objects: no impostors (%s)", SDL_GetError());
-		}
-	}
+	objects->occlusion_debug_group = gpu_group_create(GPU_LEVEL_DRAW, "occlusion debug");
 	if (ok)
 	{
 		// (two samplers: the ground's heights and the water on it)
@@ -940,26 +847,17 @@ bool objects_create(objects_t *objects, const terrain_t *terrain, const settings
 	trace_mark("objects.ini");
 	find_models(objects);
 	trace_mark("the models' files looked for");
-	objects->impostors_enabled = settings->objects.impostors;
-	objects->plant_impostors = settings->objects.plant_impostors;
 	objects->lod_enabled = settings->objects.lod;
 	objects->lod_distance_scale = settings->objects.lod_distance_scale;
 	objects->lod_foliage_kept = settings->objects.lod_foliage_kept;
 	objects->leaves_prepass = settings->objects.leaves_prepass;
 	objects->leaves_before_bark = settings->objects.leaves_before_bark;
-	objects->impostor_least_meters = settings->objects.impostor_least_meters;
 	objects->lod_full_detail_meters = settings->objects.lod_full_detail_meters;
 	objects->prop_lod_pixels = settings->objects.prop_lod_pixels;
 	objects->wood_lod_nearer = settings->objects.wood_lod_nearer;
 	objects->cull_shrink = settings->objects.cull_shrink;
 	objects->occlusion_shrink = settings->objects.occlusion_shrink;
 	objects->underwater_hide_meters = settings->objects.underwater_hide_meters;
-	if (objects->impostor_pipeline != NULL)
-	{
-		impostor_baker_create(&objects->impostor_baker);
-	}
-	trace_mark("impostor baker");
-	objects->impostors_pending = true;
 	// Types ranked by draw distance, farthest first
 	objects->type_rank = SDL_calloc((size_t)SDL_max(objects->types.type_count, 1), sizeof(int));
 	if (objects->type_rank == NULL)
@@ -1132,11 +1030,11 @@ static bool model_from_old_pool(const objects_t *objects, int model, bool plants
 		&& objects->old_pool_buffers[plants ? 3 : 0] != NULL && objects->old_pool_buffers[plants ? 5 : 1] != NULL;
 }
 
-// Where a model's geometry is in the shared buffers, for the impostors'
-// baker (impostors.h), its own buffers let go: in the ones there are, or,
+// Where a model's geometry is in the shared buffers, for the
+// thumbnails (thumbnails.h) and the rays, its own buffers let go: in the ones there are, or,
 // the tables let go and not made again yet, in the ones put aside. False:
 // in neither
-static bool model_card_geometry(const objects_t *objects, int m, impostor_geometry_t *geometry)
+static bool model_card_geometry(const objects_t *objects, int m, object_model_place_t *geometry)
 {
 	const object_model_t *model = &objects->models[m];
 	bool plants = model->plant;
@@ -1172,23 +1070,6 @@ static bool model_card_geometry(const objects_t *objects, int m, impostor_geomet
 	geometry->plant_offset = (uint32_t)sizeof(float) * (uint32_t)OBJECT_PLANT_VERTEX_FLOATS * bases[2 * m + 1];
 	geometry->index_buffer = buffers[2];
 	geometry->index_offset = (uint32_t)sizeof(uint32_t) * bases[2 * m];
-	return true;
-}
-
-// The baker told where a model's geometry is (its own buffers, or the
-// shared ones if those are let go). False: nowhere now
-static bool baker_takes_model(objects_t *objects, int m, impostor_geometry_t *geometry)
-{
-	objects->impostor_baker.geometry = NULL;
-	if (objects->models[m].vertex_buffer != NULL)
-	{
-		return true;
-	}
-	if (!model_card_geometry(objects, m, geometry))
-	{
-		return false;
-	}
-	objects->impostor_baker.geometry = geometry;
 	return true;
 }
 
@@ -1271,149 +1152,6 @@ static void swap_material_texture(object_material_t *material, gpu_texture_t *ol
 	}
 }
 
-// Whether a model gets an impostor: the model of a type that wants one
-// (not a damaged or destroyed look), and worth one
-static bool wants_impostor(const objects_t *objects, int model)
-{
-	// The plants only if asked (objects.plant_impostors): theirs are still,
-	// in no season, where their levels of detail sway and turn
-	if (!objects->plant_impostors && model >= 0 && model < objects->model_count && objects->models[model].plant)
-	{
-		return false;
-	}
-	for (int t = 0; t < objects->types.type_count; t++)
-	{
-		const object_type_t *type = &objects->types.types[t];
-
-		if (type->model == model && type->impostor)
-		{
-			return impostor_worth_one(&objects->models[model]);
-		}
-	}
-	return false;
-}
-
-// Every impostor into its kind's arrays (objects_t.impostor_arrays), a layer
-// each: the newly made from their own atlases (let go after), the rest from
-// the arrays before. Outside a frame. False if the arrays could not be made
-// (none drawn then)
-static bool build_impostor_arrays(objects_t *objects)
-{
-	gpu_texture_t *arrays[2][2] = { { NULL, NULL }, { NULL, NULL } };
-	int counts[2] = { 0, 0 };
-	int sizes[2][2] = { { IMPOSTOR_ATLAS_PIXELS, IMPOSTOR_ATLAS_PIXELS },
-		{ IMPOSTOR_PLANT_AZIMUTHS * IMPOSTOR_PLANT_CELL_PIXELS, IMPOSTOR_PLANT_ELEVATIONS * IMPOSTOR_PLANT_CELL_PIXELS } };
-	bool ok = true;
-
-	for (int m = 0; m < objects->impostor_capacity; m++)
-	{
-		const impostor_t *impostor = &objects->impostors[m];
-
-		if (impostor->albedo_blocks != NULL || impostor->in_array)
-		{
-			counts[impostor->look[1] > 0.5f ? 1 : 0]++;
-		}
-	}
-	for (int kind = 0; kind < 2 && ok; kind++)
-	{
-		for (int k = 0; k < 2 && counts[kind] > 0; k++)
-		{
-			// (compressed, the levels impostor.frag reads)
-			arrays[kind][k] = texture_cache_create_array((uint32_t)sizes[kind][0], (uint32_t)sizes[kind][1], (uint32_t)counts[kind],
-				IMPOSTOR_ATLAS_LEVELS);
-			ok = ok && arrays[kind][k] != NULL;
-		}
-	}
-	// (the newly made's atlases and their mipmaps are still on their way up)
-	gpu_flush_uploads();
-	gpu_submit_work(NULL);
-	counts[0] = 0;
-	counts[1] = 0;
-	for (int m = 0; m < objects->impostor_capacity && ok; m++)
-	{
-		impostor_t *impostor = &objects->impostors[m];
-		int kind = impostor->look[1] > 0.5f ? 1 : 0;
-		int levels = (int)gpu_mip_count((uint32_t)sizes[kind][0], (uint32_t)sizes[kind][1]);
-
-		if (impostor->albedo_blocks == NULL && !impostor->in_array)
-		{
-			continue;
-		}
-		for (int k = 0; k < 2; k++)
-		{
-			// (a newly made's: its blocks sent up below, none copied)
-			gpu_texture_t *from = impostor->albedo_blocks != NULL ? NULL : objects->impostor_arrays[kind][k];
-			int copied_levels = SDL_min(levels, IMPOSTOR_ATLAS_LEVELS);
-
-			for (int level = 0; level < copied_levels && from != NULL && ok; level++)
-			{
-				ok = gpu_copy_texture(from, (uint32_t)level, (uint32_t)impostor->layer, arrays[kind][k], (uint32_t)level, (uint32_t)counts[kind],
-					SDL_max((uint32_t)sizes[kind][0] >> level, 1u), SDL_max((uint32_t)sizes[kind][1] >> level, 1u));
-			}
-		}
-		impostor->layer = counts[kind]++;
-	}
-	// (the copies sent before the old arrays are let go below)
-	gpu_submit_work(NULL);
-	// The newly made's atlases: their blocks up into their layers
-	for (int m = 0; m < objects->impostor_capacity && ok; m++)
-	{
-		const impostor_t *impostor = &objects->impostors[m];
-		int kind = impostor->look[1] > 0.5f ? 1 : 0;
-
-		if (impostor->albedo_blocks != NULL)
-		{
-			texture_cache_upload_layer(arrays[kind][0], (uint32_t)impostor->layer, (uint32_t)sizes[kind][0], (uint32_t)sizes[kind][1],
-				IMPOSTOR_ATLAS_LEVELS, impostor->albedo_blocks);
-			texture_cache_upload_layer(arrays[kind][1], (uint32_t)impostor->layer, (uint32_t)sizes[kind][0], (uint32_t)sizes[kind][1],
-				IMPOSTOR_ATLAS_LEVELS, impostor->normal_blocks);
-		}
-	}
-	if (ok)
-	{
-		gpu_flush_uploads();
-		gpu_submit_work(NULL);
-	}
-	// The newly made let go (now in the arrays), the arrays before too
-	for (int m = 0; m < objects->impostor_capacity; m++)
-	{
-		impostor_t *impostor = &objects->impostors[m];
-
-		if (impostor->albedo_blocks == NULL && !impostor->in_array)
-		{
-			continue;
-		}
-		if (impostor->albedo_blocks != NULL)
-		{
-			SDL_free(impostor->albedo_blocks);
-			SDL_free(impostor->normal_blocks);
-			impostor->albedo_blocks = NULL;
-			impostor->normal_blocks = NULL;
-		}
-		impostor->in_array = ok;
-	}
-	for (int kind = 0; kind < 2; kind++)
-	{
-		for (int k = 0; k < 2; k++)
-		{
-			if (objects->impostor_arrays[kind][k] != NULL)
-			{
-				gpu_release_texture(objects->impostor_arrays[kind][k]);
-			}
-			objects->impostor_arrays[kind][k] = ok ? arrays[kind][k] : NULL;
-			if (!ok && arrays[kind][k] != NULL)
-			{
-				gpu_release_texture(arrays[kind][k]);
-			}
-		}
-	}
-	if (!ok)
-	{
-		SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Impostors: cannot gather them in arrays (%s); far objects are drawn whole", SDL_GetError());
-	}
-	return ok;
-}
-
 // Whether every texture of a model has all its levels (object_model.h's
 // streaming): a picture baked of it is of the textures themselves
 static bool model_textures_whole(objects_t *objects, int m)
@@ -1436,8 +1174,8 @@ static bool model_textures_whole(objects_t *objects, int m)
 	return true;
 }
 
-// A model's textures wanted whole, or no longer, for reason (1 its
-// impostor, 2 its thumbnail; 4: bound for someone else's drawing since the
+// A model's textures wanted whole, or no longer, for reason (2 its
+// thumbnail; 4: bound for someone else's drawing since the
 // wants were last told, objects_bind_plant_material; 0: the table only
 // made as long as the models)
 static void want_model_whole(objects_t *objects, int m, uint8_t reason, bool wanted)
@@ -1707,138 +1445,6 @@ void objects_look_again(objects_t *objects)
 	objects->camera_seen_valid = false;
 }
 
-// The new impostors are put in the arrays this many seconds apart while
-// more are on their way: every time the arrays, the draw tables and the
-// shared buffers are all made again (a quarter of a second with a few
-// hundred models), and after a new bake they come one by one, as their
-// textures are read. Until then what they are of is drawn whole
-#define IMPOSTORS_GATHER_SECONDS 5.0
-// Baking stops for the frame past this long (seconds), and goes on in the
-// next: the window still answers
-#define IMPOSTORS_BAKE_SECONDS 0.1
-
-void objects_update_impostors(objects_t *objects)
-{
-	bool changed = false;
-	int made = 0;
-	int baked_before = objects->impostor_baker.baked;
-	int loaded_before = objects->impostor_baker.loaded;
-	double seconds_before = objects->impostor_baker.seconds;
-	double clock = (double)SDL_GetTicksNS() * 1e-9;
-	bool newly_made = false;
-	uint64_t bake_start = SDL_GetPerformanceCounter();
-
-	if (!objects->impostors_pending || gpu.command_buffer != NULL || gpu.device == NULL)
-	{
-		return;
-	}
-	objects->impostors_pending = false;
-	if (objects->impostor_baker.bake_pipeline == NULL)
-	{
-		return;
-	}
-	if (objects->impostor_capacity < objects->model_count)
-	{
-		impostor_t *grown = SDL_realloc(objects->impostors, sizeof(impostor_t) * (size_t)objects->model_count);
-
-		if (grown == NULL)
-		{
-			return;
-		}
-		SDL_memset(grown + objects->impostor_capacity, 0, sizeof(impostor_t) * (size_t)(objects->model_count - objects->impostor_capacity));
-		objects->impostors = grown;
-		objects->impostor_capacity = objects->model_count;
-	}
-	for (int m = 0; m < objects->model_count; m++)
-	{
-		impostor_t *impostor = &objects->impostors[m];
-		bool wanted = wants_impostor(objects, m);
-		bool held = impostor->albedo_blocks != NULL || impostor->in_array;
-
-		if (wanted && !held)
-		{
-			// Baked only of textures that are whole (streamed, they may
-			// be small now): from the cache if it is there, else its
-			// textures are asked for whole and it waits for them
-			bool whole = model_textures_whole(objects, m);
-			bool waiting = m < objects->textures_whole_wanted_capacity && (objects->textures_whole_wanted[m] & 1u) != 0;
-			int held_back_before = objects->impostor_baker.held_back;
-
-			if (waiting && !whole)
-			{
-				objects->impostors_pending = true;
-				continue;
-			}
-			if (objects->impostor_baker.baked != baked_before
-				&& (double)(SDL_GetPerformanceCounter() - bake_start) / (double)SDL_GetPerformanceFrequency() > IMPOSTORS_BAKE_SECONDS)
-			{
-				objects->impostors_pending = true;
-				continue;
-			}
-			// (its geometry in the shared buffers alone, and those between
-			// two makings of them: tried again)
-			impostor_geometry_t geometry;
-			bool taken = baker_takes_model(objects, m, &geometry);
-
-			if (!taken)
-			{
-				objects->impostors_pending = true;
-				continue;
-			}
-			bool made_now = impostor_make(&objects->impostor_baker, impostor, &objects->models[m], &objects->textures, whole);
-
-			objects->impostor_baker.geometry = NULL;
-			if (made_now)
-			{
-				made++;
-			}
-			else if (objects->impostor_baker.held_back != held_back_before)
-			{
-				want_model_whole(objects, m, 1u, true);
-				objects->impostors_pending = true;
-				continue;
-			}
-			want_model_whole(objects, m, 1u, false);
-		}
-		else if (!wanted && held)
-		{
-			impostor_release(impostor);
-			changed = true;
-		}
-	}
-	for (int m = 0; m < objects->model_count && !newly_made; m++)
-	{
-		newly_made = objects->impostors[m].albedo_blocks != NULL;
-	}
-	if (newly_made && !changed)
-	{
-		changed = !objects->impostors_pending || objects->impostors_gathered_seconds <= 0.0
-			|| clock - objects->impostors_gathered_seconds >= IMPOSTORS_GATHER_SECONDS;
-	}
-	if (changed)
-	{
-		int total = 0;
-		double texels = 0.0;
-
-		objects->impostors_gathered_seconds = clock;
-
-		// (all of them in the arrays, to be drawn in one call)
-		build_impostor_arrays(objects);
-		for (int m = 0; m < objects->model_count; m++)
-		{
-			total += objects->impostors[m].in_array ? 1 : 0;
-			texels += objects->impostors[m].in_array ? (double)objects->impostors[m].atlas_width * objects->impostors[m].atlas_height : 0.0;
-		}
-		SDL_Log("Impostors: %d made this frame (%d baked, %d from the cache) in %.2f s; %d models have one (%.0f MB)", made,
-			objects->impostor_baker.baked - baked_before, objects->impostor_baker.loaded - loaded_before,
-			objects->impostor_baker.seconds - seconds_before, total,
-			// (both atlases' blocks, a byte a texel, their four levels)
-			texels * 2.0 * 85.0 / 64.0 / (1024.0 * 1024.0));
-		// The culling's tables know which models have one
-		release_tables(objects);
-	}
-}
-
 // The pictures' work stops for the frame past this long (seconds), and goes
 // on in the next: models are loaded for them
 #define THUMBNAILS_SECONDS 0.05
@@ -1876,7 +1482,7 @@ void objects_update_thumbnails(objects_t *objects)
 	for (int m = 0; m < objects->model_count
 		&& (double)(SDL_GetPerformanceCounter() - start) / (double)SDL_GetPerformanceFrequency() < THUMBNAILS_SECONDS; m++)
 	{
-		impostor_geometry_t geometry;
+		object_model_place_t geometry;
 
 		if (objects->thumbnail_states[m] != OBJECT_THUMBNAIL_ASKED)
 		{
@@ -1894,7 +1500,7 @@ void objects_update_thumbnails(objects_t *objects)
 		}
 		if (picture == NULL)
 		{
-			picture = SDL_malloc((size_t)IMPOSTOR_THUMBNAIL_PIXELS * IMPOSTOR_THUMBNAIL_PIXELS * 4);
+			picture = SDL_malloc((size_t)THUMBNAIL_PIXELS * THUMBNAIL_PIXELS * 4);
 			if (picture == NULL)
 			{
 				return;
@@ -1902,12 +1508,14 @@ void objects_update_thumbnails(objects_t *objects)
 		}
 		want_model_whole(objects, m, 2u, false);
 		objects->thumbnail_states[m] = OBJECT_THUMBNAIL_DONE;
-		if (objects->models[m].geometry && baker_takes_model(objects, m, &geometry)
-			&& impostor_make_thumbnail(&objects->impostor_baker, &objects->models[m], picture))
+		// (its own buffers, or its place in the shared ones if those are let go)
+		bool own = objects->models[m].vertex_buffer != NULL;
+
+		if (objects->models[m].geometry && (own || model_card_geometry(objects, m, &geometry))
+			&& thumbnail_make(&objects->thumbnail_maker, &objects->models[m], own ? NULL : &geometry, picture))
 		{
-			objects->thumbnails[m] = object_texture_upload(picture, IMPOSTOR_THUMBNAIL_PIXELS, IMPOSTOR_THUMBNAIL_PIXELS);
+			objects->thumbnails[m] = object_texture_upload(picture, THUMBNAIL_PIXELS, THUMBNAIL_PIXELS);
 		}
-		objects->impostor_baker.geometry = NULL;
 	}
 	SDL_free(picture);
 }
@@ -1986,14 +1594,6 @@ bool objects_reload_changed(objects_t *objects)
 		{
 			for (int k = 0; k < objects->models[m].material_count; k++)
 			{
-				if (objects->models[m].materials[k].texture == old_textures[i] && m < objects->impostor_capacity
-					&& (objects->impostors[m].albedo_blocks != NULL || objects->impostors[m].in_array))
-				{
-					// Its pictures, taken again with the new texture
-					impostor_release(&objects->impostors[m]);
-					objects->impostors_pending = true;
-					models_changed = true;
-				}
 				swap_material_texture(&objects->models[m].materials[k], old_textures[i], new_textures[i]);
 			}
 		}
@@ -2053,12 +1653,6 @@ bool objects_reload_changed(objects_t *objects)
 		// (another model's geometry now: not the one in the shared buffers)
 		set_model_in_pool(objects, m, false);
 		models_changed = true;
-		// Its pictures, taken again
-		if (m < objects->impostor_capacity)
-		{
-			impostor_release(&objects->impostors[m]);
-		}
-		objects->impostors_pending = true;
 		SDL_Log("Reloaded the model '%s' (%s)", name, model->file_path);
 	}
 	if (models_changed)
@@ -2294,15 +1888,7 @@ void objects_destroy(objects_t *objects)
 			}
 		}
 	}
-	if (objects->impostors != NULL)
-	{
-		for (int m = 0; m < objects->impostor_capacity; m++)
-		{
-			impostor_release(&objects->impostors[m]);
-		}
-		SDL_free(objects->impostors);
-	}
-	impostor_baker_destroy(&objects->impostor_baker);
+	thumbnail_maker_destroy(&objects->thumbnail_maker);
 	if (gpu.device != NULL)
 	{
 		for (int m = 0; m < objects->thumbnail_capacity; m++)
@@ -2311,28 +1897,6 @@ void objects_destroy(objects_t *objects)
 			{
 				gpu_release_texture(objects->thumbnails[m]);
 			}
-		}
-		for (int kind = 0; kind < 2; kind++)
-		{
-			for (int k = 0; k < 2; k++)
-			{
-				if (objects->impostor_arrays[kind][k] != NULL)
-				{
-					gpu_release_texture(objects->impostor_arrays[kind][k]);
-				}
-			}
-		}
-		if (objects->impostor_pipeline != NULL)
-		{
-			gpu_release_pipeline(objects->impostor_pipeline);
-		}
-		if (objects->impostor_shadow_pipeline != NULL)
-		{
-			gpu_release_pipeline(objects->impostor_shadow_pipeline);
-		}
-		if (objects->impostor_index_buffer != NULL)
-		{
-			gpu_release_buffer(objects->impostor_index_buffer);
 		}
 	}
 	for (size_t i = 0; i < (size_t)objects->material_group_models * OBJECT_MODEL_MAX_MATERIALS * 2; i++)
@@ -2352,8 +1916,6 @@ void objects_destroy(objects_t *objects)
 		gpu_release_buffer(objects->draw_record_buffer);
 	}
 	SDL_free(objects->draw_record_staging);
-	gpu_group_release(objects->impostor_group);
-	gpu_group_release(objects->impostor_shadow_group);
 	gpu_group_release(objects->occlusion_debug_group);
 	SDL_free(objects->thumbnails);
 	SDL_free(objects->thumbnail_states);
@@ -4445,15 +4007,15 @@ typedef struct
 	int32_t highlight_slot;
 	int32_t has_frustum;
 	float far_beyond;                  // the far shadow map: nothing farther from the eye than its draw distance and so much, less one, but the types' own; below 0: those alone; 0: however far
-	float impostor_factor;
+	float unused;
 	float least_height;
 	int32_t free_filter;               // the near shadow map's layers: objects_shadow_layer_t
 	float view_projection[16];
 	float hiz_size[4];
 	float lod[4];
 	float lod_pixels[4];
-	float debug[4];                    // x: 1 the camera's culling keeps the boxes it hid (objects_t.occlusion_shown); y: impostor_factor for the plants'; z: the far shadow map's plants as impostors from z - 1 meters on
-	float least[4];                    // x: no impostor nearer than this (m); y: the least height (m) a level of detail is judged by; z: the view asked of a box this much smaller (objects.cull_shrink); w: the occlusion of one this much smaller (objects.occlusion_shrink)
+	float debug[4];                    // x: 1 the camera's culling keeps the boxes it hid (objects_t.occlusion_shown); z, w: objects_cull.comp's
+	float least[4];                    // y: the least height (m) a level of detail is judged by; z: the view asked of a box this much smaller (objects.cull_shrink); w: the occlusion of one this much smaller (objects.occlusion_shrink)
 	int32_t work[4];                   // objects to look at (the ranges' total), the ranges, where the strays start in the order, where the ranges start in the cells' buffer (words)
 	int32_t water[4];                  // where the cells' dry bits start in the cells' buffer (words), 1 if they are there
 	int32_t hiz_levels[HIZ_MAX_LEVELS][4]; // the pyramid's levels (hiz_level_table)
@@ -4470,9 +4032,9 @@ typedef struct
 SDL_COMPILE_TIME_ASSERT(cull_uniforms_size, sizeof(cull_uniforms_t) == 336 + 16 * HIZ_MAX_LEVELS + 64 + 80 + 48 + 16);
 
 // Levels of detail (objects_cull.comp): each model's objects counted per
-// level, its impostors after; a model's four vec4s in the model table
+// level; a model's five vec4s in the model table
 #define LOD_LEVELS 4
-#define MODEL_FLOATS 28
+#define MODEL_FLOATS 20
 // A model's height on screen (pixels) below which it is drawn at levels 1,
 // 2 and 3 (objects.lod_distance_scale moves them)
 static const float lod_base_pixels[3] = { 300.0f, 120.0f, 50.0f };
@@ -4541,12 +4103,6 @@ static gpu_buffer_t *grow_buffer(gpu_buffer_t *buffer, SDL_GPUBufferUsageFlags u
 	buffer = gpu_create_buffer(usage, capacity);
 	*capacity_bytes = buffer != NULL ? capacity : 0;
 	return buffer;
-}
-
-// Whether a model has an impostor to draw
-static bool has_impostor(const objects_t *objects, int model)
-{
-	return model < objects->impostor_capacity && objects->impostors[model].in_array && objects->impostor_pipeline != NULL;
 }
 
 // Whether a model goes in the shadows' shared buffers (see objects.h): one
@@ -4987,8 +4543,7 @@ static bool upload_tables(objects_t *objects)
 	int type_count = SDL_max(objects->types.type_count, 1);
 	int model_count = SDL_max(objects->model_count, 1);
 	float *types = SDL_calloc((size_t)type_count * 4, sizeof(float));
-	// Per model: its box (see objects_cull.comp), then its impostor's
-	// bounding sphere (radius 0: none)
+	// Per model: its box and the rest (see objects_cull.comp)
 	float *models = SDL_calloc((size_t)model_count * MODEL_FLOATS, sizeof(float));
 	uint32_t *draws;
 	int draw_count = 0;
@@ -4996,7 +4551,7 @@ static bool upload_tables(objects_t *objects)
 
 	for (int m = 0; m < objects->model_count; m++)
 	{
-		draw_count += objects->models[m].material_count * (objects->models[m].lods ? LOD_LEVELS : 1) + (has_impostor(objects, m) ? 1 : 0);
+		draw_count += objects->models[m].material_count * (objects->models[m].lods ? LOD_LEVELS : 1);
 	}
 	draws = SDL_calloc((size_t)SDL_max(draw_count, 1) * 4, sizeof(uint32_t));
 	objects->draw_models = SDL_calloc((size_t)SDL_max(draw_count, 1), sizeof(int));
@@ -5148,17 +4703,13 @@ static bool upload_tables(objects_t *objects)
 			models[MODEL_FLOATS * m + 1] = model->bounds_minimum.y;
 			models[MODEL_FLOATS * m + 2] = model->bounds_maximum.y;
 			models[MODEL_FLOATS * m + 3] = SDL_max(SDL_fabsf(model->bounds_maximum.y), SDL_fabsf(model->bounds_minimum.y));
-			if (has_impostor(objects, m))
-			{
-				SDL_memcpy(&models[MODEL_FLOATS * m + 4], objects->impostors[m].sphere, sizeof(float) * 4);
-			}
 			// (a type of it with no_lod: whole at every distance, its levels
 			// not drawn; the largest say, as lod_distance_scale's)
 			// (not while one of its levels is asked for by the console)
 			int forced = model_forced != NULL ? model_forced[m] : 0;
 			bool whole = model_whole != NULL && model_whole[m] && forced == 0;
 
-			models[MODEL_FLOATS * m + 8] = model->lods && !whole ? 1.0f : 0.0f;
+			models[MODEL_FLOATS * m + 4] = model->lods && !whole ? 1.0f : 0.0f;
 			// Its levels (objects_cull.comp): a tree's by its height on
 			// screen (they leave out its finest branches); a prop's (meshes
 			// of their own, tools/potop_prop) by how far off each is: 2 and
@@ -5167,7 +4718,7 @@ static bool upload_tables(objects_t *objects)
 			// a low wide one, a yard of sheds, piles and tools 4 m high and
 			// 14 across, went coarse a few meters off, judged by its
 			// height alone)
-			models[MODEL_FLOATS * m + 9] = SDL_max(model->bounds_maximum.y - model->bounds_minimum.y, 1.6f * model->horizontal_radius);
+			models[MODEL_FLOATS * m + 5] = SDL_max(model->bounds_maximum.y - model->bounds_minimum.y, 1.6f * model->horizontal_radius);
 			for (int k = 0; k < model->material_count; k++)
 			{
 				// (a plant's far leaves' triangles, its wood of fewer sides:
@@ -5176,24 +4727,24 @@ static bool upload_tables(objects_t *objects)
 				if (model->materials[k].lod_meshes && (!model->plant || model->lod_meters[0] > 0.0f) && !model->materials[k].leaf_triangles
 					&& !model->materials[k].far_wood && !whole)
 				{
-					models[MODEL_FLOATS * m + 8] = 2.0f;
-					SDL_memcpy(&models[MODEL_FLOATS * m + 9], model->lod_errors, sizeof(float) * 3);
+					models[MODEL_FLOATS * m + 4] = 2.0f;
+					SDL_memcpy(&models[MODEL_FLOATS * m + 5], model->lod_errors, sizeof(float) * 3);
 					// (a plant's whose recipe gave each level its distance:
 					// 3 and the meters, exactly, whatever the settings)
 					if (model->lod_meters[0] > 0.0f)
 					{
-						models[MODEL_FLOATS * m + 8] = 3.0f;
-						SDL_memcpy(&models[MODEL_FLOATS * m + 9], model->lod_meters, sizeof(float) * 3);
+						models[MODEL_FLOATS * m + 4] = 3.0f;
+						SDL_memcpy(&models[MODEL_FLOATS * m + 5], model->lod_meters, sizeof(float) * 3);
 					}
 					break;
 				}
 			}
 			// (its type's own distances, objects.ini's lod_meters: those,
 			// exactly, whatever its kind of levels and the settings)
-			if (models[MODEL_FLOATS * m + 8] > 0.5f && model_meters != NULL && model_meters[3 * m] > 0.0f)
+			if (models[MODEL_FLOATS * m + 4] > 0.5f && model_meters != NULL && model_meters[3 * m] > 0.0f)
 			{
-				models[MODEL_FLOATS * m + 8] = 3.0f;
-				SDL_memcpy(&models[MODEL_FLOATS * m + 9], &model_meters[3 * m], sizeof(float) * 3);
+				models[MODEL_FLOATS * m + 4] = 3.0f;
+				SDL_memcpy(&models[MODEL_FLOATS * m + 5], &model_meters[3 * m], sizeof(float) * 3);
 			}
 			// (its type's lod_distance_scale: the houses' finer farther off,
 			// the forests' as they were; the largest of the types using it)
@@ -5202,57 +4753,38 @@ static bool upload_tables(objects_t *objects)
 				// (by height: the height on screen it is judged by; a
 				// generated house's or a prop's own levels: each one's error
 				// in meters, the same: farther before it is small enough)
-				for (int k = 0; k < (models[MODEL_FLOATS * m + 8] > 2.5f ? 0 : (models[MODEL_FLOATS * m + 8] > 1.5f ? 3 : 1)); k++)
+				for (int k = 0; k < (models[MODEL_FLOATS * m + 4] > 2.5f ? 0 : (models[MODEL_FLOATS * m + 4] > 1.5f ? 3 : 1)); k++)
 				{
-					models[MODEL_FLOATS * m + 9 + k] *= scale > 0.0f ? SDL_clamp(scale, 0.1f, 20.0f) : 1.0f;
+					models[MODEL_FLOATS * m + 5 + k] *= scale > 0.0f ? SDL_clamp(scale, 0.1f, 20.0f) : 1.0f;
 				}
 			}
 			// Its box across (x and z, least and most): the occlusion test's
 			// box turned as the object stands (a long house's outline, not a
 			// square round its farthest corner)
-			models[MODEL_FLOATS * m + 12] = model->bounds_minimum.x;
-			models[MODEL_FLOATS * m + 13] = model->bounds_minimum.z;
-			models[MODEL_FLOATS * m + 14] = model->bounds_maximum.x;
-			models[MODEL_FLOATS * m + 15] = model->bounds_maximum.z;
+			models[MODEL_FLOATS * m + 8] = model->bounds_minimum.x;
+			models[MODEL_FLOATS * m + 9] = model->bounds_minimum.z;
+			models[MODEL_FLOATS * m + 10] = model->bounds_maximum.x;
+			models[MODEL_FLOATS * m + 11] = model->bounds_maximum.z;
 			// Its place in the shared buffers (bits, objects_cull.comp)
 			if (pooled)
 			{
-				SDL_memcpy(&models[MODEL_FLOATS * m + 16], &pool_bases[2 * m], sizeof(uint32_t) * 2);
-			}
-			// Its impostor's layer in its kind's arrays, and how leafy (a
-			// plant's -1: told a texel at a time), into its impostors'
-			// instances (objects_cull.comp, impostor.vert)
-			if (has_impostor(objects, m))
-			{
-				// (with how wide its pictures are covered after the point:
-				// 0.9 of it, 0 not known; impostor.vert takes them apart)
-				models[MODEL_FLOATS * m + 18] = (float)objects->impostors[m].layer + 0.9f * SDL_clamp(objects->impostors[m].across, 0.0f, 1.0f);
-				models[MODEL_FLOATS * m + 19] = objects->impostors[m].look[1] > 0.5f ? -1.0f : objects->impostors[m].look[0];
+				SDL_memcpy(&models[MODEL_FLOATS * m + 12], &pool_bases[2 * m], sizeof(uint32_t) * 2);
 			}
 			// A building's look (its type's age, its spread, its lichen and
 			// moss): into each of its instances, for prop_body.glsl, so that
 			// the buildings of many models share one draw
-			models[MODEL_FLOATS * m + 20] = model->age;
-			models[MODEL_FLOATS * m + 21] = model->age_random;
-			models[MODEL_FLOATS * m + 22] = model->lichen > 0.0f ? model->lichen : BUILDING_LICHEN;
-			models[MODEL_FLOATS * m + 23] = model->moss > 0.0f ? model->moss : BUILDING_MOSS;
-			// Its impostor from so many meters on, exactly (its recipe's;
-			// 0: by the settings, objects_cull.comp)
-			models[MODEL_FLOATS * m + 24] = model->impostor_meters;
+			models[MODEL_FLOATS * m + 16] = model->age;
+			models[MODEL_FLOATS * m + 17] = model->age_random;
+			models[MODEL_FLOATS * m + 18] = model->lichen > 0.0f ? model->lichen : BUILDING_LICHEN;
+			models[MODEL_FLOATS * m + 19] = model->moss > 0.0f ? model->moss : BUILDING_MOSS;
 			// Held at one level by the console: as if the levels up to it
-			// came at 0 m and the rest, and its impostor, never
-			if (forced > 0)
+			// came at 0 m and the rest never
+			if (forced > 0 && models[MODEL_FLOATS * m + 4] > 0.5f)
 			{
-				bool as_impostor = forced == OBJECT_FORCED_IMPOSTOR;
-
-				models[MODEL_FLOATS * m + 24] = as_impostor ? 0.001f : FORCED_NEVER_METERS;
-				if (models[MODEL_FLOATS * m + 8] > 0.5f)
+				models[MODEL_FLOATS * m + 4] = 3.0f;
+				for (int k = 0; k < 3; k++)
 				{
-					models[MODEL_FLOATS * m + 8] = 3.0f;
-					for (int k = 0; k < 3; k++)
-					{
-						models[MODEL_FLOATS * m + 9 + k] = as_impostor || forced - 1 > k ? 0.0f : FORCED_NEVER_METERS;
-					}
+					models[MODEL_FLOATS * m + 5 + k] = forced - 1 > k ? 0.0f : FORCED_NEVER_METERS;
 				}
 			}
 			// Each material at each of the model's levels of detail (one if it
@@ -5315,7 +4847,7 @@ static bool upload_tables(objects_t *objects)
 		SDL_free(model_forced);
 		// The models' own buffers let go where the shared ones hold all
 		// that is drawn of them: their geometry on the card once, not twice
-		// (the impostors' baker takes it from the shared buffers then)
+		// (the thumbnails take it from the shared buffers then)
 		{
 			int let_go = 0;
 			uint64_t bytes = 0;
@@ -5403,23 +4935,6 @@ static bool upload_tables(objects_t *objects)
 			}
 			SDL_free(sorted);
 		}
-		// The impostors' draws, after every material's: one per model that
-		// has one, of the model's second set of counts (model_count + m)
-		objects->impostor_first_draw = objects->draw_count;
-		for (int m = 0; m < objects->model_count; m++)
-		{
-			if (has_impostor(objects, m))
-			{
-				draws[4 * objects->draw_count] = (uint32_t)(LOD_LEVELS * objects->model_count + m);
-				draws[4 * objects->draw_count + 1] = 6;
-				draws[4 * objects->draw_count + 2] = 0;
-				objects->draw_models[objects->draw_count] = m;
-				objects->draw_materials[objects->draw_count] = -1;
-				objects->draw_levels[objects->draw_count] = 0;
-				objects->draw_count++;
-			}
-		}
-		objects->impostor_draw_count = objects->draw_count - objects->impostor_first_draw;
 		objects->draw_table_stamp++;
 		assign_draw_classes(objects, draws);
 		// (each draw's flags kept: draw_models binds the shared buffers or
@@ -5465,10 +4980,10 @@ static bool upload_tables(objects_t *objects)
 	}
 	for (int p = 0; p < OBJECTS_PASSES && ok; p++)
 	{
-		// Per model at each level of detail, then per model's impostor:
+		// Per model at each level of detail:
 		// count, next place, first place
 		objects->count_buffers[p] = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
-			(uint32_t)(sizeof(uint32_t) * 3 * (LOD_LEVELS + 1) * (size_t)model_count));
+			(uint32_t)(sizeof(uint32_t) * 3 * LOD_LEVELS * (size_t)model_count));
 		objects->argument_storage[p] = gpu_create_buffer(SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE,
 			argument_bytes(draw_count));
 		// Only the indirect draws read this one (see particles.h on why the
@@ -7091,19 +6606,9 @@ static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum
 		? objects->instances[objects->highlight_instance].gpu_slot : -1;
 	// (no fade: a band too thin to stand in)
 	// (the mirror's picture is smaller than the scene's: its objects as
-	// many pixels smaller, their impostors and coarser levels nearer)
+	// many pixels smaller, their coarser levels nearer)
 	float detail = pass == PASS_MIRROR ? SDL_clamp(objects->mirror_detail, 0.05f, 1.0f) : 1.0f;
 
-	uniforms.impostor_factor = pass_kind(pass) == PASS_CAMERA && objects->impostors_enabled ? objects->impostor_factor * detail : 0.0f;
-	uniforms.debug[1] = pass_kind(pass) == PASS_CAMERA && objects->impostors_enabled ? objects->plant_impostor_factor * detail : 0.0f;
-	// (the far shadow map's plants as their impostors, from so far on:
-	// objects_cull.comp, objects_render_shadow)
-	if (pass == PASS_FAR_SHADOW)
-	{
-		objects->far_shadow_impostors_drawn = objects->far_shadow_impostor_meters >= 0.0f && objects->impostor_shadow_pipeline != NULL
-			&& objects->impostor_index_buffer != NULL && objects->impostor_arrays[1][0] != NULL && objects->impostor_draw_count > 0;
-		uniforms.debug[2] = objects->far_shadow_impostors_drawn ? objects->far_shadow_impostor_meters + 1.0f : 0.0f;
-	}
 	// Levels of detail: the camera's by size on screen; the near shadow map
 	// at least level 1 (the finest branches' shadows are lost in the
 	// leaves'), the far one at level 3 (its texels are
@@ -7127,8 +6632,6 @@ static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum
 	{
 		uniforms.least[1] = objects->lod_full_detail_meters * uniforms.lod_pixels[0] / objects->lod_factor;
 	}
-	// (objects.impostor_least_meters: however small, a mesh up to there)
-	uniforms.least[0] = SDL_max(objects->impostor_least_meters, 0.0f);
 	// (the camera's view alone: a shadow's or the mirror's box whole)
 	uniforms.least[2] = pass == PASS_CAMERA ? SDL_clamp(objects->cull_shrink, 0.0f, 0.5f) : 0.0f;
 	uniforms.least[3] = pass == PASS_CAMERA ? SDL_clamp(objects->occlusion_shrink, 0.0f, 0.8f) : 0.0f;
@@ -7143,14 +6646,6 @@ static void cull_tests(objects_t *objects, pass_t pass, const frustum_t *frustum
 		uniforms.under_water[2] = (float)objects->dry_water->size;
 	}
 	uniforms.under_water[3] = objects->mirror_plane_height;
-	// (the mirror's, impostors only: whatever has one as it, from the eye
-	// on; what has none keeps its mesh)
-	if (pass == PASS_MIRROR && objects->mirror_impostors_only && objects->impostors_enabled)
-	{
-		uniforms.impostor_factor = 1e-6f;
-		uniforms.debug[1] = 1e-6f;
-		uniforms.least[0] = 0.0f;
-	}
 	if (pass == PASS_CAMERA && objects->occlusion->ready && !objects->no_terrain_occlusion)
 	{
 		// The matrix the pyramid was made with (last frame's camera), as
@@ -7743,10 +7238,9 @@ static void classify_draws(objects_t *objects)
 // Where the groups its draws bind sit in the objects' shaders (gpu.h).
 // The scene's (scene_group.h), in every lit shader of
 // theirs: the shadow maps 0 and 1, the variation 2, the clouds' shadows 4,
-// the ground's from 8, the vertex stage's two from 0 (the plants' and the
-// impostors'), the lights' buffers. A material's four textures for the
-// camera: its color 3, its maps 5 to 7 (the impostors' four atlases sit at
-// the same); for a shadow map its color alone, at 0. (The objects' own draws
+// the ground's from 8, the vertex stage's two from 0 (the
+// plants'), the lights' buffers. A material's four textures for the
+// camera: its color 3, its maps 5 to 7; for a shadow map its color alone, at 0. (The objects' own draws
 // bind no material: the texture table)
 static gpu_group_map_t scene_map;
 static gpu_group_map_t material_map;
@@ -8356,7 +7850,7 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		const object_model_t *model = &objects->models[objects->draw_models[d]];
 		const object_material_t *material;
 
-		// The impostors' draws: see draw_impostors; models no object shows
+		// Models no object shows
 		if (objects->draw_materials[d] < 0 || !model_on_map(objects, objects->draw_models[d]))
 		{
 			continue;
@@ -8461,46 +7955,6 @@ static int draw_models(const objects_t *objects, gpu_render_pass_t *pass, bool a
 		n += run - 1;
 	}
 	return draw_calls;
-}
-
-// The impostors the camera's culling picked: a square each (see impostors.h)
-static int draw_impostors(const objects_t *objects, gpu_render_pass_t *pass)
-{
-	gpu_buffer_t *instance_buffer = objects->instance_buffers[objects->prepared_pass];
-	gpu_texture_t *empty = objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : objects->impostor_arrays[1][0];
-
-	if (objects->impostor_pipeline == NULL || objects->impostor_index_buffer == NULL || objects->impostor_draw_count <= 0 || empty == NULL)
-	{
-		return 0;
-	}
-	gpu_pass_pipeline(pass, objects->impostor_pipeline);
-	{
-		// A tint to tell them from the models (rgb, how much)
-		float tint[4] = { 1.0f, 0.2f, 0.9f, objects->impostors_tinted ? 0.6f : 0.0f };
-
-		gpu_push_block(GPU_STAGE_FRAGMENT, GPU_BLOCK_DRAW, tint, sizeof(tint));
-	}
-	// Every impostor's atlases, by kind (a kind with none: the other's
-	// arrays in its place, never read): where a material's four textures
-	// are (albedo 3, normal 5, the plants' 6 and 7)
-	gpu_group_set_texture(objects->impostor_group, GPU_STAGE_FRAGMENT, 0, objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : empty,
-		gpu.linear_clamp);
-	gpu_group_set_texture(objects->impostor_group, GPU_STAGE_FRAGMENT, 1, objects->impostor_arrays[0][1] != NULL ? objects->impostor_arrays[0][1] : empty,
-		gpu.linear_clamp);
-	gpu_group_set_texture(objects->impostor_group, GPU_STAGE_FRAGMENT, 2, objects->impostor_arrays[1][0] != NULL ? objects->impostor_arrays[1][0] : empty,
-		gpu.linear_clamp);
-	gpu_group_set_texture(objects->impostor_group, GPU_STAGE_FRAGMENT, 3, objects->impostor_arrays[1][1] != NULL ? objects->impostor_arrays[1][1] : empty,
-		gpu.linear_clamp);
-	if (!gpu_group_bind_mapped(pass, objects->impostor_group, &material_map))
-	{
-		return 0;
-	}
-	gpu_pass_vertex_buffers(pass, 0, &instance_buffer, 1);
-	gpu_pass_index_buffer(pass, objects->impostor_index_buffer, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-	// One call for them all: each model's instances know its layer
-	gpu_draw_indexed_indirect(pass, objects->argument_buffers[objects->prepared_pass],
-		(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)objects->impostor_first_draw), (uint32_t)objects->impostor_draw_count);
-	return 1;
 }
 
 bool objects_prepare(objects_t *objects, const camera_t *camera)
@@ -8631,9 +8085,9 @@ static bool visit_for_shells(const objects_t *objects, int index, void *user)
 	{
 		return true;
 	}
-	// (its sphere on the ground, objects_cull.comp's row of the model)
+	// (how far it reaches on the ground, objects_cull.comp's row of the model)
 	radius = objects->model_table != NULL && model_index < objects->model_table_count
-		? objects->model_table[MODEL_FLOATS * model_index + 7] * object->scale : 4.0f * object->scale;
+		? objects->model_table[MODEL_FLOATS * model_index] * object->scale : 4.0f * object->scale;
 	if (water_under_circle(objects, object->x, object->z, radius))
 	{
 		objects->shell_models[model_index] = 1;
@@ -8931,8 +8385,8 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 		objects->wind_uniform[7] = 0.0f;
 	}
 	// What all of them read of the scene, bound once: it stays through the
-	// pipelines below (scene_group.h; the vertex stage's for the plants' and
-	// the impostors' shaders, sky_vertex.glsl)
+	// pipelines below (scene_group.h; the vertex stage's for the plants'
+	// shaders, sky_vertex.glsl)
 	make_group_maps();
 	grow_material_groups(objects);
 	scene = scene_group(objects->prepared_pass == PASS_MIRROR ? SCENE_VIEW_MIRROR : SCENE_VIEW_CAMERA);
@@ -9004,8 +8458,8 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 			part_end(objects, GPU_PASS_MOSS_SHELLS);
 		}
 	}
-	// (the camera's: the card's time for the plants' bark, their leaves
-	// and the impostors, each told by the console's gpu_times apart from
+	// (the camera's: the card's time for the plants' bark and their
+	// leaves, each told by the console's gpu_times apart from
 	// the rest of the objects)
 	bool timed = objects->prepared_pass == PASS_CAMERA;
 	// The leaves' depth first, alone (objects.leaves_prepass: the camera's,
@@ -9064,23 +8518,9 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 	{
 		draw_plant_leaves(objects, pass, timed, plants_unlit, leaves_prepass);
 	}
-	if ((objects->draw_skip & OBJECTS_SKIP_IMPOSTORS) == 0)
-	{
-		if (timed)
-		{
-			gpu_timer_mark_begin(GPU_PASS_IMPOSTORS);
-			gpu_timer_count_begin(GPU_PASS_IMPOSTORS);
-		}
-		objects->draw_call_count += draw_impostors(objects, pass);
-		if (timed)
-		{
-			gpu_timer_count_end(GPU_PASS_IMPOSTORS);
-			gpu_timer_mark_end(GPU_PASS_IMPOSTORS);
-		}
-	}
 }
 
-bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail, bool impostors_only)
+bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail)
 {
 	frustum_t frustum = frustum_from_matrix(mirrored->view_projection);
 	int prepared = objects->prepared_pass;
@@ -9092,7 +8532,6 @@ bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float 
 		return false;
 	}
 	objects->mirror_detail = detail;
-	objects->mirror_impostors_only = impostors_only;
 	cull_pass(objects, PASS_MIRROR, &frustum, mirrored->eye_position);
 	objects->mirror_prepared = objects->prepared_pass == PASS_MIRROR;
 	// (the camera's stays the pass prepared: its draw comes later)
@@ -9137,7 +8576,7 @@ void objects_prepare_shadow(objects_t *objects, const shadow_map_t *shadow, cons
 	{
 		// (the light's box: the whole map, or a square of it round the
 		// camera with all that may shade it)
-		// (the eye: for what is far enough to cast its impostor's shadow)
+		// (the eye: for what is too far from it to cast one there)
 		cull_pass(objects, PASS_FAR_SHADOW, &frustum, objects->far_shadow_eye);
 	}
 	// The statistics are about what the camera sees
@@ -9153,21 +8592,17 @@ void objects_prepare_shadow_layer(objects_t *objects, const shadow_map_t *shadow
 
 void objects_prepare_sky_occlusion(objects_t *objects, const shadow_map_t *shadow, float least_height)
 {
-	// (the far shadow map's own are not the sky's: its plants as their
-	// impostors, a flat picture through a crown's middle, where the sky's
-	// layers in the air want the crown itself; and its debugging's none)
-	float impostor_meters = objects->far_shadow_impostor_meters;
+	// (the far shadow map's own are not the sky's: its limits, and its
+	// debugging's no plants)
 	bool no_plants = objects->far_shadow_no_plants;
 	bool limited = objects->far_shadow_limited;
 
 	objects->preparing_sky_occlusion = true;
 	objects->far_shadow_limited = false;
-	objects->far_shadow_impostor_meters = -1.0f;
 	objects->far_shadow_no_plants = false;
 	objects->far_shadow_least_height = SDL_max(least_height, 0.0f);
 	objects_prepare_shadow(objects, shadow, NULL);
 	objects->far_shadow_least_height = 0.0f;
-	objects->far_shadow_impostor_meters = impostor_meters;
 	objects->far_shadow_no_plants = no_plants;
 	objects->far_shadow_limited = limited;
 	objects->preparing_sky_occlusion = false;
@@ -9319,44 +8754,6 @@ void objects_render_shadow(objects_t *objects, gpu_render_pass_t *pass)
 		draw_calls += draw_models(objects, pass, false, DRAW_PLANTS);
 		draw_calls += draw_models(objects, pass, true, DRAW_PLANTS);
 	}
-	// The far map's plants told apart as impostors: their pictures from the
-	// sun's side, one call for them all
-	if (objects->prepared_pass == PASS_FAR_SHADOW && objects->far_shadow_impostors_drawn)
-	{
-		gpu_buffer_t *instance_buffer = objects->instance_buffers[PASS_FAR_SHADOW];
-		gpu_texture_t *plants = objects->impostor_arrays[1][0];
-		// (a draw a model, for the window: those wanted are next to each
-		// other)
-		int first_wanted = -1;
-		int wanted = 0;
-
-		for (int i = 0; i < objects->impostor_draw_count; i++)
-		{
-			if (draw_wanted())
-			{
-				first_wanted = first_wanted < 0 ? i : first_wanted;
-				wanted++;
-			}
-			tell_draw("impostors of", objects->models[objects->draw_models[objects->impostor_first_draw + i]].name, 0, 2);
-		}
-		if (wanted > 0)
-		{
-			// (impostor_shadow.frag's two atlases, 0 and 1: the hemisphere's
-			// grids', the plants' again where there are none, and the plants')
-			gpu_group_set_texture(objects->impostor_shadow_group, GPU_STAGE_FRAGMENT, 0,
-				objects->impostor_arrays[0][0] != NULL ? objects->impostor_arrays[0][0] : plants, gpu.linear_clamp);
-			gpu_group_set_texture(objects->impostor_shadow_group, GPU_STAGE_FRAGMENT, 1, plants, gpu.linear_clamp);
-			gpu_pass_pipeline(pass, objects->impostor_shadow_pipeline);
-			if (gpu_group_bind(pass, objects->impostor_shadow_group))
-			{
-				gpu_pass_vertex_buffers(pass, 0, &instance_buffer, 1);
-				gpu_pass_index_buffer(pass, objects->impostor_index_buffer, SDL_GPU_INDEXELEMENTSIZE_16BIT);
-				gpu_draw_indexed_indirect(pass, objects->argument_buffers[PASS_FAR_SHADOW],
-					(uint32_t)(sizeof(uint32_t) * DRAW_ARGUMENT_WORDS * (size_t)(objects->impostor_first_draw + first_wanted)), (uint32_t)wanted);
-				draw_calls++;
-			}
-		}
-	}
 	frame_profile_count(FRAME_SHADOW_DRAW_CALLS, draw_calls);
 	objects->shadow_draw_calls_counted += draw_calls;
 	objects->prepared_pass = -1;
@@ -9477,7 +8874,7 @@ static float wood_factor(const objects_t *objects, const object_instance_t *inst
 	return most + (1.0f - most) * steep * steep * (3.0f - 2.0f * steep);
 }
 
-int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, bool *impostor_out, int *triangles_out, int *finest_triangles_out,
+int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, int *triangles_out, int *finest_triangles_out,
 	int *levels_out)
 {
 	const object_instance_t *object;
@@ -9492,7 +8889,6 @@ int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, b
 	float dy;
 	float dz;
 
-	*impostor_out = false;
 	*triangles_out = 0;
 	*finest_triangles_out = 0;
 	*levels_out = 1;
@@ -9512,24 +8908,8 @@ int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, b
 	dy = object->ground_height + object->lift_meters - eye.y;
 	dz = object->z - eye.z;
 	distance = SDL_max(SDL_sqrtf(dx * dx + dy * dy + dz * dz), 0.01f);
-	// Its impostor (the camera's pass: objects_cull.comp, visible)
-	if (objects->impostors_enabled)
-	{
-		float radius = row[7] * object->scale;
-		float factor = row[19] < 0.0f ? objects->plant_impostor_factor : objects->impostor_factor;
-		float own_meters = row[24];
-
-		if (factor > 0.0f)
-		{
-			*impostor_out = radius > 0.0f && radius * factor < distance && distance >= SDL_max(objects->impostor_least_meters, 0.0f);
-			if (own_meters > 0.0f)
-			{
-				*impostor_out = radius > 0.0f && distance >= own_meters;
-			}
-		}
-	}
 	// Its level of detail (the same shader's)
-	if (row[8] > 0.5f)
+	if (row[4] > 0.5f)
 	{
 		*levels_out = LOD_LEVELS;
 		if (objects->lod_enabled && objects->lod_factor > 0.0f)
@@ -9542,17 +8922,17 @@ int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, b
 
 			for (int k = 0; k < 3; k++)
 			{
-				if (row[8] > 2.5f)
+				if (row[4] > 2.5f)
 				{
-					level += distance * (k > 0 ? wood : 1.0f) >= row[9 + k] ? 1 : 0;
+					level += distance * (k > 0 ? wood : 1.0f) >= row[5 + k] ? 1 : 0;
 				}
-				else if (row[8] > 1.5f)
+				else if (row[4] > 1.5f)
 				{
-					level += row[9 + k] * object->scale * objects->lod_factor / distance < prop_pixels ? 1 : 0;
+					level += row[5 + k] * object->scale * objects->lod_factor / distance < prop_pixels ? 1 : 0;
 				}
 				else
 				{
-					float height = SDL_max(row[9] * object->scale, least_height);
+					float height = SDL_max(row[5] * object->scale, least_height);
 
 					level += height * objects->lod_factor / distance < lod_base_pixels[k] / SDL_max(objects->lod_distance_scale, 0.05f) * (k > 0 ? wood : 1.0f) ? 1 : 0;
 				}
@@ -10161,7 +9541,7 @@ static uint32_t ray_part_look(const object_model_t *model, const object_material
 static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *makings_left, bool *more_to_make)
 {
 	const object_model_t *model = &objects->models[m];
-	impostor_geometry_t geometry;
+	object_model_place_t geometry;
 	gpu_ray_part_t parts[OBJECTS_RAY_PARTS_A_MODEL];
 	int part_materials[OBJECTS_RAY_PARTS_A_MODEL];
 	uint32_t part_looks[OBJECTS_RAY_PARTS_A_MODEL];
@@ -10223,7 +9603,7 @@ static gpu_ray_structure_t *model_ray_bottom(objects_t *objects, int m, int *mak
 		*more_to_make = true;
 		return NULL;
 	}
-	// (its geometry in the shared buffers, as the impostors' baker takes
+	// (its geometry in the shared buffers, as the thumbnails take
 	// it; a model not there yet is asked for again)
 	if (!model_card_geometry(objects, m, &geometry))
 	{

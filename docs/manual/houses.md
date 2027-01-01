@@ -134,8 +134,7 @@ of about 50 triangles a little inside the real surfaces, flagged
 `OBJECT_MATERIAL_COLLISION_ONLY` (512; to be read by the engine: solid,
 never drawn; until then `shape = mesh` takes the whole thing and the
 shell stays hidden inside). Walls, roof and base are `WEATHERED` with
-texture coordinates, not triplanar (a triplanar material would cost the
-model its impostor): the game grows moss on their north sides and lays
+texture coordinates, not triplanar: the game grows moss on their north sides and lays
 snow on the roof when there is any. Textures: four files per material
 under `data/`, named in the recipe (`walls_color_texture`,
 `walls_normal_texture`, `walls_arm_texture`, `walls_emissive_texture`,

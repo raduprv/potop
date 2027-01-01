@@ -1,6 +1,6 @@
 // The sky's occlusion, worked out per vertex (sky_occlusion.glsl): for what
-// is drawn over and over on the same pixels (the plants' leaves, the
-// impostors), where it changes slowly (a meter or so) and a pixel's own
+// is drawn over and over on the same pixels (the plants'
+// leaves), where it changes slowly (a meter or so) and a pixel's own
 // would cost many lookups. SKY_VERTEX_BINDING and the next: the occlusion,
 // its layers. Wants the scene block.
 

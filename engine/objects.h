@@ -28,7 +28,7 @@
 
 #include "camera.h"
 #include "hiz.h"
-#include "impostors.h"
+#include "thumbnails.h"
 #include "object_model.h"
 #include "object_types.h"
 #include "settings.h"
@@ -100,8 +100,7 @@
 // What objects_t's draw_skip leaves out of the camera's picture
 #define OBJECTS_SKIP_OTHERS 1u       // buildings, props, all that is no plant
 #define OBJECTS_SKIP_PLANTS 2u       // the plants' models (bark and leaves)
-#define OBJECTS_SKIP_IMPOSTORS 4u    // what is drawn as a picture of itself, far away
-#define OBJECTS_SKIP_PLANT_LIGHT 8u  // the plants drawn, cut out and all, but their depth alone: not lit, no colour (what their lighting costs)
+#define OBJECTS_SKIP_PLANT_LIGHT 4u  // the plants drawn, cut out and all, but their depth alone: not lit, no colour (what their lighting costs)
 
 typedef enum
 {
@@ -211,33 +210,9 @@ typedef struct
 	// of theirs, object_model_t.waiting), and the seconds that took
 	int models_loaded;
 	double models_seconds;
-	// Far away, the models worth it are drawn as pictures of themselves
-	// (see impostors.h): one per model (none: no albedo), made outside the
-	// frames (objects_update_impostors) when impostors_pending
-	impostor_t *impostors;
-	int impostor_capacity;
-	impostor_baker_t impostor_baker;
-	bool impostors_pending;
-	double impostors_gathered_seconds; // when the new ones were last put in the arrays (the clock; 0: not yet)
-	bool impostors_enabled;        // objects.impostors (the settings)
-	bool plant_impostors;          // objects.plant_impostors: the plants get impostors too
-	bool impostors_everywhere;     // the console's "objects impostors all": at any distance (to look at them)
-	bool impostors_tinted;         // the World window: impostors tinted, to tell them from the models
-	// The culling's switch to impostors: the projection's focal length
-	// times the scene's height in pixels, over a picture's (0: none)
-	float impostor_factor;
-	float plant_impostor_factor;   // the same for the plants' (objects.plant_impostor_pixels)
-	gpu_pipeline_t *impostor_pipeline;
-	gpu_pipeline_t *impostor_shadow_pipeline;   // their shadows in the far shadow map (impostor_shadow.vert)
-	// Every impostor's atlases, a layer each, in arrays by kind (0: the
-	// hemisphere's grid, 1: a plant's), albedo then normal: all of them
-	// drawn in one call (draw_impostors)
-	gpu_texture_t *impostor_arrays[2][2];
 	// The editor's object in hand (its id; 0 none): no body while carried
 	// (physics_drop_body; made again where it is put down)
 	uint32_t carried_id;
-	int impostor_first_draw;       // the impostors' draws, after every material's
-	int impostor_draw_count;
 	// The editor's pictures of the models (its object browser), a texture a
 	// model (NULL: not made yet, or could not be), made a few a frame once
 	// wanted (objects_update_thumbnails), of the models asked for alone: a
@@ -245,10 +220,9 @@ typedef struct
 	gpu_texture_t **thumbnails;
 	int thumbnail_capacity;
 	bool thumbnails_wanted;
+	thumbnail_maker_t thumbnail_maker;
 	uint8_t *thumbnail_states;     // a byte a model: OBJECT_THUMBNAIL_ASKED by the browser, then OBJECT_THUMBNAIL_DONE
-	gpu_buffer_t *impostor_index_buffer;  // a square: two triangles
-	// The groups of resources its draws bind (gpu.h): the impostors'
-	// atlases, for the camera and for the far shadow map; the occlusion's
+	// The groups of resources its draws bind (gpu.h): the occlusion's
 	// debug views' buffers. And a material's four textures as a group, for
 	// who draws with them outside the objects' own draws
 	// (objects_bind_plant_material): two a material of every model there is
@@ -279,8 +253,6 @@ typedef struct
 	// snow on things)
 	float draw_record_inputs[5];
 	uint32_t draw_table_stamp;         // counts the draws' table's makings
-	gpu_group_t *impostor_group;
-	gpu_group_t *impostor_shadow_group;
 	gpu_group_t *occlusion_debug_group;
 
 	// The buildings' textures' level of detail bias this frame (the TAA's
@@ -333,8 +305,8 @@ typedef struct
 	// kept after the other passes say it is not this frame's); within how
 	// many meters a texture is wanted whole, a level less each time as far
 	// again (render.texture_full_meters); the models whose textures are
-	// wanted whole whatever is near (1: its impostor waits to be baked of
-	// them, 2: its thumbnail, 4: bound for someone else's drawing since the
+	// wanted whole whatever is near (2: its thumbnail waits to be made of
+	// them, 4: bound for someone else's drawing since the
 	// wants were last told); and the frames since the wants were last told
 	bool model_distance_measured;
 	float texture_full_meters;
@@ -445,13 +417,8 @@ typedef struct
 	bool mirror_prepared;              // chosen this frame: objects_draw_mirror has what to draw
 	int mirror_instance_bound;         // the most it may draw
 	float mirror_detail;               // its picture's size over the scene's (objects seen that much smaller)
-	bool mirror_impostors_only;        // whatever has an impostor drawn as it there, however near (render.water_mirror_impostors)
 	float far_shadow_least_height;     // the far shadow map's pass leaves out what is lower (objects_prepare_sky_occlusion)
 	bool far_shadow_no_plants;         // the far shadow map's pass leaves out the plants (render.debug_far_shadow_no_plants)
-	// ...its plants as their impostors (their pictures from the sun's
-	// side: two triangles a tree) from so far from far_shadow_eye on
-	// (render.far_shadow_impostor_meters; below 0: as their meshes)
-	float far_shadow_impostor_meters;
 	vec3_t far_shadow_eye;
 	// ...and nothing in it farther from far_shadow_eye than its own draw
 	// distance and far_shadow_beyond_meters (render.far_shadow_beyond_meters);
@@ -463,7 +430,6 @@ typedef struct
 	bool preparing_sky_occlusion;      // the far pass is the sky's occlusion's now (objects_prepare_sky_occlusion): at level 2, not 3
 	float far_shadow_beyond_meters;
 	bool far_shadow_tell;              // the far map's draws written to the log, the next time they are begun (the console's farshadow)
-	bool far_shadow_impostors_drawn;   // the far pass's culling told them apart (objects_render_shadow draws them)
 	float far_shadow_small_meters;     // ...and always what is lower than this (stones, bushes: the near map has them)
 	// The draws: each material of each model, in order
 	int *draw_models;
@@ -568,7 +534,6 @@ typedef struct
 	float lod_foliage_kept;            // of a shuffled foliage, the share drawn at level 3 (halfway there at 2)
 	bool leaves_prepass;               // the leaves' depth first, then lit where nearest (objects.leaves_prepass)
 	bool leaves_before_bark;           // without it: the leaves before the bark (objects.leaves_before_bark)
-	float impostor_least_meters;       // nothing drawn as its impostor nearer than this (objects.impostor_least_meters; 0: by its size alone)
 	float lod_full_detail_meters;      // nothing leaves its full detail nearer than this (objects.lod_full_detail_meters; 0: by its size alone)
 	float prop_lod_pixels;             // objects.prop_lod_pixels
 	float wood_lod_nearer;             // objects.wood_lod_nearer
@@ -947,10 +912,10 @@ int objects_raycast(objects_t *objects, vec3_t origin, vec3_t direction, float m
 
 // What the camera's culling draws an object as, seen from eye: its level
 // of detail (0 the finest; objects_cull.comp's rule, worked out here for
-// the one), or its impostor (*impostor_out); its mesh's triangles at that
+// the one); its mesh's triangles at that
 // level and at the finest, how many levels its model has (1: no coarser
 // ones). -1: no such object, or nothing known of its model yet
-int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, bool *impostor_out, int *triangles_out, int *finest_triangles_out,
+int objects_instance_level(const objects_t *objects, int instance, vec3_t eye, int *triangles_out, int *finest_triangles_out,
 	int *levels_out);
 
 // Highlights one object (-1: none) in a color (sRGB, 0..1); valid until the
@@ -1263,12 +1228,8 @@ void objects_follow_water(objects_t *objects, const terrain_t *terrain, const wa
 bool objects_prepare(objects_t *objects, const camera_t *camera);
 void objects_prepare_offsets(objects_t *objects);
 void objects_prepare_finish(objects_t *objects);
-// Makes (or lets go of) the models' impostors when they changed: outside
-// the frames (between gpu_end_frame and the next gpu_begin_frame)
-void objects_update_impostors(objects_t *objects);
-
 // The editor's pictures of the models, a few a frame once thumbnails_wanted
-// (between frames: baking waits for the GPU)
+// (between frames: making one waits for the GPU)
 void objects_update_thumbnails(objects_t *objects);
 
 // Draws what objects_prepare found, in the scene's pass (its scene block
@@ -1279,12 +1240,11 @@ void objects_draw(objects_t *objects, gpu_render_pass_t *pass, const render_sett
 
 // The same for the big water's mirror (water_mirror.h): what the mirrored
 // camera sees chosen (after objects_prepare, before the mirror's pass;
-// detail: the mirror's picture's size over the scene's; impostors_only:
-// whatever has an impostor as it, however near), then drawn into
+// detail: the mirror's picture's size over the scene's), then drawn into
 // its pass with the camera's pipelines; the camera's own stays prepared.
 // No occlusion culling, no highlight, no moss shells. Returns whether
 // there is anything to draw, and the draw calls made
-bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail, bool impostors_only);
+bool objects_prepare_mirror(objects_t *objects, const camera_t *mirrored, float detail);
 int objects_draw_mirror(objects_t *objects, gpu_render_pass_t *pass, const render_settings_t *settings, const shadow_map_t *shadow,
 	const shadow_map_t *near_shadow, gpu_texture_t *variation_texture, float time_seconds);
 
@@ -1321,7 +1281,7 @@ int objects_render_shadow_still(objects_t *objects, gpu_render_pass_t *pass, int
 // The far shadow map's, a part a frame too: objects_prepare_shadow_far
 // tells what is in it once (as objects_prepare_shadow with no camera;
 // false: not this frame); objects_render_shadow_far draws the draws from
-// first on, count of them (the plants' impostors a draw a model), and
+// first on, count of them, and
 // returns how many there are in all. The far pass's lists stay as they
 // were told until it is prepared again; the objects' tables made again
 // meanwhile (objects_shadow_still_serial): from the start

@@ -1317,7 +1317,7 @@ static void far_leaves_section(editor_t *editor, struct nk_context *context)
 }
 
 // The levels of detail of their own (trees): how many, each one's settings,
-// which is shown, what each draws; the impostor's distance
+// which is shown, what each draws
 static void lod_section(editor_t *editor, struct nk_context *context)
 {
 	plant_recipe_t *recipe = &editor->recipe;
@@ -1375,7 +1375,6 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 		editor->lod_shown = k + 1;
 	}
 	recipe->lod_count = count;
-	nk_property_float(context, "Picture (impostor) from (m; 0: game's)", 0.0f, &recipe->impostor_meters, 2000.0f, 5.0f, 1.0f);
 	if (count == 0)
 	{
 		return;
@@ -1405,10 +1404,6 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 		SDL_snprintf(text, sizeof(text), "  camera %.0f m: %s%s", (double)editor->distance, shown == 0 ? "the whole plant" : "level",
 			shown == 0 ? "" : (shown == 1 ? " 1" : (shown == 2 ? " 2" : " 3")));
 		label(context, text);
-		if (recipe->impostor_meters > 0.0f && editor->distance >= recipe->impostor_meters)
-		{
-			label(context, "  (the game draws its picture from here: not shown here)");
-		}
 	}
 	// What each draws
 	if (editor->mesh_ok)

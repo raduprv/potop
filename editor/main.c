@@ -4011,7 +4011,6 @@ static void update_interface(testbed_t *game, double frame_seconds)
 	view.map_settings = &game->potop->world.map_settings;
 	view.raining = &game->potop->world.water.raining;
 	view.rainbow_on = &game->potop->world.rain.rainbow_on;
-	view.impostors_tinted = &game->potop->settings.objects.show_impostors;
 
 	view.near_shadow_off = &game->potop->world.near_shadow_off;
 	view.cloud_paint = &game->potop->world.cloud_paint;

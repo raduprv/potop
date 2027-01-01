@@ -266,11 +266,9 @@ void world_end_frame(world_t *world, const camera_t *camera, float seconds, bool
 		world->wreck_looks.blend = physics_blend;
 	}
 	world->water_renderer.step_blend = world->water_frozen || held ? 1.0f : blend;
-	// New or changed models' impostors (baked or from the cache; between
-	// frames, as baking waits for the GPU)
-	objects_update_impostors(&world->objects);
+	// The object browser's pictures (between frames: they wait for the GPU)
 	objects_update_thumbnails(&world->objects);
 	// Their textures' larger levels, as what is near wants them
 	objects_stream_textures(&world->objects);
-	trace_mark("physics drawn between steps, impostors");
+	trace_mark("physics drawn between steps, textures");
 }

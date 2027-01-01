@@ -70,7 +70,6 @@ void scene_uniforms_fill(scene_uniforms_t *scene, const camera_t *camera, const 
 	SDL_zero(scene->shader_skip);
 	SDL_zero(scene->shadow_quick);
 	scene->shadow_quick[0] = settings->leaf_shadow_quick ? 1.0f : 0.0f;
-	scene->shadow_quick[1] = settings->impostor_shadow_quick ? 1.0f : 0.0f;
 	scene->shadow_quick[2] = settings->terrain_shadow_quick ? 1.0f : 0.0f;
 	// (none until who draws tells of one: sky_window_scene)
 	SDL_zero(scene->sky_window);

@@ -110,7 +110,6 @@ typedef struct
 	int *actor_game_id;            // ...the game's number for them (0: none)
 	bool *actor_hostile;           // ...enemies (the name in red)
 	bool *no_terrain_occlusion;    // the World window: objects behind the terrain drawn all the same
-	bool *impostors_tinted;        // the World window (debugging): impostors tinted
 	bool *aurora_on;               // the World window: the northern lights
 	bool *raining;                 // the World window: rain (water.raining)
 	bool *rainbow_on;              // the World window: a rainbow (rain.h)

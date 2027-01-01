@@ -597,7 +597,6 @@ typedef struct
 	// game's settings
 	plant_lod_t lods[PLANT_LOD_LEVELS];
 	int lod_count;                     // how many of lods are given (in order: lod1, lod2, lod3)
-	float impostor_meters;             // drawn as its picture from this far on (meters; 0: by the game's settings)
 	// A tree's foliage at levels of detail 2 and 3 as this many triangles of
 	// the leaves' colour, not cut out (0: its cards, as ever), and how much
 	// leaf they are in all, times the cards'; the wood there prisms (level 3:
@@ -683,7 +682,6 @@ typedef struct
 		size_t index_count[PLANT_MATERIAL_COUNT];
 		float distance_meters;
 	} lod_meshes[PLANT_LOD_LEVELS];
-	float impostor_meters;             // drawn as its picture from this far on (0: by the game's settings)
 	// The wood at levels of detail 1, 2, 3 without levels of their own, of
 	// the same vertices; by material. A tree's trunk and branches: what
 	// lod_index_count keeps of them there, half the sides round. Dead

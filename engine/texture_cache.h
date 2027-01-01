@@ -50,12 +50,6 @@ typedef enum
 void texture_cache_encode_layer(const uint8_t *pixels, uint32_t width, uint32_t height, uint32_t level_count, texture_cache_kind_t kind,
 	uint8_t *blocks_out);
 
-// One level's RGBA8 pixels into BC7 blocks, as they are
-// (texture_cache_level_bytes of them): for a texture whose levels are made
-// by who has it (an impostor's atlas: a picture's cell never mixed with
-// the next one's). On every core
-void texture_cache_encode_pixels(const uint8_t *pixels, uint32_t width, uint32_t height, uint8_t *blocks_out);
-
 // The cached file name (under data/cache/textures/) of a key and a name;
 // load: its blocks (SDL_free them) if its key and its sizes are those
 // asked for, else NULL. save: the blocks of layer_count layers
@@ -93,7 +87,7 @@ void texture_cache_level_mean(const uint8_t *level_blocks, uint32_t level_width,
 // it: each a quarter of the memory before. Never below
 // TEXTURE_CACHE_LEAST_HALVED_SIDE texels a side, nor to a size not in whole
 // blocks. For the models', the plants' and the actors' textures (the
-// terrain's layers have their own size, the impostors' pictures are small)
+// terrain's layers have their own size, the thumbnails are small)
 #define TEXTURE_CACHE_LEAST_HALVED_SIDE 64u
 void texture_cache_set_halvings(int halvings);
 uint32_t texture_cache_levels_left_out(uint32_t width, uint32_t height, uint32_t level_count);

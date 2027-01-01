@@ -51,7 +51,7 @@ struct potop_s
 	bool player_held;              // potop_player_set_held
 	// The console's world_hold: only the picture each frame. No actors, no
 	// simulation steps (the physics, the water, the erosion), no water
-	// read back from the GPU, no weapons, particles, impostors or
+	// read back from the GPU, no weapons, particles or
 	// textures streamed: the world drawn as it stands, to tell what of the
 	// stutters is the picture's own
 	bool world_held;

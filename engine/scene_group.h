@@ -42,7 +42,7 @@ typedef enum
 	SCENE_TEXTURE_COUNT
 } scene_texture_t;
 
-// The vertex stage's (sky_vertex.glsl: the plants' and the impostors')
+// The vertex stage's (sky_vertex.glsl: the plants')
 typedef enum
 {
 	SCENE_VERTEX_TEXTURE_SKY_OCCLUSION = 0,

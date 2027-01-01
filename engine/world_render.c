@@ -785,7 +785,6 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		world->far_list_kept = false;
 		world->far_shadow_light = terrain_renderer_sun_direction(&world->lit_render);
 		world->objects.far_shadow_small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
-		world->objects.far_shadow_impostor_meters = world->settings->render.far_shadow_impostor_meters;
 		world->objects.far_shadow_eye = camera->eye_position;
 		world->objects.far_shadow_limited = false;
 		frame_profile_count(FRAME_SHADOW_REDRAWS, 1);
@@ -1136,24 +1135,18 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 						world->far_shadow_center_z, world->far_shadow_half_side);
 				}
 				float small_meters = SDL_max(world->settings->render.far_shadow_least_meters, 0.0f);
-				float impostor_meters = world->settings->render.far_shadow_impostor_meters;
 				bool no_plants = world->settings->render.debug_far_shadow_no_plants;
 				float turn = SDL_max(world->settings->render.far_shadow_turn_degrees, 0.01f) * SDL_PI_F / 180.0f;
-				// (the eye: a tenth of the way to where the impostors
-				// begin, or of the square's step where all are)
-				float eye_meters = impostor_meters > 0.0f ? SDL_max(0.1f * impostor_meters, 10.0f) : 1e30f;
 				bool kept = world->far_list_kept && world->far_list_tables_serial == objects_shadow_still_serial(&world->objects)
 					&& world->far_list_center_x == world->far_shadow_center_x && world->far_list_center_z == world->far_shadow_center_z
 					&& world->far_list_half_side == world->far_shadow_half_side && vec3_dot(light, world->far_list_light) >= SDL_cosf(turn)
-					&& vec3_length(vec3_subtract(camera->eye_position, world->far_list_eye)) <= eye_meters
 					&& !eye_moved && world->far_list_beyond_meters == beyond_meters
-					&& world->far_list_small_meters == small_meters && world->far_list_impostor_meters == impostor_meters
+					&& world->far_list_small_meters == small_meters
 					&& world->far_list_no_plants == no_plants && world->far_list_pinned == world->settings->render.far_shadow_pinned;
 
 				if (!kept)
 				{
 					world->objects.far_shadow_small_meters = small_meters;
-					world->objects.far_shadow_impostor_meters = impostor_meters;
 					world->objects.far_shadow_eye = camera->eye_position;
 					world->objects.far_shadow_no_plants = no_plants;
 					world->objects.far_shadow_limited = true;
@@ -1167,7 +1160,6 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 					world->far_list_light = light;
 					world->far_list_eye = camera->eye_position;
 					world->far_list_small_meters = small_meters;
-					world->far_list_impostor_meters = impostor_meters;
 					world->far_list_beyond_meters = beyond_meters;
 					world->far_list_no_plants = no_plants;
 					world->far_list_pinned = world->settings->render.far_shadow_pinned;
@@ -1444,18 +1436,11 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 		}
 		trace_mark("scene uniforms, sky, lights");
 		// The objects' culling, before the scene's pass (with the depth
-		// pyramid of the frame before, see hiz.h). Far objects become
-		// their impostors once smaller on screen than objects.impostor_pixels:
-		// the focal length (the projection's) times the scene's height in
-		// pixels, over that
+		// pyramid of the frame before, see hiz.h)
 		{
 			uint64_t cull_start = SDL_GetPerformanceCounter();
 			float scene_pixels = (float)pixel_height * SDL_clamp(world->lit_render.render_scale, 0.25f, 1.0f);
 
-			world->objects.impostor_factor = world->objects.impostors_everywhere ? 1e-6f
-				: camera->projection.m[5] * scene_pixels / SDL_max(world->settings->objects.impostor_pixels, 1.0f);
-			world->objects.plant_impostor_factor = world->objects.impostors_everywhere ? 1e-6f
-				: camera->projection.m[5] * scene_pixels / SDL_max(world->settings->objects.plant_impostor_pixels, 1.0f);
 			// The levels of detail: a model's height on screen in pixels is
 			// its height times this over its distance (half the focal length
 			// times the scene's height: m[5] is over half the screen)
@@ -1623,7 +1608,7 @@ static void render_frame(world_t *world, camera_t *camera, const world_render_op
 				// plants, chosen on the GPU before the mirror's pass)
 				world->objects.mirror_plane_height = level;
 				gpu_timer_begin(&world->gpu_timer, GPU_PASS_CULL_MIRROR);
-				objects_prepare_mirror(&world->objects, &mirror_camera, WATER_MIRROR_SCALE, world->lit_render.water_mirror_impostors);
+				objects_prepare_mirror(&world->objects, &mirror_camera, WATER_MIRROR_SCALE);
 				gpu_timer_end(&world->gpu_timer, GPU_PASS_CULL_MIRROR);
 				// (the scene's kind of target: its pipelines draw into it)
 				world->water_mirror.target.world_scene = true;
@@ -2074,7 +2059,7 @@ static float halton(uint32_t index, uint32_t base)
 
 static const char *const skip_names[WORLD_SKIP_COUNT] =
 {
-	"objects", "plants", "plant_light", "impostors", "grass", "actors", "terrain", "sky", "ambient", "water", "puddles", "clouds", "fog", "particles", "rain", "taa"
+	"objects", "plants", "plant_light", "grass", "actors", "terrain", "sky", "ambient", "water", "puddles", "clouds", "fog", "particles", "rain", "taa"
 };
 
 const char *world_render_skip_name(int part)
@@ -2566,7 +2551,7 @@ void world_render(world_t *world, camera_t *camera, const world_render_options_t
 	profile_step(world);
 	hunt_step(world);
 	world->objects.draw_skip = (skipped(world, WORLD_SKIP_OBJECTS) ? OBJECTS_SKIP_OTHERS : 0u)
-		| (skipped(world, WORLD_SKIP_PLANTS) ? OBJECTS_SKIP_PLANTS : 0u) | (skipped(world, WORLD_SKIP_IMPOSTORS) ? OBJECTS_SKIP_IMPOSTORS : 0u)
+		| (skipped(world, WORLD_SKIP_PLANTS) ? OBJECTS_SKIP_PLANTS : 0u)
 		| (skipped(world, WORLD_SKIP_PLANT_LIGHT) ? OBJECTS_SKIP_PLANT_LIGHT : 0u);
 	// The temporal anti-aliasing: the buildings drawn a fraction of a pixel
 	// off (eight places in turn; prop_vertex.glsl), the rest as it is; the

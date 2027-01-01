@@ -73,37 +73,11 @@ shadows (leaves and twigs through their alpha, so the shadows have holes):
 big things into both shadow maps, small ones (grass, flowers) only into the
 near one, lily pads none.
 
-Far away, the models worth it (150 triangles or more, at least 1 m across
-their bounding sphere's radius) are drawn as impostors: pictures of
-themselves (`impostors.c`). Each such model gets an atlas of 8 x 8
-pictures, 64 pixels each, taken from all round and from above (the upper
-hemisphere unfolded on a square, hemi-octahedral), of its color and of its
-normals and depth. An impostor is a square facing the eye, showing the
-three pictures taken from nearest where the eye is, blended; each picture
-is read where the eye's ray through the square meets that picture's own
-plane, so the three line up. It is lit like the model (sun, shadow maps,
-clouds' shadows, the sky and the ground, local lights, haze), its depth
-pushed back or forth by the pictures' depth so it meets the ground where
-the model would. The culling picks it once the object is smaller on screen
-than `[objects] impostor_pixels` (its sphere's diameter, 64 pixels by
-default: Pictures from, in the settings; the projection's focal length,
-the scene's height and the size decide, so at a higher resolution they
-switch later). Up to 64 pixels (a picture's size) it shows no less than
-the model would; above that the picture is seen enlarged, a little soft; what tumbles (loose, laid down) stays a model. The shadow maps
-keep drawing the models. `[objects] impostors = false` in settings.ini (Far
-objects as pictures, in the settings) turns them off, `impostor = false`
-on a type in objects.ini keeps that type whole, and the console's `objects
-impostors all` draws every object that has one as its impostor, near too,
-to look at them (`auto` puts them back far away); `objects impostors show`
-(Show impostors, in the World window) tints them magenta.
-
-The atlases are baked on the GPU when the game starts (or a model or one
-of its textures changes on disk) and kept in `data/cache/impostors/`,
-compressed, with a key made of the model's and its textures' files and
-when they were written, and of how the pictures are made: only what
-changed is baked again; the rest loads from the cache (about 2.8 MB of
-video memory per model). `POTOP_IMPOSTOR_DUMP=<directory>` saves every
-baked atlas there as pictures.
+Far away, every object is drawn as its coarsest level of detail, out to
+its draw distance: nothing is drawn as a picture of itself (the impostors
+were taken out in January 2027; an `impostor` key left in objects.ini is
+read and does nothing). So what has many triangles wants its `lod_meters`
+and its `draw_distance` in objects.ini set by eye.
 
 Plants move in the wind (Wind in the plants, in the settings:
 `render.plant_wind_strength`, `plant_wind_direction_degrees`,
@@ -124,7 +98,7 @@ its kind and height unless given; recipe keys `sway`, `flutter`,
 `sway`, `flutter`, `stiffness` in objects.ini (in its section, not
 `[defaults]`) win over its model's; a model without its own (made before)
 takes its type's, `[defaults]`' included, as before; each `[defaults]`
-starts still. The physics, the shadows and the impostors keep them still.
+starts still. The physics and the shadows keep them still.
 
 Shadows come from two maps: a far one over the whole map, redrawn only when
 the terrain or the objects change, and a near one over a square around the
@@ -173,8 +147,7 @@ objects' tab) turns it off; the console's `scatter_test` changes its look.
 The plants (`potop_plant`'s, `.pobj` version 3 with `OBJECT_FILE_PLANT`)
 have shaders of their own (`plant.vert`, `plant.frag`, `plant_shadow_packed.vert`,
 `plant_body.glsl`), without the physically based shading (a plant has no use
-for it, and its foliage is most of what is drawn), and no impostors (their
-levels of detail do better far away). Each vertex knows what it is on the
+for it, and its foliage is most of what is drawn). Each vertex knows what it is on the
 plant (along its branch or card, how high on the plant, a number of its
 card's or branch's own, how far out in the crown or how thick the branch)
 and each material its moss and its tips. The bark takes its

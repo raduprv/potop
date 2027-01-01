@@ -21,8 +21,7 @@ read the header first, then the .c.
 - `data/`: ini files (settings, objects, materials, layouts, actors, items,
   weapons, ammo, explosives, impacts, particles, soils, ui), shaders
   (GLSL in data/shaders, SPIR-V in data/shaders/spirv, rebuilt by make),
-  objects (.pobj, .e3d), props/textures, cache (texture_cache BC7,
-  impostors).
+  objects (.pobj, .e3d), props/textures, cache (texture_cache BC7).
 - `house_plans/`, `plant_plans/`, `props_plan/`: recipes for the generators.
 - `third_party/`: Box3D, Nuklear, miniz, stb, cgltf...
 
@@ -46,8 +45,8 @@ read the header first, then the .c.
   a weather map; the player can paint the sky), `fog.c` (valley fog,
   froxels: fog_inject/integrate/rays), `scatter_test.c` (the grass: tufts
   laid round the eye), `rain.c` (rain, splashes, rainbow), `lights.c` (hundreds of
-  point lights, no shadows), `impostors.c` (far objects as pictures,
-  baked at load, cached), `hiz.c` (depth pyramid for occlusion culling),
+  point lights, no shadows), `thumbnails.c` (the editor's
+  pictures of the models), `hiz.c` (depth pyramid for occlusion culling),
   `sky_occlusion.c` (baked sky visibility of the ground and the air),
   `ambient_occlusion.c` (GTAO from the scene's depth, the small scale),
   `object_effects.c` (particle effects written into models: forge fire,
@@ -81,7 +80,7 @@ read the header first, then the .c.
 9. Hi-Z from the previous depth + objects culled on the GPU
    (objects_cull.comp: modes clear/count/offsets/scatter, indirect draws).
 10. The scene pass (linear light, half floats, render_scale): terrain,
-    objects (props, buildings, plants, impostors), grass, actors, sky.
+    objects (props, buildings, plants), grass, actors, sky.
 11. Water (reflections at half size in passes of their own).
 12. Volumetric clouds composited, valley fog over it all.
 13. Particles, rain, snow, light cores.
@@ -129,7 +128,7 @@ include change rebuilds everything that includes it (check with grep -l).
   512x512 atlas (color layer, normal layer, RGBA8 as uints). The offsets in
   decals.glsl must match lights.c (DECAL_RECORDS_OFFSET, DECAL_ATLAS_OFFSET).
   Applied before lighting in prop_body.glsl (props, buildings), object.frag
-  and terrain.frag. Not in plants, grass, water, impostors.
+  and terrain.frag. Not in plants, grass, water.
 - Projectiles leave `decal` from impacts.ini (not on OBJECT_STATE_FREE
   bodies, not on actors); explosions near the ground leave `scorch`.
 - Roof variety (step 34f, prop_body.glsl, kind 3 = roof): per house
@@ -555,15 +554,15 @@ writer: engine/module_file.c (plain C, linked by the tools too);
 
 - File: header, parts (name, model under objects/ without extension,
   position in the module frame, yaw, axis, spin_rpm, flags COLLISION /
-  SHADOW / MOVES / IMPOSTOR), states (name, seconds to get there,
+  SHADOW / MOVES; 0x08 unused), states (name, seconds to get there,
   hold_seconds + next: goes on by itself), poses per state per part
   (offset, angle round the axis, spin share, HIDDEN).
 - Part 0 is the body: the module's origin, never moved. objects.ini keeps
   one short entry: `[windmill] module = windmill` (+ category, footprint).
   object_types.c (resolve_module) reads data/modules/NAME.pmod, gives the
-  type part 0's model and its physics/shadow/impostor from the flags, and
+  type part 0's model and its physics/shadow from the flags, and
   appends one type per other part, named `TYPE.PART` (module_type,
-  module_part set; MOVES parts: no body, no impostor). The editor lists and
+  module_part set; MOVES parts: no body). The editor lists and
   the --houses gallery skip part types.
 - Placing the module type (objects_add, so layouts, the editor, the
   gallery, map loading all work) places its parts after it, then swaps the
@@ -791,8 +790,8 @@ writer: engine/module_file.c (plain C, linked by the tools too);
   step (make_queued_cells), what stands is made on the step's thread
   (pending_bodies); making_ticks, continue_bodies and bodies_pending are
   gone. A map just loaded has all its bodies made before the game begins
-  (world_make_bodies), behind the loading screen, with its textures,
-  impostors and first frames (potop_app.c, get_ready).
+  (world_make_bodies), behind the loading screen, with its textures
+  and first frames (potop_app.c, get_ready).
 
 ## Drawing from the eye (38e)
 
@@ -1411,27 +1410,13 @@ texture_cache_layer_smallest) into materials->layer_average, and
 terrain_renderer.c sends terrain_block.macro_averages[material] (rgb raw,
 a luminance) and grass_green (linear, x0.8). Same picture.
 
-## Haze per vertex for grass, plants, impostors (39z4)
+## Haze per vertex for grass, plants (39z4)
 
-grass.vert (location 4), plant.vert (11), impostor.vert (12) work out
+grass.vert (location 4), plant.vert (11) work out
 haze_amount (clamped) per vertex; the fragments mix by the interpolated
-value instead of the exps per pixel. A blade, a card, an impostor's square
+value instead of the exps per pixel. A blade, a card
 are small against how slowly the haze changes. Terrain, props, objects,
 water keep theirs per pixel (big triangles).
-
-## Impostors keep early-Z (39z5)
-
-impostor.frag writes gl_FragDepth (the pictures' depth), which turned off
-the early depth test: a far wood shaded every impostor behind another.
-Now impostor.vert draws the square at the sphere's near side (the same
-square on screen: each corner moved along its ray from the eye to the
-distance eye_distance - radius - 0.8 radius^2 / eye_distance - 0.02; the
-varyings stay the middle square's, an affine map between parallel planes),
-and impostor.frag declares layout(depth_greater) gl_FragDepth (SPIR-V
-DepthGreater): what it writes is never nearer than the square, so the GPU
-may still reject hidden pixels first. The margin: the pictures' depth is
-taken along the axis to the middle, a corner's point off its own ray by up
-to about radius^2 / distance.
 
 ## Grass scatter: only the part of each square the view reaches (39z6)
 
@@ -1554,7 +1539,7 @@ drawn last). objects_draw sorts the draws by it (order_draws: a model's
 draws stay together, in their order) and draw_models walks that order;
 the building batches (multi-draw per material) cannot be split, so the
 buildings' group goes first of all instead (the biggest occluders), then
-the others, props, shells, plants, the alpha groups, impostors. Coarse
+the others, props, shells, plants, the alpha groups. Coarse
 (per model, per cell), as Radu asked: near enough. Same picture.
 
 ## A material's levels in one call (39z15)
@@ -1574,3 +1559,15 @@ draw_models keeps what it bound last (the color texture's slot, the three
 maps, the sampler) and skips binding the same again: models sharing an
 atlas, a set's props, a material's next draw. Starts unknown after the
 batches (they bind their own).
+
+## No impostors (1 Jan 2027)
+
+Taken out, code and all, as Radu asked: impostors.c, their shaders, arrays,
+settings, console commands, the far shadow map's and the mirror's. Every
+object is its level 3 out to its draw distance. What older notes above say
+of them is history. Left of them: thumbnails.c (the object browser's
+pictures: the baker's one picture from three quarters, made at the first
+one asked for). Read and ignored: `impostor` in objects.ini and in plant
+recipes, the fourth float of OBJECT_FILE_LOD_METERS, module flag 0x08. The
+model table of objects_cull.comp is five vec4s now (MODEL_WORDS,
+MODEL_FLOATS).

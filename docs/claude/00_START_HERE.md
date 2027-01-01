@@ -93,7 +93,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json POTOP_SCRIPT=script.txt \
   shows "Memory cgroup out of memory"). Set `[terrain] size = 1024` in
   data/settings.ini for the run and PUT IT BACK after (copy it aside).
 - A 1024 map takes about 10 minutes to the first screenshot on lavapipe
-  (impostors about 2 minutes, sky occlusion about 2 minutes). Run it in the
+  (sky occlusion about 2 minutes). Run it in the
   background and wait on the log.
 - POTOP_SCRIPT: one console command a line; `wait N` waits N frames; e.g.
   `wait 200`, `screenshot`, `wait 20`, `quit`. Screenshots land in the
@@ -106,8 +106,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json POTOP_SCRIPT=script.txt \
 - POTOP_GPU_DEBUG=1 turns the validation layers on (SDL asserts show
   misuse, e.g. an integer texture format used with a sampler: that was the
   cloud weather map crash, fixed in step 34a by making it UNORM).
-- The game reloads .pobj files when they change on disk, impostors
-  included: regenerating models while it runs is fine.
+- The game reloads .pobj files when they change on disk: regenerating models while it runs is fine.
 
 ## Testing the animals' minds: --sim and --trace (36u)
 
@@ -121,7 +120,7 @@ xvfb-run -a ./potop --houses hen_house,cow_farm,stana --width 320 --height 240 \
 python3 tools/animal_trace.py trace.txt --out trace.png [--kind ram] [--from S --to S]
 ```
 
-- `--sim SECONDS`: no picture, no HUD, no impostors, vsync off; fixed
+- `--sim SECONDS`: no picture, no HUD, vsync off; fixed
   steps (`--sim-step`, 0.05 s) as fast as they go, then it quits. 1200 game
   seconds (a 24 minute day from 16:00 to past dawn) take about 15 s here.
 - `--set section.key=value` (repeatable) over settings.ini; `--hour H`.
@@ -188,12 +187,11 @@ shrunk to 256 px (atlases 512), its own settings.ini and cache. NEVER zip
 anything from it, never put the small textures back in the project.
 `run_fast.sh script.txt [WxH] [section.key=value ...]` writes its
 settings (fast_settings.py: 512 map, no sky occlusion, clouds, fog, grass,
-impostors drawn, reflections, TAA, bloom, lights, decals; render_scale
+reflections, TAA, bloom, lights, decals; render_scale
 0.5; sky occlusion still worked out at startup, so 8 directions at 2 m)
 and runs from there. Numbers on lavapipe: about 4 s to the first frame
 with the caches warm, then a frame about 1 s at 320x180 or half scale, 3 s
-at 800x450 (it is bound by pixels). The first run bakes the impostors
-(2 min) into its own cache.
+at 800x450 (it is bound by pixels).
 
 ## The --houses gallery on lavapipe (solved, 35f night)
 

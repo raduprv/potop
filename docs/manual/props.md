@@ -79,4 +79,3 @@ made again with fewer rows and segments, the same staves.
 
 In `objects.ini`, as any object: a boulder `physics = body`, a wall or a
 well `physics = static` with `shape = mesh` (a hull would fill the well).
-Triplanar models get no impostor.

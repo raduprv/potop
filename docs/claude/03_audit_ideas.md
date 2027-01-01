@@ -5,7 +5,7 @@ from profiling. Nothing here is decided; discuss with Radu before starting.
 The engine is already careful: dirty flags and per-frame budgets almost
 everywhere (chunk bounds, objects following the ground, shadow maps redrawn
 only on change, near shadow in still and moving layers, water tiles asleep,
-GPU culling with Hi-Z and indirect draws, impostors and BC7 caches). So the
+GPU culling with Hi-Z and indirect draws, BC7 caches). So the
 honest first step for performance is numbers, not guesses.
 
 ## How to measure (ask Radu, on his GPU)
@@ -21,8 +21,7 @@ honest first step for performance is numbers, not guesses.
 
 ## Optimization candidates
 
-1. Load time on weak GPUs: impostors bake every model with one at load
-   (97 models, 112 s on lavapipe; cached after) and sky occlusion works out
+1. Load time on weak GPUs: sky occlusion works out
    64 directions (113 s on lavapipe for a 1024 map). On a real GPU these are
    probably seconds, but on Android they matter: check the cache is reused
    across runs and maps, and whether the sky occlusion can be saved with

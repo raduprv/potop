@@ -32,7 +32,6 @@ static void set_compiled_defaults(object_types_t *types)
 	// Lamps: lit at dusk, put out at dawn (light_switched = false: burns on)
 	defaults->light.switched = true;
 	defaults->shadow = OBJECT_SHADOW_ALL;
-	defaults->impostor = true;
 	defaults->cover_material = 255;
 	defaults->physics = OBJECT_PHYSICS_NONE;
 	defaults->density_kilograms_per_cubic_meter = 1000.0f;
@@ -328,7 +327,9 @@ static bool apply_key(object_types_t *types, object_type_t *type, bool in_defaul
 	}
 	if (SDL_strcmp(key, "impostor") == 0)
 	{
-		return ini_value_to_bool(value, &type->impostor);
+		// (nothing is drawn as a picture of itself any more: a file that
+		// still says so is read all the same)
+		return true;
 	}
 	if (SDL_strcmp(key, "module") == 0)
 	{
@@ -730,7 +731,6 @@ static void resolve_module(object_types_t *types, int type_index)
 		type->physics = (body->flags & MODULE_PART_COLLISION) != 0 ? OBJECT_PHYSICS_STATIC : OBJECT_PHYSICS_NONE;
 		type->shape = type->physics == OBJECT_PHYSICS_STATIC ? OBJECT_SHAPE_MESH : OBJECT_SHAPE_AUTO;
 		type->shadow = (body->flags & MODULE_PART_SHADOW) != 0 ? OBJECT_SHADOW_ALL : OBJECT_SHADOW_NONE;
-		type->impostor = (body->flags & MODULE_PART_IMPOSTOR) != 0;
 		type->spins = false;
 		type->random_yaw = false;
 		type->blocks_water_given = false;
@@ -758,7 +758,6 @@ static void resolve_module(object_types_t *types, int type_index)
 		made->physics = (part->flags & MODULE_PART_COLLISION) != 0 && !moves ? OBJECT_PHYSICS_STATIC : OBJECT_PHYSICS_NONE;
 		made->shape = made->physics == OBJECT_PHYSICS_STATIC ? OBJECT_SHAPE_MESH : OBJECT_SHAPE_AUTO;
 		made->shadow = (part->flags & MODULE_PART_SHADOW) != 0 ? OBJECT_SHADOW_ALL : OBJECT_SHADOW_NONE;
-		made->impostor = (part->flags & MODULE_PART_IMPOSTOR) != 0 && !moves;
 		made->footprint_meters = 0.0f;
 		made->spawn_per_hectare = 0.0f;
 		made->brush_per_hectare = 0.0f;
@@ -876,7 +875,6 @@ bool object_types_load(object_types_t *types)
 			type->category = category;
 			type->procedural = true;
 			type->random_yaw = false;
-			type->impostor = false;
 			type->physics = OBJECT_PHYSICS_NONE;
 			type->blocks_water = false;
 			type->spawn_per_hectare = 0.0f;

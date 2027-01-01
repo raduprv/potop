@@ -494,9 +494,8 @@ bool potop_start(potop_t *potop, const potop_options_t *options)
 	potop->sim_step = options->sim_step > 0.0f ? options->sim_step : 0.05f;
 	if (potop->sim_seconds > 0.0f)
 	{
-		// (nothing waits for the screen, nothing is seen from afar)
+		// (nothing waits for the screen)
 		potop->settings.render.vsync = false;
-		potop->settings.objects.impostors = false;
 	}
 	soils_set_defaults(&potop->soils);
 	soils_load(&potop->soils);
@@ -883,21 +882,16 @@ static void update_look_pick(potop_t *potop, int pixel_width, int pixel_height)
 		const object_instance_t *object = &potop->world.objects.instances[instance];
 		const object_type_t *type = &potop->world.objects.types.types[object->type];
 
-		bool impostor = false;
 		int triangles = 0;
 		int finest = 0;
 		int levels = 1;
-		int level = objects_instance_level(&potop->world.objects, instance, potop->camera.eye_position, &impostor, &triangles, &finest, &levels);
+		int level = objects_instance_level(&potop->world.objects, instance, potop->camera.eye_position, &triangles, &finest, &levels);
 		char drawn[96];
 
 		// (how it is drawn now, from where the eye is: as the culling has it)
 		if (level < 0)
 		{
 			SDL_strlcpy(drawn, "level not known", sizeof(drawn));
-		}
-		else if (impostor)
-		{
-			SDL_snprintf(drawn, sizeof(drawn), "its impostor (%d triangles whole)", finest);
 		}
 		else if (levels <= 1)
 		{
@@ -947,17 +941,14 @@ static void draw_behind_loading(potop_t *potop, camera_t *camera, float fraction
 // The frames behind the loading screen. Steady: the last few none longer
 // than so many times the shortest of them (of those few alone: a short one
 // long gone, when the card had nothing to do yet, says nothing of now).
-// Never steady, it goes on so many seconds after nothing waits any more;
-// the impostors waited for at the most so long without one coming
+// Never steady, it goes on so many seconds
 #define READY_STEADY_FRAMES 6
 #define READY_STEADY_TIMES 1.5
 #define READY_UNSTEADY_SECONDS 1.5
-#define READY_IMPOSTOR_SECONDS 4.0
-#define READY_MOST_SECONDS 30.0
 
 // A map loaded: everything its first seconds would have made while it was
 // played (the bodies round the player, the textures of what is near
-// whichever way he looks, the impostors, the grass, the shadows), made now
+// whichever way he looks, the grass, the shadows), made now
 static void get_ready(potop_t *potop)
 {
 	world_t *world = &potop->world;
@@ -966,15 +957,12 @@ static void get_ready(potop_t *potop)
 	double frequency = (double)SDL_GetPerformanceFrequency();
 	double last_frames[READY_STEADY_FRAMES] = { 0.0 };
 	double seconds = 0.0;
-	double settled_since = 0.0;        // when the impostors were last waited for
-	double impostor_since = 0.0;       // when one last came
+	double settled_since = 0.0;        // when he stood as he stands
 	double shortest = 0.0;
 	double longest = 0.0;
-	int impostors_made = 0;
 	int frames = 0;
 	int kept = 0;
 	bool steady = false;
-	bool waiting = true;
 
 	potop->getting_ready = false;
 	// (a test without the picture: as it was)
@@ -997,14 +985,11 @@ static void get_ready(potop_t *potop)
 		objects_textures_now(&world->objects);
 		frames++;
 	}
-	// Then as he stands, until nothing waits and the frames go evenly
+	// Then as he stands, until the frames go evenly
 	seconds = (double)(SDL_GetPerformanceCounter() - start) / frequency;
 	settled_since = seconds;
-	impostor_since = seconds;
-	while (!steady && seconds < READY_MOST_SECONDS && seconds - settled_since < READY_UNSTEADY_SECONDS
-		&& seconds - impostor_since < READY_IMPOSTOR_SECONDS)
+	while (!steady && seconds - settled_since < READY_UNSTEADY_SECONDS)
 	{
-		const impostor_baker_t *baker = &world->objects.impostor_baker;
 		camera_t looking = *camera;
 		uint64_t frame_start = SDL_GetPerformanceCounter();
 
@@ -1013,19 +998,7 @@ static void get_ready(potop_t *potop)
 		kept++;
 		frames++;
 		objects_textures_now(&world->objects);
-		waiting = world->objects.impostors_pending;
 		seconds = (double)(SDL_GetPerformanceCounter() - start) / frequency;
-		if (!waiting || baker->baked + baker->loaded != impostors_made)
-		{
-			impostors_made = baker->baked + baker->loaded;
-			impostor_since = seconds;
-		}
-		if (waiting)
-		{
-			settled_since = seconds;
-			kept = 0;
-			continue;
-		}
 		shortest = last_frames[0];
 		longest = last_frames[0];
 		for (int i = 1; i < SDL_min(kept, READY_STEADY_FRAMES); i++)
@@ -1035,9 +1008,9 @@ static void get_ready(potop_t *potop)
 		}
 		steady = kept >= READY_STEADY_FRAMES && longest <= READY_STEADY_TIMES * shortest + 0.002;
 	}
-	SDL_Log("Startup: Getting ready: %.2f s, %d frames behind the loading screen%s (the last ones %.1f to %.1f ms; %.2f s till nothing was waited for)",
+	SDL_Log("Startup: Getting ready: %.2f s, %d frames behind the loading screen%s (the last ones %.1f to %.1f ms)",
 		(double)(SDL_GetPerformanceCounter() - start) / frequency, frames,
-		steady ? "" : waiting ? ", impostors still to come: went on without" : ", not steady: went on so", 1000.0 * shortest, 1000.0 * longest, settled_since);
+		steady ? "" : ", not steady: went on so", 1000.0 * shortest, 1000.0 * longest);
 	SDL_Log("Startup: the objects' models: %d loaded so far, %.2f s in all (textures and ray trees in it)", world->objects.models_loaded, world->objects.models_seconds);
 	object_model_tell_ray_trees();
 	// (the mouse moved meanwhile: not a turn of the head all at once)

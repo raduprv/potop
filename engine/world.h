@@ -86,7 +86,6 @@ enum
 	WORLD_SKIP_OBJECTS,            // buildings, props, all that is no plant
 	WORLD_SKIP_PLANTS,             // the plants' models
 	WORLD_SKIP_PLANT_LIGHT,        // the plants' lighting alone: drawn and cut out, but only their depth (they show as holes)
-	WORLD_SKIP_IMPOSTORS,          // far things drawn as pictures of themselves
 	WORLD_SKIP_GRASS,              // the grass
 	WORLD_SKIP_ACTORS,
 	WORLD_SKIP_TERRAIN,
@@ -198,7 +197,7 @@ typedef struct
 	// milliseconds of this thread): told again when the square moved, the
 	// objects' tables were made again, the sun turned far_shadow_turn_degrees
 	// from where it was then, the eye went far from where it was (what is
-	// an impostor goes by it), or a setting it goes by changed
+	// left out goes by it), or a setting it goes by changed
 	bool far_list_kept;
 	uint32_t far_list_tables_serial;
 	float far_list_center_x;
@@ -207,7 +206,6 @@ typedef struct
 	vec3_t far_list_light;
 	vec3_t far_list_eye;
 	float far_list_small_meters;
-	float far_list_impostor_meters;
 	float far_list_beyond_meters;
 	bool far_list_no_plants;
 	bool far_list_pinned;
@@ -592,7 +590,7 @@ int world_simulate(world_t *world, double game_seconds, float focus_x, float foc
 // After the steps: the fireflies and particles (seconds of game time), the
 // water's textures, the bodies and the water between the last two steps
 // (held: paused, the water as the last step left it; exact: both as it
-// left them), the impostors
+// left them), the models' textures
 void world_end_frame(world_t *world, const camera_t *camera, float seconds, bool held, bool exact);
 
 // How a frame is drawn, beside the world and the camera

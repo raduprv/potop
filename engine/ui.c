@@ -1605,8 +1605,6 @@ static const ui_setting_t ui_settings[] = {
 		"The reflections found for a quarter of the pixels and spread over the rest (faster, a little softer; off: every pixel)" },
 	{ TAB_WATER, "render", "water_mirror", "Big water mirrors the scene", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The lake's or the sea's reflection from the scene drawn again for it, smaller, seen from under the water's plane: what is off the screen or hidden is mirrored too, nothing in front leaves its shape in it. The ground, the objects and the plants are in it. Other water keeps the reflections above" },
-	{ TAB_WATER, "render", "water_mirror_impostors", "Mirror: impostors only", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
-		"In the big water's mirror every object and plant that has an impostor is drawn as it, however near: far fewer triangles for a reflection the ripples blur anyway. Off: by their levels of detail, as in the scene (coarser: the mirror is smaller)" },
 	{ TAB_WATER, "render", "terrain_from_gpu", "Terrain from the GPU", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"The ground's heights, normals and surface made on the GPU from the simulation (off: by the CPU from its copy, slower; to compare)" },
 	{ TAB_WATER, "render", "underwater_visibility_meters", "Underwater sight", 5, 300, 1, EFFECT_LIVE, "%.0f m", NULL,
@@ -1672,12 +1670,6 @@ static const ui_setting_t ui_settings[] = {
 		"How pale the grass a gust bows turns: the gusts seen rolling over a meadow (0: none)" },
 	HEADING(TAB_OBJECTS, "Distance"),
 	{ TAB_OBJECTS, "objects", "draw_distance_scale", "Object distance", 0.2f, 3, 0.05f, EFFECT_LIVE, NULL, NULL, "Multiplies every object's draw distance" },
-	{ TAB_OBJECTS, "objects", "impostors", "Far objects as pictures", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
-		"Trees and houses far away are drawn as pictures of themselves (impostors): faster, the same at that size" },
-	{ TAB_OBJECTS, "objects", "impostor_pixels", "Pictures from", 16, 512, 4, EFFECT_LIVE, "%.0f px", NULL,
-		"Objects smaller than this on screen are drawn as pictures (their pictures are 64 px: above that they are a little soft)" },
-	{ TAB_OBJECTS, "objects", "impostor_least_meters", "No pictures nearer than", 0, 200, 1, EFFECT_LIVE, "%.0f m", NULL,
-		"Nothing, however small, is drawn as its picture (impostor) nearer than this (0: by its size on screen alone)" },
 	{ TAB_OBJECTS, "objects", "lod", "Fewer branches far away", 0, 0, 0, EFFECT_LIVE, NULL, NULL,
 		"Trees made by potop_plant lose their finest branches, then the next, the smaller they are on screen (only the trunk and the foliage stay)" },
 	{ TAB_OBJECTS, "objects", "lod_distance_scale", "Branches as far as", 0.25f, 4, 0.05f, EFFECT_LIVE, "x%.2f", NULL,
@@ -2461,11 +2453,6 @@ static void world_window(ui_t *ui, const ui_view_t *view)
 		{
 			checkbox_row(ui, "Rainbow", view->rainbow_on,
 				"A rainbow opposite the sun, when the sun is low enough (under 42 degrees; until switched off)");
-		}
-		if (view->impostors_tinted != NULL)
-		{
-			checkbox_row(ui, "Show impostors", view->impostors_tinted,
-				"Debugging: objects drawn as pictures of themselves (far away) are tinted magenta");
 		}
 		if (view->physics_off != NULL)
 		{

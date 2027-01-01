@@ -76,12 +76,6 @@ typedef enum
 	OBJECT_NAVIGATION_SOFT
 } object_navigation_t;
 
-// object_type_t.forced_level: its impostor, even near
-enum
-{
-	OBJECT_FORCED_IMPOSTOR = 5,
-};
-
 typedef struct
 {
 	char name[OBJECT_TYPE_NAME_LENGTH];
@@ -104,10 +98,9 @@ typedef struct
 	// rule). Found by eye, an object at a time
 	float lod_meters[3];
 	// The level it is drawn at however far it is, to compare them (the
-	// console's lod): 0 none forced, 1..4 its levels 0..3 (never its
-	// impostor), OBJECT_FORCED_IMPOSTOR its impostor
+	// console's lod): 0 none forced, 1..4 its levels 0..3
 	int forced_level;
-	bool no_lod;                   // drawn whole at every distance till its impostor (no_lod = 1: a bush whose coarser levels look poor)
+	bool no_lod;                   // drawn whole at every distance (no_lod = 1: a bush whose coarser levels look poor)
 	object_shadow_t shadow;
 	float footprint_meters;        // radius nothing else solid may grow in (0 = none)
 	// A building's (its OBJECT_MATERIAL_AGED materials, building.frag): how
@@ -125,10 +118,9 @@ typedef struct
 	float spin_axis[3];
 	float spin_rpm;
 	float spin_pivot[3];
-	bool impostor;                 // far away, drawn as a picture of itself (see impostors.h), if its model is worth one
 	// A module (module_format.h: module = NAME, data/modules/NAME.pmod):
 	// its index in object_types_t.modules (-1: a plain object). Its model is
-	// its first part's (the body), its physics, shadow and impostor that
+	// its first part's (the body), its physics and shadow that
 	// part's flags; the other parts are types of their own, made when it is
 	// read (named TYPE.PART, after it in the list), placed with it
 	char module_path[OBJECT_TYPE_PATH_LENGTH];

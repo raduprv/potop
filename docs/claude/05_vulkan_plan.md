@@ -159,7 +159,7 @@ shadow 1, the flat clouds' field 2, then in the objects' shaders the
 material's color at 3, the clouds' shadow at 4, the material's maps at 5
 to 7, the ground and sky occlusion maps from 8 (`GROUND_BINDING`), the
 lights' buffers after them (`LIGHT_BINDING`, the shader's count of
-textures: 13 for objects, 16 for the land, 13 for water, 8 for impostors,
+textures: 13 for objects, 16 for the land, 13 for water,
 3 for grass). The land's shader holds
 16 textures already and binds only the shared ones it reads; SDL_GPU wants
 a stage's textures numbered in one row with none left out.
@@ -897,7 +897,7 @@ number; a record a draw with its material's slots.
    The console's `sky_window on [texels a frame] | off | again | least
    <light> | rays <meters>`. Not reading it yet: the grass (its blades
    take their sky's light when they are placed, in a compute shader),
-   the water, the particles, the fog, the impostors. Not yet: what
+   the water, the particles, the fog. Not yet: what
    moved worked out again by itself (`sky_window again` does all of
    it), the layers in the air, the whole map made this way (until then
    the window's light is another rule's than the coarse map's round it).

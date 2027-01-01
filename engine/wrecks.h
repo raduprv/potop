@@ -274,7 +274,7 @@ typedef struct wrecks_s
 	// [plants] impulse: a plant object with a wreck (object_types.h) hit
 	// with this many newton seconds (a bullet's mass times its speed; a
 	// blast's push through a square meter where it stands) is replaced by
-	// it; less leaves it as it is (it stays a plant: wind, impostor)
+	// it; less leaves it as it is (it stays a plant: wind, levels)
 	float plant_impulse;
 	// [plants] landing_softness, self_softness: a wreck with leaves (a
 	// plant's) lands this softly instead of as [model] says (-1: as it says)

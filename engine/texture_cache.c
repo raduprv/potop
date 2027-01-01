@@ -325,12 +325,6 @@ static void level_to_bytes(const float *level, size_t texels, texture_cache_kind
 	}
 }
 
-void texture_cache_encode_pixels(const uint8_t *pixels, uint32_t width, uint32_t height, uint8_t *blocks_out)
-{
-	encode_initialize();
-	encode_level(pixels, width, height, blocks_out);
-}
-
 void texture_cache_encode_layer(const uint8_t *pixels, uint32_t width, uint32_t height, uint32_t level_count, texture_cache_kind_t kind,
 	uint8_t *blocks_out)
 {

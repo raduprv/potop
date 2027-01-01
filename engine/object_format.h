@@ -118,12 +118,11 @@
 #define OBJECT_FILE_SPOTS 128u
 #define OBJECT_FILE_MAX_SPOTS 32
 #define OBJECT_FILE_SPOT_LINKS 4
-// Its levels of detail and its picture by distance (version 13; a plant
+// Its levels of detail by distance (version 13; a plant
 // whose recipe says so, tools/potop_plant): the meters from which each of
-// its levels of detail is drawn, and from which its impostor
-// (object_file_lod_meters_t, after the spots), exactly, whatever the
-// game's own settings for the distance. A level's 0: by the game's
-// settings, as without it; the impostor's 0 too
+// its levels of detail is drawn (object_file_lod_meters_t, after the
+// spots), exactly, whatever the game's own settings for the distance. A
+// level's 0: by the game's settings, as without it
 #define OBJECT_FILE_LOD_METERS 256u
 
 // material flags
@@ -395,7 +394,7 @@ typedef struct
 typedef struct
 {
 	float level_meters[3];                // level of detail 1, 2, 3 from this far on (meters; 0: by the game's settings)
-	float impostor_meters;                // its impostor from this far on (meters; 0: by the game's settings)
+	float unused;                         // 0 (once: drawn as a picture of itself from so far on)
 } object_file_lod_meters_t;
 
 // A particle effect on the object (OBJECT_FILE_EFFECTS)

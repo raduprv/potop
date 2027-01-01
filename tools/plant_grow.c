@@ -840,7 +840,6 @@ typedef struct
 	bool lod_mesh_of[MATERIAL_COUNT];  // or of that material alone (a tree's wood at half its sides: plant_mesh_t's wood_levels)
 	size_t lod_mesh_index_count[MATERIAL_COUNT][3];
 	float lod_meters[3];
-	float impostor_meters;
 	// Written: the foliage at level of detail 2 as triangles (add_leaf_triangles;
 	// NULL: none), a material of their own
 	uint32_t *leaf_triangle_indices;
@@ -10702,7 +10701,7 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 	header.flags |= (header.flags & OBJECT_FILE_PLANT) && mesh->snow_vertices != NULL ? OBJECT_FILE_SNOW : 0u;
 	header.month_cell_count = (header.flags & OBJECT_FILE_PLANT) ? (uint32_t)month_cell_count : 0u;
 	// (its levels' and its picture's distances, where its recipe gave them)
-	header.flags |= (mesh->lod_meshes && mesh->lod_meters[0] > 0.0f) || mesh->impostor_meters > 0.0f ? OBJECT_FILE_LOD_METERS : 0u;
+	header.flags |= mesh->lod_meshes && mesh->lod_meters[0] > 0.0f ? OBJECT_FILE_LOD_METERS : 0u;
 	fwrite(&header, sizeof(header), 1, file);
 	fwrite(mesh->vertices, sizeof(object_file_vertex_t), mesh->vertex_count, file);
 	if (header.flags & OBJECT_FILE_PLANT)
@@ -10876,7 +10875,6 @@ static bool write_pobj(const char *path, const mesh_t *mesh, const references_t 
 		{
 			memcpy(lod_meters.level_meters, mesh->lod_meters, sizeof(lod_meters.level_meters));
 		}
-		lod_meters.impostor_meters = mesh->impostor_meters;
 		fwrite(&lod_meters, sizeof(lod_meters), 1, file);
 	}
 	fclose(file);
@@ -12028,7 +12026,7 @@ bool plant_recipe_load(plant_recipe_t *recipe, const char *path)
 		{
 			plant_parse_leaf_triangles(recipe, key[3] - '0', value);
 		}
-		else if (strcmp(key, "impostor") == 0) { recipe->impostor_meters = fmaxf(strtof(value, NULL), 0.0f); }
+		else if (strcmp(key, "impostor") == 0) { } // (an old recipe's: nothing is drawn as its picture any more)
 		else if (strcmp(key, "twig_size") == 0) { recipe->twig_size = strtof(value, NULL); }
 		else if (strcmp(key, "twig_density") == 0) { recipe->twig_density = strtof(value, NULL); }
 		else if (strcmp(key, "twig_arch") == 0) { recipe->twig_arch = strtof(value, NULL); }
@@ -12286,10 +12284,6 @@ bool plant_recipe_save(const plant_recipe_t *recipe, const char *path)
 		{
 			fprintf(file, "lod%d_leaf_triangles = %d, %g\n", k + 2, recipe->leaf_triangles[k], (double)recipe->leaf_triangles_scale[k]);
 		}
-	}
-	if (recipe->impostor_meters > 0.0f)
-	{
-		fprintf(file, "impostor = %g\n", (double)recipe->impostor_meters);
 	}
 	if (recipe->leader_children != 1.0f)
 	{
@@ -13880,7 +13874,6 @@ bool plant_grow(const plant_recipe_t *recipe, const plant_atlas_t *atlas, plant_
 	{
 		simplify_solid(mesh_out, plant.leaves, plant.leaf_count, plant.cactus.spines_standing ? 2 : 1);
 	}
-	mesh_out->impostor_meters = recipe->impostor_meters > 0.0f ? recipe->impostor_meters : 0.0f;
 	return true;
 }
 
@@ -14960,7 +14953,6 @@ static void inner_from_plant(const plant_mesh_t *mesh, const plant_recipe_t *rec
 	inner->plant_vertices = mesh->plant_vertices;
 	inner->herb = !mesh->tree;
 	inner->snow_vertices = mesh->snow_vertices;
-	inner->impostor_meters = mesh->impostor_meters;
 	// Its levels of detail of their own: their vertices after the whole
 	// plant's, each material's indices after its own (write_pobj); fewer
 	// given than three, the last given stands for the rest

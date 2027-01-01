@@ -186,10 +186,9 @@ typedef struct
 	float moss;                    // its weathered materials': how much moss, lichen grow (0..1, object_format.h)
 	float lichen;
 	float lod_errors[3];           // its levels' own meshes: how far off each is (meters at size 1, object_format.h)
-	// Its levels of detail and its impostor by distance (OBJECT_FILE_LOD_METERS:
+	// Its levels of detail by distance (OBJECT_FILE_LOD_METERS:
 	// meters, exactly; 0: by the game's settings)
 	float lod_meters[3];
-	float impostor_meters;
 	// The shape on the CPU side, for collision shapes (game axes, meters):
 	// x, y, z per vertex, three indices per triangle. The solid materials'
 	// triangles first (collision_index_count of them: physics, navigation,
@@ -211,6 +210,19 @@ typedef struct
 	SDL_Time file_time;
 	bool own_textures;             // its textures are its own (a .pobj's): released with it on a reload
 } object_model_t;
+
+// Where a model's geometry is on the card when not in its own buffers (the
+// objects' shared ones): each buffer and the byte its part starts at
+// there; its indices 32 bit, counted from its own first vertex
+typedef struct
+{
+	gpu_buffer_t *vertex_buffer;
+	uint32_t vertex_offset;
+	gpu_buffer_t *plant_buffer;    // a plant's
+	uint32_t plant_offset;
+	gpu_buffer_t *index_buffer;
+	uint32_t index_offset;
+} object_model_place_t;
 
 // Textures shared between models: many models use the same few texture
 // atlases, which are loaded once and looked up by path here
@@ -301,7 +313,7 @@ gpu_texture_t *object_texture_upload_kept(const char *name, uint32_t key, const 
 // their whole size the same way.
 // object_texture_cache_whole: whether the texture has all the levels it
 // can have (true for one that is not streamed): what bakes pictures of a
-// model (its impostor, its thumbnail) waits for, asking for it meanwhile
+// model (its thumbnail) waits for, asking for it meanwhile
 #define OBJECT_TEXTURE_HOLD_SECONDS 20.0
 // A change made outside the stream (see changed_old), the oldest first:
 // false when there is none left. The caller's as the stream's: everything

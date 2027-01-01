@@ -18,7 +18,7 @@
 // the roof, the base's stone, the glowing glass of the windows and, last,
 // a collision shell that is never drawn (OBJECT_MATERIAL_COLLISION_ONLY).
 // Every material has texture coordinates (the hard stone may be triplanar
-// too, millstone_triplanar: the impostor's bake goes by the coordinates), and the walls, the
+// too, millstone_triplanar: the editor's picture of it goes by the coordinates), and the walls, the
 // roof and the base are weathered: the game grows moss on their north
 // sides and lays snow on them in winter (prop.frag).
 //
@@ -46,8 +46,8 @@
 #include "object_format.h"
 #include "module_file.h"
 
-// Solid, never drawn (not by the camera, not in the shadows, not in the
-// impostor): a collision shell. When a model has one such material, only
+// Solid, never drawn (not by the camera, not in the
+// shadows): a collision shell. When a model has one such material, only
 // those are solid and the rest are passable for the physics and the
 // navigation. Reserved with the engine (object_format.h gets it next)
 

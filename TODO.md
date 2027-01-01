@@ -274,14 +274,14 @@ Still to do, in the order agreed:
   ground to 0 some 1.5-2 m up (from the vertex's height in the model: no
   new data in the .pobj). No wind there. The usual plant shader untouched
   (no texture, no branch in it); one draw more per plant type
-  (instanced). Impostors stay baked on flat ground; far LODs may drop the
+  (instanced). Far LODs may drop the
   roots. Collision stays the trunk's capsule. The bald cypress's knees
   become separate small objects (a few variants made by the grower)
   scattered round it by the editor's placement rules, not part of it.
 
 ## Buildings and the village (Nov 2026)
 
-- BUG: impostors (and far buildings and trees still drawn as meshes)
+- BUG: far buildings and trees
   float over hilltops and sink in valleys far off: they stand on the real
   heights, the terrain is drawn from coarse LOD chunks (every other vertex
   dropped per level) and only geomorphs back up as you come near. Seen
@@ -298,7 +298,7 @@ Still to do, in the order agreed:
   hidden by a per instance bit mask (log stacks in steps, sacks, laundry,
   open/closed shutters as two variants). Game API: objects_set_fill,
   objects_set_part. Moving doors (a part turned round a hinge anchor)
-  later. Impostors keep the baked state (fine far off).
+  later.
 - Places on the buildings for the people: work spots (anvil, forge,
   bellows, quench tub, bench, loom...), each a position, facing and what
   is done there, written by the generator like the anchors, so a smith
@@ -349,7 +349,7 @@ Still to do, in the order agreed:
   BYTE4_NORM or SHORT4_NORM: SDL_GPU has no 10-10-10-2 vertex format; uv
   HALF2; plant data UBYTE4_NORM; snow HALF4) about 36. Touches every
   object pipeline (object, plant, building, prop, shadows, the shared
-  shadow buffers, impostor baking, the editors' previews): one job, done
+  shadow buffers, the thumbnails, the editors' previews): one job, done
   and measured on a phone. 8 bit normals may band on buildings.
 
 ## Rendering cost (Dec 2026: open after the culling, mirror and terrain passes)
@@ -476,7 +476,7 @@ things come first.
   before it: the jump is what is seen in the game.
 - The farthest distance at which it is drawn at all: the last level is
   "nothing", by the same measure (a dandelion is not to be drawn at 1 km).
-- Out: the distances for levels 1, 2, 3, the impostor and nothing, in
+- Out: the distances for levels 1, 2, 3 and nothing, in
   meters, with the resolution and the field of view they were found at; "level N is
   good at no distance" where so. The first version only tells, writes
   nothing. To try on an oak, a boulder and a house first.
@@ -494,9 +494,7 @@ things come first.
   if ever. What was good of it holds for the triangles: shuffled, fewer
   and larger the farther the tree.
 - The distances live from the console (lod oak meters 40 90 200 400: levels
-  1, 2, 3, the impostor), to find them without starting the game again.
-- By default a plant is its impostor below 128 pixels, level 2 from 120:
-  level 2 is next to never drawn till the impostors are moved farther.
+  1, 2, 3, nothing), to find them without starting the game again.
 - Then the real map, with all the leafy trees grown so.
 - The bear: its fur's shells draw the whole skin (67 thousand triangles)
   again each; the shells on a coarse mesh, and levels of detail for animals.

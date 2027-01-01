@@ -2305,11 +2305,6 @@ static void world_window(ui_t *ui, const ui_view_t *view)
 			checkbox_row(ui, "Rainbow", view->rainbow_on,
 				"A rainbow opposite the sun, when the sun is low enough (under 42 degrees; until switched off)");
 		}
-		if (view->impostors_tinted != NULL)
-		{
-			checkbox_row(ui, "Show impostors", view->impostors_tinted,
-				"Debugging: objects drawn as pictures of themselves (far away) are tinted magenta");
-		}
 		if (view->physics_off != NULL)
 		{
 			bool running = !*view->physics_off;

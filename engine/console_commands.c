@@ -549,10 +549,6 @@ static void console_lod(objects_t *objects, const char *name, const char *wanted
 			{
 				objects_force_level(objects, t, 0);
 			}
-			else if (types->types[t].forced_level == OBJECT_FORCED_IMPOSTOR)
-			{
-				SDL_Log("lod: '%s' held as its impostor", types->types[t].name);
-			}
 			else
 			{
 				SDL_Log("lod: '%s' held at level %d", types->types[t].name, types->types[t].forced_level - 1);
@@ -567,17 +563,13 @@ static void console_lod(objects_t *objects, const char *name, const char *wanted
 		SDL_Log("lod: no object type '%s'", name);
 		return;
 	}
-	if (wanted != NULL && SDL_strcasecmp(wanted, "impostor") == 0)
-	{
-		forced = OBJECT_FORCED_IMPOSTOR;
-	}
-	else if (wanted != NULL && wanted[0] >= '0' && wanted[0] <= '3' && wanted[1] == '\0')
+	if (wanted != NULL && wanted[0] >= '0' && wanted[0] <= '3' && wanted[1] == '\0')
 	{
 		forced = wanted[0] - '0' + 1;
 	}
 	else if (wanted == NULL || SDL_strcasecmp(wanted, "auto") != 0)
 	{
-		SDL_Log("lod: lod <object type> 0..3, impostor or auto");
+		SDL_Log("lod: lod <object type> 0..3 or auto");
 		return;
 	}
 	objects_force_level(objects, type, forced);
@@ -600,11 +592,7 @@ static void console_lod(objects_t *objects, const char *name, const char *wanted
 		SDL_Log("lod: '%s' has %d, %d, %d, %d triangles at levels 0..3", name, model_level_triangles(model, 0), model_level_triangles(model, 1),
 			model_level_triangles(model, 2), model_level_triangles(model, 3));
 	}
-	if (forced == OBJECT_FORCED_IMPOSTOR)
-	{
-		SDL_Log("lod: %d of '%s' as their impostor (what has none: its coarsest level)", count, name);
-	}
-	else if (forced > 0)
+	if (forced > 0)
 	{
 		SDL_Log("lod: %d of '%s' at level %d", count, name, forced - 1);
 	}
@@ -1205,22 +1193,6 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	}
 	else if (SDL_strcmp(command, "objects") == 0)
 	{
-		if (has_first && SDL_strcmp(first, "impostors") == 0)
-		{
-			// To look at them: every object that has one drawn as its
-			// impostor, near or far, or as far as they should be
-			if (has_second && (SDL_strcmp(second, "all") == 0 || SDL_strcmp(second, "auto") == 0))
-			{
-				potop->world.objects.impostors_everywhere = SDL_strcmp(second, "all") == 0;
-			}
-			else if (has_second && (SDL_strcmp(second, "show") == 0 || SDL_strcmp(second, "hide") == 0))
-			{
-				potop->settings.objects.show_impostors = SDL_strcmp(second, "show") == 0;
-			}
-			SDL_Log("Impostors: %s%s", potop->world.objects.impostors_everywhere ? "everywhere" : "far away",
-				potop->settings.objects.impostors ? "" : " (but off: objects.impostors)");
-			return;
-		}
 		if (has_first && SDL_strcmp(first, "windows") == 0)
 		{
 			// The houses' windows (their emissive groups named "window"): by
@@ -1318,7 +1290,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 				: (potop->world.objects.occlusion_all_shown ? "shown, the drawn too" : "shown")));
 			return;
 		}
-		SDL_Log("objects impostors [all|auto|show|hide], objects occlusion [on|off|show|depth|all|hide], objects relief [on|off]");
+		SDL_Log("objects occlusion [on|off|show|depth|all|hide], objects relief [on|off]");
 	}
 	else if (SDL_strcmp(command, "regrow") == 0)
 	{
@@ -2198,7 +2170,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	else if (SDL_strcmp(command, "world_hold") == 0)
 	{
 		// Only the picture each frame: no actors, simulation, weapons,
-		// particles, water read back, impostors or textures streamed
+		// particles, water read back or textures streamed
 		// (potop_engine.h, world_held)
 		potop->world_held = !potop->world_held;
 		SDL_Log(potop->world_held ? "world_hold: the world stands, only its picture drawn each frame (world_hold again lets it go)"

@@ -22,7 +22,6 @@ BASE = {
 	'render.start_fullscreen': 'false',
 	'render.start_maximized': 'false',
 	'objects.grass': 'false',
-	'objects.impostors': 'false',
 	'simulation.pause_in_background': 'false',
 }
 

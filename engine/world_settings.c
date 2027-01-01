@@ -75,14 +75,6 @@ void world_follow_settings(world_t *world)
 	const render_settings_t *render = &world->settings->render;
 
 	world->objects.draw_distance_scale = SDL_max(world->settings->objects.draw_distance_scale, 0.01f);
-	world->objects.impostors_enabled = world->settings->objects.impostors;
-	// (the plants' impostors made, or let go)
-	if (world->objects.plant_impostors != world->settings->objects.plant_impostors)
-	{
-		world->objects.plant_impostors = world->settings->objects.plant_impostors;
-		world->objects.impostors_pending = true;
-	}
-	world->objects.impostors_tinted = world->settings->objects.show_impostors;
 	world->objects.tiny_boxes_pixels = world->settings->objects.tiny_boxes_pixels;
 	world->objects.lod_enabled = world->settings->objects.lod;
 	// (the snow on things: its code kept, not called while nothing says
@@ -96,7 +88,6 @@ void world_follow_settings(world_t *world)
 	world->objects.lod_foliage_kept = world->settings->objects.lod_foliage_kept;
 	world->objects.leaves_prepass = world->settings->objects.leaves_prepass;
 	world->objects.leaves_before_bark = world->settings->objects.leaves_before_bark;
-	world->objects.impostor_least_meters = world->settings->objects.impostor_least_meters;
 	world->objects.lod_full_detail_meters = world->settings->objects.lod_full_detail_meters;
 	world->objects.prop_lod_pixels = world->settings->objects.prop_lod_pixels;
 	world->objects.wood_lod_nearer = world->settings->objects.wood_lod_nearer;

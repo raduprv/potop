@@ -272,7 +272,7 @@ bool module_file_read(const char *path, module_file_t *out, char *error, size_t 
 
 void module_file_dump(const module_file_t *module, FILE *stream)
 {
-	static const char *const part_flags[] = { "collision", "shadow", "moves", "impostor", "door", "wall door" };
+	static const char *const part_flags[] = { "collision", "shadow", "moves", "(unused)", "door", "wall door" };
 
 	fprintf(stream, "%d parts, %d states, placed in '%s'\n", module->part_count, module->state_count,
 		module->first_state >= 0 && module->first_state < module->state_count ? module->states[module->first_state].name : "?");

@@ -2,7 +2,7 @@
 # My fast headless runs (never Radu's settings, never his textures):
 #   run_fast.sh script.txt [WxH, 800x450] [section.key=value ...]
 # Runs from /home/claude/potop_fast: textures shrunk to 256 px, its own
-# settings.ini (512 map, sky occlusion, clouds, fog, grass, impostors,
+# settings.ini (512 map, sky occlusion, clouds, fog, grass,
 # reflections, TAA, bloom, lights, decals off), its own cache. Turn back on
 # what the test needs with section.key=value. Rebuild the root after new
 # textures: python3 /home/claude/tools_night/make_fast_root.py

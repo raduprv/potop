@@ -150,8 +150,7 @@ anything lower); a coping of 13 granite `fieldstone`s in MILLSTONE.
 (OBJECT_MATERIAL_TRIPLANAR, triplanar_meters = millstone_meters): the
 engine's building pipeline now honours the flag (building_material_uniforms,
 compare_building_materials splits on it), and a building with triplanar
-stone keeps its impostor (impostor_worth_one: only models without a
-weathering buffer, the props, lose it; the bake uses the UVs).
+stone keeps its UVs too.
 house_preview does the same. Recipes: field stone at 0.8 m (the sweep's
 weights), drystone footing at 2.3 m, granite at 1 m, the posts old split
 wood (log material), no bark.
