@@ -33,4 +33,19 @@ typedef struct
 // from_z: where the nearest one is told from. False: no memory
 bool place_cliffs(objects_t *objects, terrain_t *terrain, const water_t *water, float from_x, float from_z, place_cliffs_result_t *result);
 
+typedef struct
+{
+	int removed;                   // boulders (fallen_1..8) that were on the map
+	int boulders;
+	int falls;                     // in so many heaps
+	int cleared;                   // plants and stones that lay where they came
+	int no_models;
+} place_boulders_result_t;
+
+// The boulders that came down the mountains (populate boulders): fallen_1..8
+// strewn along their feet, a big one and some lesser round it, most where the
+// cliffs are, leaning, sunk in a little. The old ones away first. The ground
+// stays as it is: after place_cliffs
+bool place_boulders(objects_t *objects, terrain_t *terrain, const water_t *water, place_boulders_result_t *result);
+
 #endif

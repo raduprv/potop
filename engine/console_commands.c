@@ -1343,9 +1343,27 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		uint64_t start = SDL_GetTicks();
 		place_cliffs_result_t result;
 
+		if (has_first && SDL_strcmp(first, "boulders") == 0)
+		{
+			place_boulders_result_t boulders;
+
+			physics_wait(&potop->world.physics);
+			if (!world_place_boulders(&potop->world, &boulders))
+			{
+				SDL_Log("populate boulders: out of memory");
+				return;
+			}
+			SDL_Log("populate boulders: %d old ones away; %d boulders in %d falls, %d plants and stones out of their way (%llu ms)",
+				boulders.removed, boulders.boulders, boulders.falls, boulders.cleared, (unsigned long long)(SDL_GetTicks() - start));
+			if (boulders.no_models > 0)
+			{
+				SDL_Log("populate boulders: %d of the 8 kinds (fallen_1..8) have no model here", boulders.no_models);
+			}
+			return;
+		}
 		if (!has_first || SDL_strcmp(first, "cliffs") != 0)
 		{
-			SDL_Log("populate cliffs");
+			SDL_Log("populate cliffs|boulders");
 			return;
 		}
 		physics_wait(&potop->world.physics);

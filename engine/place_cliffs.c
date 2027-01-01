@@ -73,6 +73,33 @@
 // No water within so much of what is changed
 #define WATER_ROOM_METERS 3.0f
 
+// The boulders that fell there (place_boulders): a fall's middle no nearer
+// to the next than this, and a noise that leaves stretches with none (never
+// under a cliff)
+#define FALL_ROOM_METERS 24.0f
+#define FALL_NOISE_METERS 120.0f
+#define FALL_GAPS 0.05f
+// (so many of the cliffs have one under them, where there is room)
+#define FALL_UNDER_CLIFF 0.7f
+// How many lesser ones lie round its big one
+#define FALL_LEAST 4
+#define FALL_MOST 12
+// How far they lie along the foot, up from it, and out on the plain
+#define FALL_ALONG_METERS 10.0f
+#define FALL_UP_METERS 3.0f
+#define FALL_OUT_METERS 12.0f
+// Nothing stays lying on ground steeper than this
+#define BOULDER_SLOPE_MOST 0.6f
+// How much of its height sinks in, and how far it leans besides the way the
+// ground does (radians)
+#define BOULDER_SINK_LEAST 0.04f
+#define BOULDER_SINK_MOST 0.2f
+#define BOULDER_LEAN_MOST 0.3f
+// (sunk deeper than so much of its height to hide its foot: not there)
+#define BOULDER_BURIED_MOST 0.45f
+// (object_instance_t's flatten 1, objects_update_rotation)
+#define FLATTEN_RADIANS 1.4f
+
 // --------------------------------------------------------------------------------
 
 #define CLIFF_KINDS 6
@@ -88,6 +115,12 @@
 
 static const char *const kind_names[KINDS] = { "cliff_1", "cliff_2", "cliff_3", "cliff_4", "cliff_5", "cliff_6",
 	"outcrop_1", "outcrop_2", "outcrop_3", "outcrop_4" };
+
+#define BOULDER_KINDS 8
+// (the first BOULDER_BIG_KINDS may be a fall's big one; not the blade, on
+// end alone in a meadow it looks like a gravestone)
+#define BOULDER_BIG_KINDS 4
+static const char *const boulder_names[BOULDER_KINDS] = { "fallen_4", "fallen_1", "fallen_7", "fallen_3", "fallen_2", "fallen_5", "fallen_6", "fallen_8" };
 
 // What a model is like, seen from above: +z its front (at size 1)
 typedef struct
@@ -128,6 +161,7 @@ typedef struct
 	const water_t *water;
 	float map_meters;
 	cliff_shape_t shapes[KINDS];
+	int boulder_types[BOULDER_KINDS]; // -1: not there
 	int field_size;
 	float *field;                  // the coarse heights (meters)
 	uint8_t *taken;                // per coarse cell: what was built or laid out is there (1), a cliff (2), room round a run that is done (4)
@@ -554,9 +588,21 @@ static bool any_taken(const place_t *place, float x, float z, float radius, uint
 }
 
 // What grows or lies there by objects.ini's rules: it makes room
-static bool is_nature(const objects_t *objects, const object_instance_t *instance)
+// (and so do the boulders place_boulders brought)
+static bool is_nature(const place_t *place, const object_instance_t *instance)
 {
-	return instance->group == 0 && objects->types.types[instance->type].spawn_per_hectare > 0.0f;
+	if (instance->group != 0)
+	{
+		return false;
+	}
+	for (int k = 0; k < BOULDER_KINDS; k++)
+	{
+		if (place->boulder_types[k] == instance->type)
+		{
+			return true;
+		}
+	}
+	return place->objects->types.types[instance->type].spawn_per_hectare > 0.0f;
 }
 
 static int kind_of_type(const place_t *place, int type)
@@ -571,7 +617,7 @@ static int kind_of_type(const place_t *place, int type)
 	return -1;
 }
 
-// What was built, laid out or put there by hand
+// What was built, laid out or put there by hand (but the cliffs)
 static void mark_built(place_t *place)
 {
 	const objects_t *objects = place->objects;
@@ -582,7 +628,8 @@ static void mark_built(place_t *place)
 		const object_instance_t *instance = &objects->instances[i];
 		int model = objects->types.types[instance->type].model;
 
-		if ((instance->state & OBJECT_STATE_DEAD) == 0 && model >= 0 && !is_nature(objects, instance))
+		if ((instance->state & OBJECT_STATE_DEAD) == 0 && model >= 0 && !is_nature(place, instance)
+			&& kind_of_type(place, instance->type) < 0)
 		{
 			mark_taken(place, instance->x, instance->z, objects->models[model].horizontal_radius * instance->scale + 1.0f, 1);
 		}
@@ -1146,7 +1193,7 @@ static int clear_nature(place_t *place)
 	{
 		const object_instance_t *instance = &objects->instances[i];
 
-		if (!is_nature(objects, instance) || !any_taken(place, instance->x, instance->z, FIELD_CELL_METERS * 2.0f, 2))
+		if (!is_nature(place, instance) || !any_taken(place, instance->x, instance->z, FIELD_CELL_METERS * 2.0f, 2))
 		{
 			continue;
 		}
@@ -1229,6 +1276,25 @@ static void add_objects(place_t *place, place_cliffs_result_t *result, float fro
 	}
 }
 
+static void place_start(place_t *place, objects_t *objects, terrain_t *terrain, const water_t *water, uint64_t salt)
+{
+	SDL_zerop(place);
+	place->objects = objects;
+	place->terrain = terrain;
+	place->water = water;
+	place->map_meters = (float)terrain->size * terrain->cell_size_meters;
+	noise_initialize(&place->noise, (uint64_t)terrain->seed * 0x9E3779B97F4A7C15ull + salt);
+	random_seed(&place->random, (uint64_t)terrain->seed + salt);
+	for (int k = 0; k < KINDS; k++)
+	{
+		place->shapes[k].type = object_types_find(&objects->types, kind_names[k]);
+	}
+	for (int k = 0; k < BOULDER_KINDS; k++)
+	{
+		place->boulder_types[k] = object_types_find(&objects->types, boulder_names[k]);
+	}
+}
+
 bool place_cliffs(objects_t *objects, terrain_t *terrain, const water_t *water, float from_x, float from_z, place_cliffs_result_t *result)
 {
 	place_t place;
@@ -1237,17 +1303,7 @@ bool place_cliffs(objects_t *objects, terrain_t *terrain, const water_t *water, 
 
 	SDL_zerop(result);
 	result->nearest_meters = -1.0f;
-	SDL_zero(place);
-	place.objects = objects;
-	place.terrain = terrain;
-	place.water = water;
-	place.map_meters = (float)terrain->size * terrain->cell_size_meters;
-	noise_initialize(&place.noise, (uint64_t)terrain->seed * 0x9E3779B97F4A7C15ull + 0xC11FFull);
-	random_seed(&place.random, (uint64_t)terrain->seed + 0xC11FFull);
-	for (int k = 0; k < KINDS; k++)
-	{
-		place.shapes[k].type = object_types_find(&objects->types, kind_names[k]);
-	}
+	place_start(&place, objects, terrain, water, 0xC11FFull);
 	result->removed = remove_old(&place);
 	for (int k = 0; k < KINDS; k++)
 	{
@@ -1302,5 +1358,439 @@ bool place_cliffs(objects_t *objects, terrain_t *terrain, const water_t *water, 
 	SDL_free(place.field);
 	SDL_free(place.taken);
 	SDL_free(place.spots);
+	return ok;
+}
+
+// --- The boulders ---------------------------------------------------------------
+
+typedef struct
+{
+	int kind;
+	float x;
+	float z;
+	float radius;
+	float scale;
+	float yaw;
+	float height;                  // where its origin goes (meters)
+	float lean;                    // from upright (radians), towards lean_yaw
+	float lean_yaw;
+	int next;                      // the next one of its coarse cell, -1: none
+} boulder_t;
+
+// A cliff on the map, as a box seen from above
+typedef struct
+{
+	float x;
+	float z;
+	float out_x;                   // its front
+	float out_z;
+	float low_x;                   // along its own axes (meters)
+	float high_x;
+	float low_z;
+	float high_z;
+} cliff_box_t;
+
+typedef struct
+{
+	place_t place;
+	cliff_box_t *cliffs;
+	int cliff_count;
+	boulder_t *boulders;
+	int count;
+	int capacity;
+	int *first;                    // per coarse cell: its first boulder, -1: none
+} falls_t;
+
+static bool find_cliffs(falls_t *falls)
+{
+	place_t *place = &falls->place;
+	const objects_t *objects = place->objects;
+
+	falls->cliffs = SDL_malloc(sizeof(cliff_box_t) * (size_t)SDL_max(objects->instance_count, 1));
+	if (falls->cliffs == NULL)
+	{
+		return false;
+	}
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		const object_instance_t *instance = &objects->instances[i];
+		const object_model_t *model;
+		cliff_box_t *box;
+
+		if (kind_of_type(place, instance->type) < 0 || objects->types.types[instance->type].model < 0)
+		{
+			continue;
+		}
+		model = &objects->models[objects->types.types[instance->type].model];
+		box = &falls->cliffs[falls->cliff_count++];
+		box->x = instance->x;
+		box->z = instance->z;
+		box->out_x = SDL_sinf(instance->yaw_radians);
+		box->out_z = SDL_cosf(instance->yaw_radians);
+		box->low_x = model->bounds_minimum.x * instance->scale;
+		box->high_x = model->bounds_maximum.x * instance->scale;
+		box->low_z = model->bounds_minimum.z * instance->scale;
+		box->high_z = model->bounds_maximum.z * instance->scale;
+		mark_taken(place, box->x, box->z, model->horizontal_radius * instance->scale + 6.0f, 2);
+	}
+	return true;
+}
+
+// Whether a circle reaches into a cliff
+static bool in_cliff(const falls_t *falls, float x, float z, float radius)
+{
+	if (!any_taken(&falls->place, x, z, FIELD_CELL_METERS, 2))
+	{
+		return false;
+	}
+	for (int n = 0; n < falls->cliff_count; n++)
+	{
+		const cliff_box_t *box = &falls->cliffs[n];
+		float offset_x = x - box->x;
+		float offset_z = z - box->z;
+		float across = offset_x * box->out_z - offset_z * box->out_x;
+		float out = offset_x * box->out_x + offset_z * box->out_z;
+
+		if (across > box->low_x - radius && across < box->high_x + radius && out > box->low_z - radius && out < box->high_z + radius)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// The boulder nearest to a spot whose circle the given one reaches into, -1:
+// none
+static int boulder_at(const falls_t *falls, float x, float z, float radius)
+{
+	const place_t *place = &falls->place;
+	int i = (int)(x / FIELD_CELL_METERS);
+	int j = (int)(z / FIELD_CELL_METERS);
+
+	// (none is wider than two of these cells)
+	for (int row = SDL_max(j - 3, 0); row <= SDL_min(j + 3, place->field_size - 1); row++)
+	{
+		for (int column = SDL_max(i - 3, 0); column <= SDL_min(i + 3, place->field_size - 1); column++)
+		{
+			for (int n = falls->first[row * place->field_size + column]; n >= 0; n = falls->boulders[n].next)
+			{
+				const boulder_t *boulder = &falls->boulders[n];
+				float reach = boulder->radius + radius;
+
+				if ((boulder->x - x) * (boulder->x - x) + (boulder->z - z) * (boulder->z - z) < reach * reach)
+				{
+					return n;
+				}
+			}
+		}
+	}
+	return -1;
+}
+
+// How it lies there: leaning as the ground does and a little besides, its
+// whole foot in the ground. False: it would have to sink too deep
+static bool lay_boulder(falls_t *falls, boulder_t *boulder)
+{
+	place_t *place = &falls->place;
+	const objects_t *objects = place->objects;
+	const object_model_t *model = &objects->models[objects->types.types[place->boulder_types[boulder->kind]].model];
+	float half = SDL_max(boulder->radius, 1.0f);
+	float rise_x = (terrain_sample_height_meters(place->terrain, boulder->x + half, boulder->z)
+		- terrain_sample_height_meters(place->terrain, boulder->x - half, boulder->z)) / (2.0f * half);
+	float rise_z = (terrain_sample_height_meters(place->terrain, boulder->x, boulder->z + half)
+		- terrain_sample_height_meters(place->terrain, boulder->x, boulder->z - half)) / (2.0f * half);
+	float tall = model->bounds_maximum.y * boulder->scale;
+	float ground = terrain_sample_height_meters(place->terrain, boulder->x, boulder->z);
+	float lean = random_range(&place->random, 0.0f, BOULDER_LEAN_MOST);
+	float lean_yaw = random_range(&place->random, 0.0f, 2.0f * SDL_PI_F);
+	float lowest = 1e9f;
+	object_instance_t trial;
+
+	if (rise_x * rise_x + rise_z * rise_z > BOULDER_SLOPE_MOST * BOULDER_SLOPE_MOST)
+	{
+		return false;
+	}
+	// (the way it tips, as a slope: down the ground's, and its own)
+	rise_x = -rise_x + SDL_tanf(lean) * SDL_sinf(lean_yaw);
+	rise_z = -rise_z + SDL_tanf(lean) * SDL_cosf(lean_yaw);
+	boulder->lean = SDL_atanf(SDL_sqrtf(rise_x * rise_x + rise_z * rise_z));
+	boulder->lean_yaw = SDL_atan2f(rise_x, rise_z);
+	SDL_zero(trial);
+	trial.yaw_radians = boulder->yaw;
+	trial.flatten = boulder->lean / FLATTEN_RADIANS;
+	trial.flatten_yaw = boulder->lean_yaw;
+	objects_update_rotation(&trial);
+	// Round its foot: where each point would touch the ground
+	for (int k = 0; k < 16; k++)
+	{
+		float angle = (float)k * SDL_PI_F / 8.0f;
+		float side_x = SDL_cosf(angle);
+		float side_z = SDL_sinf(angle);
+		float x = (side_x > 0.0f ? model->bounds_maximum.x : -model->bounds_minimum.x) * side_x * boulder->scale;
+		float z = (side_z > 0.0f ? model->bounds_maximum.z : -model->bounds_minimum.z) * side_z * boulder->scale;
+		const float *q = trial.rotation;
+		float turned_x = (1.0f - 2.0f * (q[1] * q[1] + q[2] * q[2])) * x + 2.0f * (q[0] * q[2] + q[3] * q[1]) * z;
+		float turned_y = 2.0f * (q[0] * q[1] + q[3] * q[2]) * x + 2.0f * (q[1] * q[2] - q[3] * q[0]) * z;
+		float turned_z = 2.0f * (q[0] * q[2] - q[3] * q[1]) * x + (1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1])) * z;
+
+		lowest = SDL_min(lowest, terrain_sample_height_meters(place->terrain, boulder->x + turned_x, boulder->z + turned_z) - turned_y);
+	}
+	boulder->height = SDL_min(lowest, ground) - random_range(&place->random, BOULDER_SINK_LEAST, BOULDER_SINK_MOST) * tall;
+	return ground - boulder->height < BOULDER_BURIED_MOST * tall;
+}
+
+// One boulder there, if there is room for it. Returns false when there is
+// none (or no memory)
+static bool add_boulder(falls_t *falls, int kind, float x, float z, float scale)
+{
+	place_t *place = &falls->place;
+	const objects_t *objects = place->objects;
+	const object_model_t *model;
+	boulder_t boulder;
+	int cell;
+
+	if (place->boulder_types[kind] < 0)
+	{
+		return false;
+	}
+	model = &objects->models[objects->types.types[place->boulder_types[kind]].model];
+	SDL_zero(boulder);
+	boulder.kind = kind;
+	boulder.x = x;
+	boulder.z = z;
+	boulder.scale = scale;
+	// (between its half length and its half width)
+	boulder.radius = 0.25f * scale * (model->bounds_maximum.x - model->bounds_minimum.x + model->bounds_maximum.z - model->bounds_minimum.z);
+	boulder.yaw = random_range(&place->random, 0.0f, 2.0f * SDL_PI_F);
+	if (x < 8.0f || z < 8.0f || x > place->map_meters - 8.0f || z > place->map_meters - 8.0f || any_taken(place, x, z, boulder.radius + 1.0f, 1)
+		|| any_water(place, x, z, boulder.radius + WATER_ROOM_METERS) || boulder_at(falls, x, z, boulder.radius * 0.9f) >= 0
+		|| in_cliff(falls, x, z, boulder.radius * 0.6f) || !lay_boulder(falls, &boulder))
+	{
+		return false;
+	}
+	if (falls->count >= falls->capacity)
+	{
+		boulder_t *grown;
+
+		falls->capacity = SDL_max(falls->capacity * 2, 1024);
+		grown = SDL_realloc(falls->boulders, sizeof(boulder_t) * (size_t)falls->capacity);
+		if (grown == NULL)
+		{
+			falls->capacity = falls->count;
+			return false;
+		}
+		falls->boulders = grown;
+	}
+	cell = SDL_min((int)(z / FIELD_CELL_METERS), place->field_size - 1) * place->field_size + SDL_min((int)(x / FIELD_CELL_METERS), place->field_size - 1);
+	boulder.next = falls->first[cell];
+	falls->first[cell] = falls->count;
+	falls->boulders[falls->count++] = boulder;
+	return true;
+}
+
+// What came down the mountain at one spot of its foot: a big one, lesser
+// ones strewn round it, the smaller the nearer to the slope
+static bool add_fall(falls_t *falls, float x, float z, float up_x, float up_z)
+{
+	random_t *random = &falls->place.random;
+	int lesser = FALL_LEAST + (int)(random_range(random, 0.0f, 1.0f) * random_range(random, 0.0f, 1.0f) * (float)(FALL_MOST - FALL_LEAST + 1));
+	bool any = false;
+
+	for (int tries = 0; tries < 8 && !any; tries++)
+	{
+		float along = random_range(random, -6.0f, 6.0f);
+		float out = random_range(random, 1.0f, FALL_OUT_METERS);
+
+		any = add_boulder(falls, SDL_min((int)random_range(random, 0.0f, (float)BOULDER_BIG_KINDS), BOULDER_BIG_KINDS - 1),
+			x - up_z * along - up_x * out, z + up_x * along - up_z * out, random_range(random, 0.8f, 1.5f));
+	}
+	if (!any)
+	{
+		return false;
+	}
+	for (int n = 0; n < lesser; n++)
+	{
+		for (int tries = 0; tries < 6; tries++)
+		{
+			float size = random_range(random, 0.0f, 1.0f);
+			float along = (random_range(random, -1.0f, 1.0f) + random_range(random, -1.0f, 1.0f)) * 0.5f * FALL_ALONG_METERS;
+			float out = mix_float(-FALL_UP_METERS, FALL_OUT_METERS, random_range(random, 0.0f, 1.0f) * (0.45f + 0.55f * size));
+
+			if (add_boulder(falls, SDL_min((int)random_range(random, 0.0f, (float)BOULDER_KINDS), BOULDER_KINDS - 1), x - up_z * along - up_x * out,
+				z + up_x * along - up_z * out, 0.35f + 0.75f * size * size))
+			{
+				break;
+			}
+		}
+	}
+	return true;
+}
+
+static bool find_falls(falls_t *falls, int *falls_out)
+{
+	place_t *place = &falls->place;
+	int size = place->field_size;
+	int *cells = SDL_malloc((size_t)size * (size_t)size * sizeof(int));
+	int count = 0;
+
+	if (cells == NULL)
+	{
+		return false;
+	}
+	for (int cell = 0; cell < size * size; cell++)
+	{
+		float x = ((float)(cell % size) + 0.5f) * FIELD_CELL_METERS;
+		float z = ((float)(cell / size) + 0.5f) * FIELD_CELL_METERS;
+		float up_x;
+		float up_z;
+		float climb;
+
+		if (way_up(place, x, z, &up_x, &up_z) && foot_score(place, x, z, up_x, up_z, CLIMB_LEAST_ON, &climb) > 0.0f
+			&& (any_taken(place, x, z, FIELD_CELL_METERS, 2) || noise_simplex(&place->noise, x / FALL_NOISE_METERS, z / FALL_NOISE_METERS) > FALL_GAPS))
+		{
+			cells[count++] = cell;
+		}
+	}
+	// Under the cliffs first: the ground fitted to them no longer climbs
+	// as a mountain's foot does
+	for (int n = 0; n < falls->cliff_count; n++)
+	{
+		const cliff_box_t *box = &falls->cliffs[n];
+		float along = random_range(&place->random, box->low_x, box->high_x);
+		float x = box->x + box->out_x * box->high_z + box->out_z * along;
+		float z = box->z + box->out_z * box->high_z - box->out_x * along;
+
+		if (random_range(&place->random, 0.0f, 1.0f) < FALL_UNDER_CLIFF
+			&& !any_taken(place, x, z, FALL_ROOM_METERS * random_range(&place->random, 0.7f, 1.6f), 8) && add_fall(falls, x, z, -box->out_x, -box->out_z))
+		{
+			mark_taken(place, x, z, 0.1f, 8);
+			(*falls_out)++;
+		}
+	}
+	// (in no order: a grid's would show)
+	for (int n = count - 1; n > 0; n--)
+	{
+		int other = SDL_min((int)random_range(&place->random, 0.0f, (float)(n + 1)), n);
+		int kept = cells[n];
+
+		cells[n] = cells[other];
+		cells[other] = kept;
+	}
+	for (int n = 0; n < count; n++)
+	{
+		float x = ((float)(cells[n] % size) + random_range(&place->random, 0.0f, 1.0f)) * FIELD_CELL_METERS;
+		float z = ((float)(cells[n] / size) + random_range(&place->random, 0.0f, 1.0f)) * FIELD_CELL_METERS;
+		float up_x;
+		float up_z;
+
+		if (any_taken(place, x, z, FALL_ROOM_METERS * random_range(&place->random, 0.7f, 1.6f), 8) || !way_up(place, x, z, &up_x, &up_z)
+			|| !add_fall(falls, x, z, up_x, up_z))
+		{
+			continue;
+		}
+		mark_taken(place, x, z, 0.1f, 8);
+		(*falls_out)++;
+	}
+	SDL_free(cells);
+	return true;
+}
+
+// Flags what must go: the boulders there were (old), or the plants and
+// stones in the new ones' way. Returns how many went
+static int clear_boulders(falls_t *falls, bool old)
+{
+	place_t *place = &falls->place;
+	objects_t *objects = place->objects;
+	uint8_t *remove = SDL_calloc((size_t)SDL_max(objects->instance_count, 1), 1);
+	int removed;
+
+	if (remove == NULL)
+	{
+		return 0;
+	}
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		const object_instance_t *instance = &objects->instances[i];
+
+		if (!is_nature(place, instance) || kind_of_type(place, instance->type) >= 0)
+		{
+			continue;
+		}
+		if (!old)
+		{
+			remove[i] = boulder_at(falls, instance->x, instance->z, 0.2f) >= 0 ? 1 : 0;
+			continue;
+		}
+		for (int k = 0; k < BOULDER_KINDS; k++)
+		{
+			remove[i] |= place->boulder_types[k] == instance->type ? 1 : 0;
+		}
+	}
+	removed = objects_remove_flagged(objects, remove);
+	SDL_free(remove);
+	return removed;
+}
+
+bool place_boulders(objects_t *objects, terrain_t *terrain, const water_t *water, place_boulders_result_t *result)
+{
+	falls_t falls;
+	place_t *place = &falls.place;
+	bool ok;
+
+	SDL_zerop(result);
+	SDL_zero(falls);
+	place_start(place, objects, terrain, water, 0xB0D1Eull);
+	result->removed = clear_boulders(&falls, true);
+	for (int k = 0; k < BOULDER_KINDS; k++)
+	{
+		if (place->boulder_types[k] < 0 || !objects_need_type(objects, place->boulder_types[k]))
+		{
+			place->boulder_types[k] = -1;
+			result->no_models++;
+		}
+	}
+	ok = make_field(place);
+	if (ok)
+	{
+		falls.first = SDL_malloc((size_t)place->field_size * (size_t)place->field_size * sizeof(int));
+		ok = falls.first != NULL;
+	}
+	if (ok)
+	{
+		for (int cell = 0; cell < place->field_size * place->field_size; cell++)
+		{
+			falls.first[cell] = -1;
+		}
+		mark_built(place);
+		ok = find_cliffs(&falls) && find_falls(&falls, &result->falls);
+	}
+	if (ok)
+	{
+		result->cleared = clear_boulders(&falls, false);
+		for (int n = 0; n < falls.count; n++)
+		{
+			const boulder_t *boulder = &falls.boulders[n];
+			object_instance_t *instance;
+
+			if (!objects_add(objects, terrain, place->boulder_types[boulder->kind], boulder->x, boulder->z, boulder->yaw, boulder->scale, 0))
+			{
+				continue;
+			}
+			instance = &objects->instances[objects->instance_count - 1];
+			instance->lift_meters = boulder->height - instance->ground_height;
+			instance->y = boulder->height;
+			instance->flatten = boulder->lean / FLATTEN_RADIANS;
+			instance->flatten_yaw = boulder->lean_yaw;
+			objects_update_rotation(instance);
+			objects_touch(objects, objects->instance_count - 1);
+			result->boulders++;
+		}
+		objects_sort(objects);
+	}
+	SDL_free(falls.cliffs);
+	SDL_free(falls.boulders);
+	SDL_free(falls.first);
+	SDL_free(place->field);
+	SDL_free(place->taken);
 	return ok;
 }

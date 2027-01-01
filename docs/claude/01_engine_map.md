@@ -1586,3 +1586,12 @@ shape_make; a second pass keeps one cliff's ground out of another's front).
 No water within 3 m is touched, nothing built or laid out, no road. Works on
 a baked map too (not tried). All its numbers are defines at the top. Cliffs
 for the slopes themselves (no foot, sunk into the mountain): not made yet.
+
+Console `populate boulders` (world_place_boulders, place_boulders, the end of
+place_cliffs.c), after the cliffs: what came down from them. fallen_1..8
+(rock_plans: crag_1..8's shapes in the cliffs' limestone; crag_* itself is
+quartzite and is left alone) in heaps, a big one and 4 to 12 lesser round it,
+under most cliffs and, by a noise, along the other feet. Each leans with the
+ground and a little besides, sunk until its whole foot is in it
+(lay_boulder). The ground is not changed. Run again, it takes its old ones
+away; populate cliffs clears those in its way.

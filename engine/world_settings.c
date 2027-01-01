@@ -183,3 +183,16 @@ bool world_place_cliffs(world_t *world, float from_x, float from_z, place_cliffs
 	world_touch_water(world);
 	return placed;
 }
+
+bool world_place_boulders(world_t *world, place_boulders_result_t *result)
+{
+	bool placed;
+
+	world_refresh_settings(world);
+	water_gpu_sync(&world->water, &world->terrain);
+	placed = place_boulders(&world->objects, &world->terrain, &world->water, result);
+	material_map_restamp(&world->terrain, &world->objects);
+	world->ray_scene.made = false;
+	world->sky_window.stale = true;
+	return placed;
+}
