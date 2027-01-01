@@ -974,6 +974,7 @@ static void panel(editor_t *editor)
 			label(context, cell_text);
 		}
 		whole(context, "Triangles, at most (0: all)", &recipe->triangles, 0, 200000);
+		whole(context, "LOD 3 triangles (0: a fortieth)", &recipe->far_triangles, 0, 5000);
 		slider(context, "Detail kept (mm off; 0: by count)", &recipe->detail_mm, 0.0f, 100.0f, 0.5f);
 		{
 			nk_bool sharp = recipe->dual_contouring != 0 ? nk_true : nk_false;

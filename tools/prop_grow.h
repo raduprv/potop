@@ -77,6 +77,7 @@ typedef struct
 	int resolution;                        // cells along a rock's longest side; a wall's: along a stone (the more, the more triangles)
 	float sink;                            // how deep its foot is in the ground (meters)
 	int triangles;                         // rock, wall: at most about this many (fewer where it is flat; 0: as carved)
+	int far_triangles;                     // carved ones: their last level's (LOD 3) at most, about (0: a fortieth of its own); the two levels before it no fewer
 	float detail_mm;                       // rock, wall, ledge, tor: over 0, simplified only as far as this (mm off the carved surface, about); triangles: at most
 	int smoothing;                         // carved ones: how many times the surface is smoothed after carving (0..8; 2: as it always was)
 	float crease_degrees;                  // carved ones: over 0, edges whose faces turn more than this sharp in the light (their vertices split; 0: all smooth)

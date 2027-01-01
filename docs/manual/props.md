@@ -20,7 +20,8 @@ pebbles). A wall is such stones laid in courses, straight or round
 its top (ruin). The surface comes off a grid (`resolution`: cells along a
 rock, or along a wall's stone), and is simplified to `triangles` at most;
 three levels of detail come with it, simplified again from the same
-surface (a quarter, a twelfth, a fortieth of it; `OBJECT_MATERIAL_LOD_MESHES`:
+surface (a quarter, a twelfth, a fortieth of it, or for the last
+`far_triangles`, over 0; `OBJECT_MATERIAL_LOD_MESHES`:
 meshes of their own in the same .pobj, only the full one solid), each
 with how far off it is from the real surface (the header's `lod_errors`:
 its shape, and its normals' lean over its triangles). The game draws a

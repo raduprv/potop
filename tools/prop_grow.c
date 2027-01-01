@@ -2338,6 +2338,13 @@ static bool carve(const scene_t *scene, const prop_recipe_t *recipe, float stone
 			targets[1] = previous_count / 4 > 48 ? previous_count / 4 : 48;
 			targets[2] = previous_count / 12 > 32 ? previous_count / 12 : 32;
 			targets[3] = previous_count / 40 > 24 ? previous_count / 40 : 24;
+			// (its last as the recipe says: the two before it no simpler)
+			if (recipe->far_triangles > 0)
+			{
+				targets[3] = recipe->far_triangles > 24 ? (size_t)recipe->far_triangles : 24;
+				targets[1] = targets[1] > targets[3] ? targets[1] : targets[3];
+				targets[2] = targets[2] > targets[3] ? targets[2] : targets[3];
+			}
 		}
 
 		// No fewer than the level before (a small one): that one again
@@ -9507,6 +9514,7 @@ static const field_t fields[] =
 	{ "resolution", FIELD_INT, offsetof(prop_recipe_t, resolution) },
 	{ "sink", FIELD_FLOAT, offsetof(prop_recipe_t, sink) },
 	{ "triangles", FIELD_INT, offsetof(prop_recipe_t, triangles) },
+	{ "far_triangles", FIELD_INT, offsetof(prop_recipe_t, far_triangles) },
 	{ "detail_mm", FIELD_FLOAT, offsetof(prop_recipe_t, detail_mm) },
 	{ "smoothing", FIELD_INT, offsetof(prop_recipe_t, smoothing) },
 	{ "crease_degrees", FIELD_FLOAT, offsetof(prop_recipe_t, crease_degrees) },
