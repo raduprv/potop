@@ -407,11 +407,12 @@ vec4 rock_relief_at(vec3 position, vec3 normal)
 }
 
 // A rock face weathered, as seen from afar: green where something grows on
-// it (its flatter bits, a ledge's top, a buttress's; more on its shady,
-// northern side), rust and pale lichen over tens of meters, its whole tone
+// it (its flatter bits, a buttress's top; more on its shady,
+// northern side), dark streaks down it where the water runs (more down the
+// gullies), rust and pale lichen over tens of meters, its whole tone
 // changing from one face to the next. albedo linear; amount: how much of the
 // pixel is rock
-vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float amount)
+vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float relief_height, float amount)
 {
 	vec2 at = position.xz;
 	// (from the grass's own texture: its average, terrain_renderer.c's)
@@ -421,6 +422,10 @@ vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float a
 	float patches = smoothstep(0.45, 0.75, value_noise(at / 7.0 + position.y / 9.0) * 0.6 + value_noise(at / 23.0 + 5.0) * 0.6
 		+ north * 0.25 - 0.1);
 	float growing = flat_bits * patches * (1.0 - smoothstep(0.75, 1.0, position.y / max(max_height, 1.0)));
+	// Streaks: long down the face, narrow across it
+	float across = abs(normal.x) > abs(normal.z) ? position.z : position.x;
+	float streak = smoothstep(0.55, 0.8, value_noise(vec2(across / 1.8, position.y / 22.0) + 11.0))
+		* (0.5 + 0.8 * (1.0 - relief_height));
 	float rust = smoothstep(0.55, 0.85, value_noise(at / 60.0 + 23.0));
 	float lichen = smoothstep(0.6, 0.85, value_noise(at / 35.0 + 47.0));
 	float tone = 0.85 + 0.3 * value_noise(at / 110.0 + 71.0);
@@ -428,6 +433,7 @@ vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float a
 
 	weathered *= mix(vec3(1.0), vec3(1.25, 0.95, 0.72), rust * 0.45);
 	weathered = mix(weathered, weathered * vec3(1.35, 1.38, 1.25), lichen * 0.35);
+	weathered *= 1.0 - 0.4 * clamp(streak, 0.0, 1.0);
 	weathered = mix(weathered, green, growing * 0.85);
 	return mix(albedo, weathered, amount);
 }
@@ -1013,7 +1019,7 @@ void main()
 				relief_read ? relief : rock_relief_at(world_position, normal), rock_amount / max(total, 1e-4), cavity);
 		}
 		albedo *= cavity;
-		albedo = rock_weathering(albedo, world_position, normal, shading_normal, rock_amount / max(total, 1e-4));
+		albedo = rock_weathering(albedo, world_position, normal, shading_normal, relief_height, rock_amount / max(total, 1e-4));
 	}
 
 	// The trial scatter's ground (scatter_soil above): in the shade of its
