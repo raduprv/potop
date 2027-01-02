@@ -228,7 +228,31 @@ void place_mark_built(place_t *place)
 		if ((instance->state & OBJECT_STATE_DEAD) == 0 && model >= 0 && !place_is_nature(place, instance)
 			&& place_kind_of_type(place, instance->type) < 0)
 		{
-			place_mark_taken(place, instance->x, instance->z, objects->models[model].horizontal_radius * instance->scale + 1.0f, 1);
+			const object_model_t *shape = &objects->models[model];
+			float long_x = (shape->bounds_maximum.x - shape->bounds_minimum.x) * instance->scale;
+			float long_z = (shape->bounds_maximum.z - shape->bounds_minimum.z) * instance->scale;
+			float middle_x = 0.5f * (shape->bounds_maximum.x + shape->bounds_minimum.x) * instance->scale;
+			float middle_z = 0.5f * (shape->bounds_maximum.z + shape->bounds_minimum.z) * instance->scale;
+
+			if (SDL_fabsf(middle_x) < 0.25f * long_x && SDL_fabsf(middle_z) < 0.25f * long_z)
+			{
+				place_mark_taken(place, instance->x, instance->z, shape->horizontal_radius * instance->scale + 1.0f, 1);
+				continue;
+			}
+			// (one that reaches out from its origin to one side, a bridge:
+			// its own rectangle, not a circle as wide as it is long)
+			for (float across = -0.5f * long_x; across < 0.5f * long_x + FIELD_CELL_METERS; across += FIELD_CELL_METERS)
+			{
+				for (float out = -0.5f * long_z; out < 0.5f * long_z + FIELD_CELL_METERS; out += FIELD_CELL_METERS)
+				{
+					float at_x = middle_x + SDL_min(across, 0.5f * long_x);
+					float at_z = middle_z + SDL_min(out, 0.5f * long_z);
+					float yaw_cosine = SDL_cosf(instance->yaw_radians);
+					float yaw_sine = SDL_sinf(instance->yaw_radians);
+
+					place_mark_taken(place, instance->x + at_x * yaw_cosine + at_z * yaw_sine, instance->z - at_x * yaw_sine + at_z * yaw_cosine, 2.0f, 1);
+				}
+			}
 		}
 	}
 	for (int j = 0; j < place->field_size && terrain->roads != NULL; j++)

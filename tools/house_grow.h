@@ -277,6 +277,7 @@ typedef struct
 	int module_doors;                      // 1: its doors and gates are its module's parts, swung on their hinges (states closed / open); with module
 	int charcoal_open;                     // a charcoal burner's clamp (workshop 6): 1 burnt out and being opened, its charcoal raked out
 	int crib_size;                         // a corn crib (workshop 12): 1 a household's (4.8 m), 2 a village's (12 by 4 m, a landing, hatches)
+	float bridge_length;                   // a bridge's (workshop 19 stone, 20 timber), bank to bank (meters; 0: 10)
 	float watermill_stone_height;          // its stone ground floor (meters)
 	float wheel_radius;                    // its wheel's (meters)
 	float wheel_width;                     // its wheel across (meters)

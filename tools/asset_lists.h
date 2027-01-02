@@ -172,6 +172,9 @@ static const listed_texture_t listed_textures[] =
 	// Footings, the wells
 	// (its relief too: the footings' and wells' faces are pushed out by it)
 	{ "drystone", "drystone", "--house --height", "props/textures/drystone_height.png" },
+	// The stone bridges' walls (pushed out by its relief, as the wells'); their
+	// paving is the drystone's
+	{ "bridge_masonry", "coursed", "--meters 3 --seed 4 --color 0.50,0.475,0.43 --house --height", "props/textures/bridge_masonry_height.png" },
 };
 
 typedef struct

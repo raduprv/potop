@@ -477,3 +477,18 @@ nearer than the object or the actor hit, is PLAYER_TARGET_DOOR (object_id
 the building's, door its part, door_open); game.c interact: "[E] Open" /
 "[E] Close", E toggles. The generator's doors: states with no hold and
 no next (no cycle), parts MOVES|SHADOW|DOOR.
+
+## Bridges (2 Jan 2027)
+
+`workshop` 19 (stone) and 20 (timber), `bridge_length` (6 to 30 m; recipes
+bridge_stone_10, _20, bridge_timber_10, _20; from bridge_of on everything
+follows the length). Along +X from the origin, which stands on one bank at
+its ground: put it on a bank, turn it to the other. The feet go 4.2 m under
+the bank (BRIDGE_DEEP). Stone: one arch up to 12 m, else three on two piers
+with cutwaters; walls, vaults and paving are grids (bridge_grid, a surface
+function each) pushed out by their texture's _height picture at the two fine
+levels; the arches' rings, corners, coping, pillars are cut stones over the
+grids' ragged edges. The walls are FOOTING (bridge_masonry), the paving FLOOR
+(drystone). Timber: trestles, logs along, split boards, rails; over 14 m the
+middle hangs from a king post truss. Physics: bridge_collision (deck, sides,
+piers; the openings free). Not in objects.ini: Radu's file.

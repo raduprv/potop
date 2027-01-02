@@ -9757,12 +9757,12 @@ static void church_stone_footing(house_t *house, vec_t from, vec_t to, vec_t out
 
 #endif
 
-// The footing's height map: the base material's color texture's name with
+// A material's height map (the footing's): its color texture's name with
 // _height for _color (made with it: tools/potop_texture drystone), as gray
 // 0..1; NULL if there is none
-static void church_footing_height_load(house_t *house)
+static void material_height_load(house_t *house, int material)
 {
-	const char *color = house->builder->mesh->materials[HOUSE_MATERIAL_FOOTING].textures[0];
+	const char *color = house->builder->mesh->materials[material].textures[0];
 	const char *suffix = strstr(color, "_color.");
 	char path[HOUSE_PATH_LENGTH * 2];
 	FILE *file;
@@ -9814,6 +9814,11 @@ static void church_footing_height_load(house_t *house)
 		house->footing_height_size = width;
 	}
 	stbi_image_free(pixels);
+}
+
+static void church_footing_height_load(house_t *house)
+{
+	material_height_load(house, HOUSE_MATERIAL_FOOTING);
 }
 
 // The height map at (u, v) (repeating), bilinear, averaged over a square
@@ -20050,6 +20055,1017 @@ static void workshop_stana(house_t *house)
 	house->logs_round = was_round;
 }
 
+// ---------------------------------------------------------------------------
+// Bridges (workshop 19 a stone one on arches, 20 a timber one on posts;
+// recipe.bridge_length, meters): along X from 0 to their length, 0 where the
+// bank is at their origin: put there with the origin on one bank, they reach
+// over to the other. Their deck rises to its middle; their feet go
+// BRIDGE_DEEP under the bank, down into the river's bed whatever its depth.
+
+#define BRIDGE_DEEP 4.2f
+// The deck goes on so far into each bank, down under its ground
+#define BRIDGE_INTO_BANK 0.8f
+#define BRIDGE_MAX_ARCHES 3
+// The stone one
+#define BRIDGE_HALF_WIDTH 1.8f                 // to its outer faces
+#define BRIDGE_PARAPET_THICK 0.34f
+#define BRIDGE_PARAPET_HIGH 0.82f              // over the deck, its coping on it
+#define BRIDGE_RING 0.44f                      // its arches' stones, from in to out
+#define BRIDGE_MEDIUM_CELL 0.12f               // its stones' relief at the second level
+#define BRIDGE_SPRING_Y -1.5f                  // where the arches stand on their piers
+// The timber one
+#define BRIDGE_TIMBER_HALF 1.5f                // its boards, half their length
+#define BRIDGE_RAIL_HIGH 1.05f
+
+typedef struct
+{
+	float x0;                              // its opening at the spring
+	float x1;
+	float radius;                          // of its under side
+	float center_y;
+} bridge_arch_t;
+
+typedef struct
+{
+	float length;
+	float rise;                            // the deck's, in its middle
+	bridge_arch_t arches[BRIDGE_MAX_ARCHES];
+	int arch_count;
+} bridge_t;
+
+// A point of a surface laid as a grid, across it (s) and along it (t), 0..1:
+// where, the way out of the stone there, its place in the texture, how much
+// of the relief (0 at an edge that meets another); false: a hole
+typedef struct
+{
+	vec_t point;
+	vec_t out;
+	float u;
+	float v;
+	float relief;
+} bridge_point_t;
+
+typedef struct
+{
+	const bridge_t *bridge;
+	float side;                            // -1, 1
+	float repeat;
+	int material;                          // the walls' stone (the footing's) or the paving's (the floor's)
+	const bridge_arch_t *arch;
+	// A flat sheet: its corner, its sides
+	vec_t origin;
+	vec_t right;
+	vec_t up;
+	vec_t out;
+	float u0;
+} bridge_face_t;
+
+typedef bool (*bridge_surface_t)(const bridge_face_t *face, float s, float t, bridge_point_t *out);
+
+static float bridge_deck_y(const bridge_t *bridge, float x)
+{
+	float half = bridge->length * 0.5f;
+	float away = clamp_float(fabsf(x - half) / half, 0.0f, 1.0f);
+	float past = maximum_of(fabsf(x - half) - half, 0.0f);
+
+	// (a hump, its top rounded; past its ends down into the bank)
+	return bridge->rise * (1.0f - powf(away, 1.6f)) + 0.02f - past * 0.45f;
+}
+
+// The parapet's wall's top: between the pillars at its ends; past them, in
+// the banks, no more than the deck
+static float bridge_wall_top(const bridge_t *bridge, float x)
+{
+	float past = maximum_of(-x, x - bridge->length);
+
+	return bridge_deck_y(bridge, x) + BRIDGE_PARAPET_HIGH - (BRIDGE_PARAPET_HIGH + 0.04f) * clamp_float((past - 0.08f) / 0.06f, 0.0f, 1.0f);
+}
+
+static void bridge_arch_set(bridge_arch_t *arch, float x0, float x1, float crown_y)
+{
+	float half = (x1 - x0) * 0.5f;
+	float high = minimum_of(crown_y - BRIDGE_SPRING_Y, half);
+
+	arch->x0 = x0;
+	arch->x1 = x1;
+	arch->radius = (half * half + high * high) / (2.0f * high);
+	arch->center_y = BRIDGE_SPRING_Y + high - arch->radius;
+}
+
+// The sizes of the stone one: up to 12 m one arch, longer three on two piers
+static bridge_t bridge_of(const house_recipe_t *recipe)
+{
+	bridge_t bridge;
+	float length = clamp_float(recipe->bridge_length > 0.0f ? recipe->bridge_length : 10.0f, 6.0f, 30.0f);
+
+	memset(&bridge, 0, sizeof(bridge));
+	bridge.length = length;
+	if (recipe->workshop == 20)
+	{
+		bridge.rise = 0.15f + 0.022f * length;
+		return bridge;
+	}
+	bridge.rise = length > 12.0f ? 0.095f * length : 0.125f * length;
+	if (length <= 12.0f)
+	{
+		float abutment = 0.18f * length;
+
+		bridge.arch_count = 1;
+		bridge_arch_set(&bridge.arches[0], abutment, length - abutment, bridge.rise - 0.24f - BRIDGE_RING);
+	}
+	else
+	{
+		float pier = 0.075f * length;
+		float abutment = 0.05f * length;
+		float open = length - 2.0f * (pier + abutment);
+		float middle = open * 0.40f;
+		float outer = (open - middle) * 0.5f;
+		float x = abutment;
+
+		bridge.arch_count = 3;
+		for (int k = 0; k < 3; k++)
+		{
+			float span = k == 1 ? middle : outer;
+			float crown = bridge_deck_y(&bridge, x + (k == 1 ? 0.5f : (k == 0 ? 0.35f : 0.65f)) * span) - 0.24f - BRIDGE_RING;
+
+			bridge_arch_set(&bridge.arches[k], x, x + span, crown);
+			x += span + pier;
+		}
+	}
+	return bridge;
+}
+
+// The under side of the arch out by out (0: itself), over x; the spring's
+// height where it is not over it
+static float bridge_arch_y(const bridge_arch_t *arch, float x, float out)
+{
+	float off = x - (arch->x0 + arch->x1) * 0.5f;
+	float radius = arch->radius + out;
+	float under = radius * radius - off * off;
+
+	return under > 0.0f ? arch->center_y + sqrtf(under) : -1e9f;
+}
+
+// The outer faces, from deep in the bed up to the parapet's top, the arches
+// (to the middle of their rings, whose stones cover the cut) left open
+static bool bridge_spandrel(const bridge_face_t *face, float s, float t, bridge_point_t *out)
+{
+	const bridge_t *bridge = face->bridge;
+	float x = -BRIDGE_INTO_BANK + s * (bridge->length + 2.0f * BRIDGE_INTO_BANK);
+	float top = bridge_wall_top(bridge, x);
+	float y = top - t * (top + BRIDGE_DEEP);
+
+	out->point = vec(x, y, face->side * BRIDGE_HALF_WIDTH);
+	out->out = vec(0.0f, 0.0f, face->side);
+	out->u = x / face->repeat * face->side;
+	out->v = -y / face->repeat;
+	out->relief = clamp_float((top - y) / 0.05f, 0.0f, 1.0f);
+	for (int k = 0; k < bridge->arch_count; k++)
+	{
+		const bridge_arch_t *arch = &bridge->arches[k];
+
+		if (y <= BRIDGE_SPRING_Y ? (x > arch->x0 - 0.04f && x < arch->x1 + 0.04f) : y < bridge_arch_y(arch, x, BRIDGE_RING * 0.5f))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// The parapet's inner face, from the deck up
+static bool bridge_parapet_inside(const bridge_face_t *face, float s, float t, bridge_point_t *out)
+{
+	float x = s * face->bridge->length;
+	float deck = bridge_deck_y(face->bridge, x);
+	float y = deck + BRIDGE_PARAPET_HIGH - t * (BRIDGE_PARAPET_HIGH + 0.06f);
+
+	out->point = vec(x, y, face->side * (BRIDGE_HALF_WIDTH - BRIDGE_PARAPET_THICK));
+	out->out = vec(0.0f, 0.0f, -face->side);
+	out->u = -x / face->repeat * face->side + 0.37f;
+	out->v = -y / face->repeat + 0.21f;
+	out->relief = 0.7f * clamp_float((deck + BRIDGE_PARAPET_HIGH - y) / 0.05f, 0.0f, 1.0f);
+	return true;
+}
+
+// The deck: paved, a little higher in its middle, two ruts worn in it
+static bool bridge_paving(const bridge_face_t *face, float s, float t, bridge_point_t *out)
+{
+	float x = -BRIDGE_INTO_BANK + s * (face->bridge->length + 2.0f * BRIDGE_INTO_BANK);
+	float half = BRIDGE_HALF_WIDTH - BRIDGE_PARAPET_THICK + 0.03f;
+	float z = (t * 2.0f - 1.0f) * half;
+	float rut = (fabsf(z) - 0.68f) / 0.17f;
+	float y = bridge_deck_y(face->bridge, x) - 0.05f * (z / half) * (z / half) - 0.028f * expf(-rut * rut);
+
+	out->point = vec(x, y, z);
+	out->out = vec(0.0f, 1.0f, 0.0f);
+	out->u = x / face->repeat;
+	out->v = z / face->repeat;
+	out->relief = 0.55f;
+	return true;
+}
+
+// Under an arch, from one side's bed up its pier, over, and down the other
+static bool bridge_vault(const bridge_face_t *face, float s, float t, bridge_point_t *out)
+{
+	const bridge_arch_t *arch = face->arch;
+	float half = (arch->x1 - arch->x0) * 0.5f;
+	float middle = (arch->x0 + arch->x1) * 0.5f;
+	float angle = atan2f(half, BRIDGE_SPRING_Y - arch->center_y);
+	float leg = BRIDGE_DEEP + BRIDGE_SPRING_Y;
+	float over = 2.0f * angle * arch->radius;
+	float way = s * (2.0f * leg + over);
+	float z = (t * 2.0f - 1.0f) * (BRIDGE_HALF_WIDTH - 0.02f);
+
+	if (way < leg || way > leg + over)
+	{
+		bool first = way < leg;
+
+		out->point = vec(first ? arch->x0 : arch->x1, first ? -BRIDGE_DEEP + way : BRIDGE_SPRING_Y - (way - leg - over), z);
+		out->out = vec(first ? 1.0f : -1.0f, 0.0f, 0.0f);
+	}
+	else
+	{
+		float a = -angle + (way - leg) / arch->radius;
+
+		out->point = vec(middle + sinf(a) * arch->radius, arch->center_y + cosf(a) * arch->radius, z);
+		out->out = vec(-sinf(a), -cosf(a), 0.0f);
+	}
+	out->u = z / face->repeat;
+	out->v = way / face->repeat;
+	out->relief = 0.6f * clamp_float((BRIDGE_HALF_WIDTH - 0.02f - fabsf(z)) / 0.06f, 0.0f, 1.0f);
+	return true;
+}
+
+static bool bridge_flat(const bridge_face_t *face, float s, float t, bridge_point_t *out)
+{
+	float wide = length_of(face->right);
+	float high = length_of(face->up);
+
+	out->point = add(face->origin, add(scale(face->right, s), scale(face->up, 1.0f - t)));
+	out->out = face->out;
+	out->u = face->u0 + s * wide / face->repeat;
+	out->v = t * high / face->repeat;
+	out->relief = clamp_float(minimum_of(minimum_of(s, 1.0f - s) * wide, t * high) / 0.06f, 0.0f, 1.0f);
+	return true;
+}
+
+// (displaced: pushed out and in by the stones' height picture, read as wide
+// as a cell)
+static void bridge_grid(house_t *house, uint32_t levels, bridge_surface_t surface, const bridge_face_t *face, int columns, int rows, bool displaced, float cell)
+{
+	builder_t *builder = house->builder;
+	const house_recipe_t *recipe = house->recipe;
+	vec_t *points = malloc(sizeof(vec_t) * (size_t)columns * (size_t)rows);
+	float (*uv)[2] = malloc(sizeof(float) * 2 * (size_t)columns * (size_t)rows);
+	float *closed = malloc(sizeof(float) * (size_t)columns * (size_t)rows);
+	unsigned char *skip = malloc((size_t)columns * (size_t)rows);
+	bridge_point_t a;
+	bridge_point_t b;
+	bridge_point_t c;
+
+	if (points == NULL || uv == NULL || closed == NULL || skip == NULL)
+	{
+		builder->out_of_memory = true;
+	}
+	else
+	{
+		for (int j = 0; j < rows; j++)
+		{
+			for (int i = 0; i < columns; i++)
+			{
+				bridge_point_t at;
+				float value;
+
+				surface(face, (float)i / (float)(columns - 1), (float)j / (float)(rows - 1), &at);
+				value = displaced && house->footing_height != NULL ? church_footing_height_at(house, at.u, at.v, cell / face->repeat) : 0.45f;
+				points[j * columns + i] = add(at.point, scale(at.out, recipe->footing_relief * (value - 0.45f) * (displaced ? at.relief : 0.0f)));
+				uv[j * columns + i][0] = at.u;
+				uv[j * columns + i][1] = at.v;
+				closed[j * columns + i] = displaced ? recipe->footing_joint_dark * (1.0f - clamp_float(value / 0.3f, 0.0f, 1.0f)) * at.relief : 0.0f;
+			}
+		}
+		for (int j = 0; j + 1 < rows; j++)
+		{
+			for (int i = 0; i + 1 < columns; i++)
+			{
+				skip[j * (columns - 1) + i] = surface(face, ((float)i + 0.5f) / (float)(columns - 1), ((float)j + 0.5f) / (float)(rows - 1), &a) ? 0 : 1;
+			}
+		}
+		// (which way it faces: as its middle's way out)
+		surface(face, 0.5f, 0.5f, &a);
+		surface(face, 0.51f, 0.5f, &b);
+		surface(face, 0.5f, 0.51f, &c);
+		smooth_grid_holes(builder, face->material, levels, points, (const float (*)[2])uv, columns, rows,
+			dot(cross(sub(b.point, a.point), sub(c.point, a.point)), a.out) >= 0.0f ? 1.0f : -1.0f, closed, skip);
+	}
+	free(points);
+	free(uv);
+	free(closed);
+	free(skip);
+}
+
+// A surface at every level: pushed out by its stones up close, plain farther
+// off in so many columns and rows
+static void bridge_surface(house_t *house, bridge_surface_t surface, const bridge_face_t *face, float wide, float high, int columns, int rows)
+{
+	float cell = maximum_of(house->recipe->footing_cell, 0.02f);
+
+	for (int pass = 0; pass < 2; pass++)
+	{
+		bridge_grid(house, pass == 0 ? LEVEL_FULL : LEVEL_MEDIUM, surface, face, (int)ceilf(wide / cell) + 1, (int)ceilf(high / cell) + 1, true, cell);
+		cell = maximum_of(cell, BRIDGE_MEDIUM_CELL);
+	}
+	bridge_grid(house, LEVEL_LOW | LEVEL_BOX, surface, face, columns, rows, false, cell);
+}
+
+// The outer face farther off: strips between its top and what is open under it
+static void bridge_spandrel_plain(house_t *house, uint32_t levels, const bridge_face_t *face, int per_arch)
+{
+	const bridge_t *bridge = face->bridge;
+	float z = face->side * BRIDGE_HALF_WIDTH;
+	float x = -0.1f;
+
+	for (int k = 0; k <= bridge->arch_count; k++)
+	{
+		float next = k < bridge->arch_count ? bridge->arches[k].x0 : bridge->length + 0.1f;
+
+		for (int part = 0; part < (k < bridge->arch_count ? 2 : 1); part++)
+		{
+			const bridge_arch_t *arch = part == 1 ? &bridge->arches[k] : NULL;
+			float from = part == 0 ? x : arch->x0;
+			float to = part == 0 ? next : arch->x1;
+			int count = part == 0 ? 2 : per_arch;
+
+			for (int i = 0; i < count; i++)
+			{
+				float xs[2] = { from + (to - from) * (float)i / (float)count, from + (to - from) * (float)(i + 1) / (float)count };
+				vec_t p[4];
+				float uv[4][2];
+
+				for (int c = 0; c < 2; c++)
+				{
+					float top = bridge_wall_top(bridge, clamp_float(xs[c], 0.0f, bridge->length));
+					float low = arch != NULL ? maximum_of(bridge_arch_y(arch, xs[c], 0.0f), BRIDGE_SPRING_Y) : -BRIDGE_DEEP;
+
+					p[c == 0 ? 0 : 1] = vec(xs[c], low, z);
+					p[c == 0 ? 3 : 2] = vec(xs[c], top, z);
+				}
+				for (int c = 0; c < 4; c++)
+				{
+					uv[c][0] = p[c].x / face->repeat * face->side;
+					uv[c][1] = -p[c].y / face->repeat;
+				}
+				quad_outward(house->builder, HOUSE_MATERIAL_FOOTING, levels, p, (const float (*)[2])uv, vec(xs[0], p[0].y, 0.0f));
+			}
+		}
+		if (k < bridge->arch_count)
+		{
+			x = bridge->arches[k].x1;
+		}
+	}
+}
+
+// A stone with six faces from its eight corners (x, y, z: bits 0, 1, 2 of
+// the index), the edges of the face toward front chamfered
+static void bridge_wedge(house_t *house, uint32_t levels, const vec_t corner[8], float bevel)
+{
+	static const int faces[6][4] = { { 0, 2, 6, 4 }, { 1, 3, 7, 5 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 1, 3, 2 }, { 4, 5, 7, 6 } };
+	builder_t *builder = house->builder;
+	float repeat = house->stone_repeat;
+	float u0 = random_unit(&builder->random);
+	float v0 = random_unit(&builder->random);
+	vec_t middle = vec(0.0f, 0.0f, 0.0f);
+	vec_t front[4];
+	vec_t front_middle = vec(0.0f, 0.0f, 0.0f);
+
+	for (int k = 0; k < 8; k++)
+	{
+		middle = add(middle, scale(corner[k], 0.125f));
+	}
+	// (the last face is the front: drawn in and out, its rim between)
+	for (int k = 0; k < 4; k++)
+	{
+		front_middle = add(front_middle, scale(corner[faces[5][k]], 0.25f));
+	}
+	for (int f = 0; f < 6; f++)
+	{
+		vec_t p[4];
+		float uv[4][2];
+		vec_t across;
+		vec_t along;
+
+		// (its back is in the wall)
+		if (f == 4)
+		{
+			continue;
+		}
+		for (int k = 0; k < 4; k++)
+		{
+			p[k] = corner[faces[f][k]];
+		}
+		if (f == 5)
+		{
+			vec_t outward = normalized(sub(front_middle, middle));
+
+			for (int k = 0; k < 4; k++)
+			{
+				vec_t in = sub(front_middle, p[k]);
+
+				front[k] = add(add(p[k], scale(normalized(in), bevel * 1.5f)), scale(outward, bevel));
+			}
+			for (int k = 0; k < 4; k++)
+			{
+				vec_t rim[4] = { p[k], p[(k + 1) % 4], front[(k + 1) % 4], front[k] };
+				float rim_uv[4][2] = { { u0, v0 }, { u0 + 0.3f, v0 }, { u0 + 0.3f, v0 + 0.03f }, { u0, v0 + 0.03f } };
+
+				quad_outward(builder, HOUSE_MATERIAL_STONE, levels & (LEVEL_FULL | LEVEL_MEDIUM), rim, (const float (*)[2])rim_uv, middle);
+			}
+			memcpy(p, front, sizeof(p));
+		}
+		across = normalized(sub(p[1], p[0]));
+		along = normalized(sub(sub(p[3], p[0]), scale(across, dot(sub(p[3], p[0]), across))));
+		for (int k = 0; k < 4; k++)
+		{
+			uv[k][0] = u0 + dot(sub(p[k], p[0]), across) / repeat;
+			uv[k][1] = v0 + dot(sub(p[k], p[0]), along) / repeat;
+		}
+		quad_outward(builder, HOUSE_MATERIAL_STONE, levels, p, (const float (*)[2])uv, middle);
+	}
+}
+
+// An arch's ring: its stones stood round it, long and short by turns, the
+// keystone proud of the rest; and the corners of the piers under it
+static void bridge_ring(house_t *house, const bridge_arch_t *arch, float side)
+{
+	random_t *random = &house->builder->random;
+	float half = (arch->x1 - arch->x0) * 0.5f;
+	float middle = (arch->x0 + arch->x1) * 0.5f;
+	float angle = atan2f(half, BRIDGE_SPRING_Y - arch->center_y);
+	int count = ((int)(2.0f * angle * arch->radius / 0.27f)) | 1;
+
+	for (int pass = 0; pass < 2; pass++)
+	{
+		int stones = pass == 0 ? count : (count / 3) | 1;
+
+		for (int k = 0; k < stones; k++)
+		{
+			bool key = k == stones / 2;
+			float joint = pass == 0 ? 0.006f / arch->radius : 0.0f;
+			float a0 = -angle + 2.0f * angle * (float)k / (float)stones + joint;
+			float a1 = -angle + 2.0f * angle * (float)(k + 1) / (float)stones - joint;
+			float out = key ? BRIDGE_RING + 0.07f : (pass == 1 ? BRIDGE_RING : BRIDGE_RING + ((k & 1) ? 0.0f : -0.07f) + random_between(random, -0.015f, 0.015f));
+			float proud = (key ? 0.075f : 0.04f) + (pass == 0 ? random_between(random, -0.008f, 0.008f) : 0.0f);
+			float in = random_between(random, -0.012f, 0.004f);
+			vec_t corner[8];
+
+			for (int c = 0; c < 8; c++)
+			{
+				float a = (c & 1) ? a1 : a0;
+				float r = arch->radius + ((c & 2) ? out : in);
+
+				corner[c] = vec(middle + sinf(a) * r, arch->center_y + cosf(a) * r, side * ((c & 4) ? BRIDGE_HALF_WIDTH + proud : BRIDGE_HALF_WIDTH - 0.35f));
+			}
+			bridge_wedge(house, pass == 0 ? (LEVEL_FULL | LEVEL_MEDIUM) : LEVEL_LOW, corner, 0.014f);
+		}
+	}
+	// The corner stones, from the bed up to the spring
+	for (int end = 0; end < 2; end++)
+	{
+		float y = -BRIDGE_DEEP;
+		int k = 0;
+
+		while (y < BRIDGE_SPRING_Y - 0.05f)
+		{
+			float high = minimum_of(random_between(random, 0.26f, 0.36f), BRIDGE_SPRING_Y - y);
+			float long_x = (k & 1) ? 0.48f : 0.27f;
+			float long_z = (k & 1) ? 0.27f : 0.48f;
+			float in = end == 0 ? -1.0f : 1.0f;
+			float x = end == 0 ? arch->x0 : arch->x1;
+
+			if (BRIDGE_SPRING_Y - y - high < 0.15f)
+			{
+				high = BRIDGE_SPRING_Y - y;
+			}
+			{
+				frame_t stone = frame_upright(vec(x + in * (long_x * 0.5f - 0.025f), y + high * 0.5f, side * (BRIDGE_HALF_WIDTH + 0.03f - long_z * 0.5f)), long_x * 0.5f,
+					high * 0.5f - 0.005f, long_z * 0.5f);
+
+				box(house->builder, HOUSE_MATERIAL_STONE, LEVEL_FULL | LEVEL_MEDIUM, &stone, 0.016f, 0, house->stone_repeat, random_unit(random), random_unit(random));
+			}
+			y += high;
+			k++;
+		}
+	}
+}
+
+// Stones laid in a row up and over along the deck, high over it, each as
+// long as it comes, its top rounded a little
+static void bridge_course(house_t *house, const bridge_t *bridge, float from, float to, float over, float z, float half_y, float half_z, float shortest, float longest,
+	uint32_t levels)
+{
+	random_t *random = &house->builder->random;
+	float x = from;
+
+	while (x < to - 0.02f)
+	{
+		float length = random_between(random, shortest, longest);
+		float next = to - x - length < shortest * 0.7f ? to : x + length;
+		vec_t a = vec(x + 0.004f, bridge_deck_y(bridge, x) + over, z);
+		vec_t b = vec(next - 0.004f, bridge_deck_y(bridge, next) + over, z);
+		frame_t stone = frame_between(a, b, half_y * random_between(random, 0.94f, 1.06f), half_z * random_between(random, 0.97f, 1.03f));
+
+		stone.center = add(stone.center, vec(0.0f, random_between(random, -0.006f, 0.006f), random_between(random, -0.008f, 0.008f)));
+		box(house->builder, HOUSE_MATERIAL_STONE, levels, &stone, minimum_of(0.035f, half_y * 0.5f), 0, house->stone_repeat, random_unit(random), random_unit(random));
+		x = next;
+	}
+}
+
+// A pier's breakwater: a prow up and down the stream, a sloping cap of
+// slabs on it back to the wall
+static void bridge_cutwater(house_t *house, const bridge_t *bridge, float x0, float x1, float side)
+{
+	random_t *random = &house->builder->random;
+	bridge_face_t face;
+	float top = BRIDGE_SPRING_Y + 0.95f;
+	float out = 1.05f;
+	float cap = 0.95f;
+	vec_t nose = vec((x0 + x1) * 0.5f, 0.0f, side * (BRIDGE_HALF_WIDTH + out));
+
+	memset(&face, 0, sizeof(face));
+	face.bridge = bridge;
+	face.side = side;
+	face.repeat = house->builder->mesh->materials[HOUSE_MATERIAL_FOOTING].texture_meters;
+	face.material = HOUSE_MATERIAL_FOOTING;
+	for (int k = 0; k < 2; k++)
+	{
+		vec_t wall = vec(k == 0 ? x0 : x1, 0.0f, side * BRIDGE_HALF_WIDTH);
+		vec_t right = sub(nose, wall);
+		vec_t outward = normalized(vec(right.z, 0.0f, -right.x));
+
+		if (outward.x * (k == 0 ? -1.0f : 1.0f) < 0.0f)
+		{
+			outward = scale(outward, -1.0f);
+		}
+		face.origin = add(wall, vec(0.0f, -BRIDGE_DEEP, 0.0f));
+		face.right = right;
+		face.up = vec(0.0f, top + BRIDGE_DEEP, 0.0f);
+		face.out = outward;
+		face.u0 = (float)k * 0.43f + x0 * 0.17f;
+		bridge_surface(house, bridge_flat, &face, length_of(right), top + BRIDGE_DEEP, 2, 2);
+	}
+	// The cap, in courses drawing in and up to the wall
+	for (int course = 0; course < 5; course++)
+	{
+		float share0 = (float)course / 5.0f;
+		float y0 = top + cap * share0;
+		float high = cap / 5.0f;
+		float reach = (out + 0.07f) * (1.0f - share0);
+		float half = ((x1 - x0) * 0.5f + 0.06f) * (1.0f - share0);
+		float drawn = 1.0f - 0.8f / 5.0f / maximum_of(1.0f - share0, 0.2f);
+		float middle = (x0 + x1) * 0.5f;
+
+		for (int k = 0; k < 2; k++)
+		{
+			float way = k == 0 ? -1.0f : 1.0f;
+			vec_t corner[8];
+
+			// (each half: from the wall to the nose, the joint down the ridge)
+			for (int c = 0; c < 8; c++)
+			{
+				float in = (c & 2) ? drawn : 1.0f;
+				float y = (c & 2) ? y0 + high + 0.004f : y0;
+				float jitter = 0.0f;
+
+				// (bit 0: the wall's end and the nose's; bit 2: in and out)
+				if (c & 4)
+				{
+					corner[c] = (c & 1) ? vec(middle + way * 0.004f, y, side * (BRIDGE_HALF_WIDTH + reach * in + jitter)) : vec(middle + way * half * in, y, side * BRIDGE_HALF_WIDTH);
+				}
+				else
+				{
+					corner[c] = vec(middle + way * 0.004f, y, side * (BRIDGE_HALF_WIDTH - 0.05f));
+				}
+			}
+			bridge_wedge(house, LEVEL_ALL, corner, 0.008f);
+		}
+	}
+	// (and a cut stone or two up its nose, where the ice and the logs hit)
+	for (float y = -BRIDGE_DEEP; y < top - 0.1f;)
+	{
+		float high = minimum_of(random_between(random, 0.3f, 0.42f), top - y);
+		float turn = 0.25f * 3.14159265f;
+		frame_t stone = frame_axes(vec(nose.x, y + high * 0.5f, side * (BRIDGE_HALF_WIDTH + out - 0.16f)), vec(cosf(turn), 0.0f, sinf(turn)), vec(0.0f, 1.0f, 0.0f),
+			vec(-sinf(turn), 0.0f, cosf(turn)), random_between(random, 0.13f, 0.16f), high * 0.5f - 0.005f, random_between(random, 0.13f, 0.16f));
+
+		box(house->builder, HOUSE_MATERIAL_STONE, LEVEL_FULL | LEVEL_MEDIUM, &stone, 0.02f, 0, house->stone_repeat, random_unit(random), random_unit(random));
+		y += high;
+	}
+}
+
+static void workshop_bridge_stone(house_t *house)
+{
+	builder_t *builder = house->builder;
+	random_t *random = &builder->random;
+	bridge_t bridge = bridge_of(house->recipe);
+	float from = -BRIDGE_INTO_BANK;
+	float to = bridge.length + BRIDGE_INTO_BANK;
+	float all = to - from;
+	int segments = (int)ceilf(all / 0.9f);
+	bridge_face_t face;
+
+	memset(&face, 0, sizeof(face));
+	face.bridge = &bridge;
+	face.repeat = maximum_of(builder->mesh->materials[HOUSE_MATERIAL_FOOTING].texture_meters, 0.1f);
+	face.material = HOUSE_MATERIAL_FOOTING;
+	free(house->footing_height);
+	material_height_load(house, HOUSE_MATERIAL_FOOTING);
+	for (int k = 0; k < 2; k++)
+	{
+		float side = k == 0 ? 1.0f : -1.0f;
+		float cell = maximum_of(house->recipe->footing_cell, 0.02f);
+
+		face.side = side;
+		// (its whole height a little over the tallest: the cells no wider)
+		for (int pass = 0; pass < 2; pass++)
+		{
+			bridge_grid(house, pass == 0 ? LEVEL_FULL : LEVEL_MEDIUM, bridge_spandrel, &face, (int)ceilf(all / cell) + 1,
+				(int)ceilf((bridge.rise * 0.7f + BRIDGE_PARAPET_HIGH + BRIDGE_DEEP) / cell) + 1, true, cell);
+			cell = maximum_of(cell, BRIDGE_MEDIUM_CELL);
+		}
+		bridge_spandrel_plain(house, LEVEL_LOW | LEVEL_BOX, &face, 6);
+		bridge_surface(house, bridge_parapet_inside, &face, bridge.length, BRIDGE_PARAPET_HIGH, segments + 1, 2);
+		// The coping on the parapet, a band of stone along the deck's height
+		bridge_course(house, &bridge, 0.1f, bridge.length - 0.1f, BRIDGE_PARAPET_HIGH + 0.07f, side * (BRIDGE_HALF_WIDTH - BRIDGE_PARAPET_THICK * 0.5f), 0.085f,
+			BRIDGE_PARAPET_THICK * 0.5f + 0.055f, 0.45f, 0.8f, LEVEL_FULL | LEVEL_MEDIUM);
+		bridge_course(house, &bridge, 0.1f, bridge.length - 0.1f, BRIDGE_PARAPET_HIGH + 0.07f, side * (BRIDGE_HALF_WIDTH - BRIDGE_PARAPET_THICK * 0.5f), 0.085f,
+			BRIDGE_PARAPET_THICK * 0.5f + 0.055f, 1.6f, 2.2f, LEVEL_LOW | LEVEL_BOX);
+		bridge_course(house, &bridge, 0.1f, bridge.length - 0.1f, -0.06f, side * (BRIDGE_HALF_WIDTH - 0.02f), 0.065f, 0.1f, 0.4f, 0.75f, LEVEL_FULL | LEVEL_MEDIUM);
+		// A pillar at each end
+		for (int end = 0; end < 2; end++)
+		{
+			float x = end == 0 ? -0.12f : bridge.length + 0.12f;
+			float y = -0.45f;
+			frame_t cap = frame_upright(vec(x, 1.27f, side * (BRIDGE_HALF_WIDTH - 0.17f)), 0.33f, 0.07f, 0.33f);
+
+			for (int c = 0; c < 5; c++)
+			{
+				float high = c == 4 ? 1.2f - y : random_between(random, 0.29f, 0.36f);
+				frame_t block = frame_upright(vec(x + random_between(random, -0.01f, 0.01f), y + high * 0.5f, side * (BRIDGE_HALF_WIDTH - 0.17f) + random_between(random, -0.01f, 0.01f)),
+					0.27f, high * 0.5f - 0.004f, 0.27f);
+
+				box(builder, HOUSE_MATERIAL_STONE, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, &block, 0.022f, 0, house->stone_repeat, random_unit(random), random_unit(random));
+				y += high;
+			}
+			box(builder, HOUSE_MATERIAL_STONE, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, &cap, 0.04f, 0, house->stone_repeat, random_unit(random), random_unit(random));
+		}
+		for (int a = 0; a < bridge.arch_count; a++)
+		{
+			bridge_ring(house, &bridge.arches[a], side);
+			if (a > 0)
+			{
+				bridge_cutwater(house, &bridge, bridge.arches[a - 1].x1, bridge.arches[a].x0, side);
+			}
+		}
+	}
+	face.side = 1.0f;
+	for (int a = 0; a < bridge.arch_count; a++)
+	{
+		const bridge_arch_t *arch = &bridge.arches[a];
+
+		face.arch = arch;
+		bridge_surface(house, bridge_vault, &face, 2.0f * (BRIDGE_DEEP + BRIDGE_SPRING_Y) + 3.0f * arch->radius, 2.0f * BRIDGE_HALF_WIDTH, 25, 2);
+	}
+	// The walls across its ends, in the banks
+	for (int end = 0; end < 2; end++)
+	{
+		float x = end == 0 ? from : to;
+		float top = bridge_deck_y(&bridge, x) + 0.02f;
+		vec_t p[4] = { vec(x, -BRIDGE_DEEP, -BRIDGE_HALF_WIDTH), vec(x, -BRIDGE_DEEP, BRIDGE_HALF_WIDTH), vec(x, top, BRIDGE_HALF_WIDTH), vec(x, top, -BRIDGE_HALF_WIDTH) };
+		float uv[4][2];
+
+		for (int c = 0; c < 4; c++)
+		{
+			uv[c][0] = p[c].z / face.repeat;
+			uv[c][1] = -p[c].y / face.repeat;
+		}
+		quad_outward(builder, HOUSE_MATERIAL_FOOTING, LEVEL_ALL, p, (const float (*)[2])uv, vec(bridge.length * 0.5f, 0.0f, 0.0f));
+	}
+	// The paving, its own stones
+	face.material = HOUSE_MATERIAL_FLOOR;
+	face.repeat = maximum_of(builder->mesh->materials[HOUSE_MATERIAL_FLOOR].texture_meters, 0.1f);
+	free(house->footing_height);
+	material_height_load(house, HOUSE_MATERIAL_FLOOR);
+	bridge_surface(house, bridge_paving, &face, all, 2.0f * (BRIDGE_HALF_WIDTH - BRIDGE_PARAPET_THICK), segments + 1, 3);
+	free(house->footing_height);
+	house->footing_height = NULL;
+}
+
+// --- The timber one
+
+// A hewn beam from one place to another
+static void bridge_beam(house_t *house, uint32_t levels, vec_t from, vec_t to, float half_y, float half_z)
+{
+	random_t *random = &house->builder->random;
+	frame_t beam = frame_between(from, to, half_y, half_z);
+
+	box(house->builder, HOUSE_MATERIAL_TIMBER, levels, &beam, minimum_of(half_y, half_z) * 0.22f, 0, house->timber_repeat, random_unit(random) * 3.0f, random_unit(random));
+}
+
+// Posts in the bed across the stream, a beam over them, a cross of braces
+static void bridge_trestle(house_t *house, const bridge_t *bridge, float x)
+{
+	random_t *random = &house->builder->random;
+	float deck = bridge_deck_y(bridge, x);
+	float cap = deck - 0.55f;
+
+	for (int k = -1; k <= 1; k++)
+	{
+		vec_t top = vec(x + random_between(random, -0.02f, 0.02f), cap - 0.1f, (float)k * 1.12f);
+		vec_t foot = vec(x + random_between(random, -0.06f, 0.06f), -BRIDGE_DEEP, (float)k * 1.5f);
+
+		yard_log(house, LEVEL_ALL, foot, top, random_between(random, 0.135f, 0.155f), 7);
+	}
+	bridge_beam(house, LEVEL_ALL, vec(x, cap, -1.72f), vec(x, cap, 1.72f), 0.14f, 0.14f);
+	// (one on each side of the posts, pegged where they cross)
+	for (int k = 0; k < 2; k++)
+	{
+		float side = k == 0 ? 1.0f : -1.0f;
+
+		bridge_beam(house, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, vec(x + side * 0.19f, cap - 0.3f, -side * 1.3f), vec(x + side * 0.19f, cap - 2.0f, side * 1.42f), 0.085f, 0.045f);
+	}
+	bridge_beam(house, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, vec(x + 0.19f, cap - 2.15f, -1.6f), vec(x + 0.19f, cap - 2.15f, 1.6f), 0.085f, 0.045f);
+}
+
+static void workshop_bridge_timber(house_t *house)
+{
+	builder_t *builder = house->builder;
+	random_t *random = &builder->random;
+	bridge_t bridge = bridge_of(house->recipe);
+	float length = bridge.length;
+	bool truss = length > 14.0f;
+	float half_truss = truss ? 3.1f : 0.0f;
+	float supports[12];
+	int support_count = 0;
+	float x;
+
+	// Where it is held up: a sill on each bank, the trestles between; a long
+	// one's middle hung from a truss over the deep of the stream
+	supports[support_count++] = 0.35f;
+	if (truss)
+	{
+		int each = (int)ceilf((length * 0.5f - half_truss - 0.35f) / 3.6f);
+
+		for (int k = 1; k <= each; k++)
+		{
+			supports[support_count++] = 0.35f + (length * 0.5f - half_truss - 0.35f) * (float)k / (float)each;
+		}
+		for (int k = each; k >= 1; k--)
+		{
+			supports[support_count++] = length - supports[k];
+		}
+	}
+	else
+	{
+		int spans = (int)ceilf((length - 0.7f) / 3.6f);
+
+		for (int k = 1; k < spans; k++)
+		{
+			supports[support_count++] = 0.35f + (length - 0.7f) * (float)k / (float)spans;
+		}
+	}
+	supports[support_count++] = length - 0.35f;
+	for (int k = 1; k + 1 < support_count; k++)
+	{
+		bridge_trestle(house, &bridge, supports[k]);
+	}
+	// The banks: logs laid on each other across, stakes before them
+	for (int end = 0; end < 2; end++)
+	{
+		float at = end == 0 ? 0.35f : length - 0.35f;
+		float out = end == 0 ? 1.0f : -1.0f;
+		float y = bridge_deck_y(&bridge, at) - 0.55f;
+
+		for (int k = 0; k < 6; k++)
+		{
+			float radius = random_between(random, 0.13f, 0.15f);
+
+			yard_log(house, k < 3 ? LEVEL_ALL : (LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW), vec(at, y, -random_between(random, 1.75f, 2.0f)), vec(at, y, random_between(random, 1.75f, 2.0f)), radius, 7);
+			y -= 0.27f;
+		}
+		for (int k = -1; k <= 1; k += 2)
+		{
+			yard_log(house, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, vec(at + out * 0.25f, -2.6f, (float)k * 1.2f), vec(at + out * 0.23f, bridge_deck_y(&bridge, at) - 0.62f, (float)k * 1.2f), 0.105f, 6);
+		}
+	}
+	// The logs along it under the boards, from one support over the next
+	for (int k = 0; k + 1 < support_count; k++)
+	{
+		for (int beam = 0; beam < 4; beam++)
+		{
+			float z = -1.14f + 0.76f * (float)beam + ((k & 1) ? 0.09f : -0.09f);
+			float a = supports[k] - (k == 0 ? 0.5f : 0.3f);
+			float b = supports[k + 1] + (k + 2 == support_count ? 0.5f : 0.3f);
+			float radius = random_between(random, 0.135f, 0.15f);
+
+			yard_log(house, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, vec(a, bridge_deck_y(&bridge, supports[k]) - 0.25f, z), vec(b, bridge_deck_y(&bridge, supports[k + 1]) - 0.25f, z), radius, 7);
+		}
+	}
+	// The deck: split boards across it, none quite like the next
+	x = -0.35f;
+	while (x < length + 0.33f)
+	{
+		float wide = random_between(random, 0.19f, 0.29f);
+		float middle = x + wide * 0.5f;
+		float slope = (bridge_deck_y(&bridge, middle + 0.1f) - bridge_deck_y(&bridge, middle - 0.1f)) / 0.2f;
+		float y = bridge_deck_y(&bridge, middle) - 0.04f + random_between(random, -0.008f, 0.008f);
+		vec_t along = normalized(vec(0.0f, random_between(random, -0.006f, 0.006f), 1.0f));
+		vec_t ahead = normalized(vec(1.0f, slope + random_between(random, -0.03f, 0.03f), random_between(random, -0.012f, 0.012f)));
+		vec_t up = normalized(cross(along, ahead));
+		float off = random_between(random, -0.06f, 0.06f);
+		frame_t board = frame_axes(vec(middle, y, off), along, up, cross(along, up), BRIDGE_TIMBER_HALF + random_between(random, -0.03f, 0.07f), random_between(random, 0.034f, 0.042f),
+			wide * 0.5f - random_between(random, 0.004f, 0.012f));
+
+		box(builder, HOUSE_MATERIAL_ROOF_TIMBER, LEVEL_FULL | LEVEL_MEDIUM, &board, 0.011f, 0, house->roof_timber_repeat, random_unit(random) * 3.0f, random_unit(random));
+		x += wide;
+	}
+	{
+		int segments = (int)ceilf(length / 1.6f);
+
+		for (int k = 0; k < segments; k++)
+		{
+			float a = -0.35f + (length + 0.7f) * (float)k / (float)segments;
+			float b = -0.35f + (length + 0.7f) * (float)(k + 1) / (float)segments;
+			vec_t from = vec(a, bridge_deck_y(&bridge, a) - 0.04f, 0.0f);
+			vec_t to = vec(b, bridge_deck_y(&bridge, b) - 0.04f, 0.0f);
+			frame_t slab = frame_between(from, to, 0.04f, BRIDGE_TIMBER_HALF);
+
+			// (the grain across, as the boards')
+			box(builder, HOUSE_MATERIAL_ROOF_TIMBER, LEVEL_LOW | LEVEL_BOX, &slab, 0.0f, 2, house->roof_timber_repeat, (float)k * 0.31f, 0.0f);
+		}
+	}
+	for (int k = 0; k < 2; k++)
+	{
+		float side = k == 0 ? 1.0f : -1.0f;
+		int posts = (int)roundf((length - 0.5f) / 1.65f);
+		vec_t before = vec(0.0f, 0.0f, 0.0f);
+
+		for (int i = 0; i <= posts; i++)
+		{
+			float at = 0.25f + (length - 0.5f) * (float)i / (float)posts;
+			float deck = bridge_deck_y(&bridge, at);
+			float z = side * (BRIDGE_TIMBER_HALF + 0.16f);
+			vec_t top = vec(at + random_between(random, -0.015f, 0.015f), deck + BRIDGE_RAIL_HIGH, z + random_between(random, -0.02f, 0.02f));
+
+			bridge_beam(house, LEVEL_ALL, vec(at, deck - 0.42f, z), add(top, vec(0.0f, 0.07f, 0.0f)), 0.062f, 0.062f);
+			// (every other post held out by a beam under the deck and a strut)
+			// (but where the truss stands)
+			if ((i & 1) == 0 && (!truss || fabsf(at - length * 0.5f) > half_truss + 0.3f))
+			{
+				bridge_beam(house, LEVEL_FULL | LEVEL_MEDIUM, vec(at + 0.13f, deck - 0.155f, side * 0.7f), vec(at + 0.13f, deck - 0.155f, side * 2.25f), 0.065f, 0.065f);
+				bridge_beam(house, LEVEL_FULL | LEVEL_MEDIUM, vec(at + 0.13f, deck - 0.13f, side * 2.15f), vec(at + 0.11f, deck + 0.72f, side * (BRIDGE_TIMBER_HALF + 0.16f)), 0.045f, 0.045f);
+			}
+			if (i > 0)
+			{
+				// (the top rail a pole on the posts' heads, the other through them)
+				yard_log(house, LEVEL_ALL, add(before, vec(-0.12f, 0.1f, 0.0f)), add(top, vec(0.12f, 0.1f, 0.0f)), 0.062f, 6);
+				bridge_beam(house, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, add(before, vec(0.0f, -0.5f, -side * 0.075f)), add(top, vec(0.0f, -0.5f, -side * 0.075f)), 0.05f, 0.022f);
+			}
+			before = top;
+		}
+		// The edge: a beam over the boards' ends, in lengths
+		x = -0.2f;
+		while (x < length + 0.1f)
+		{
+			float next = minimum_of(x + random_between(random, 2.6f, 3.4f), length + 0.2f);
+			vec_t a = vec(x + 0.01f, bridge_deck_y(&bridge, x) + 0.06f, side * (BRIDGE_TIMBER_HALF - 0.08f));
+			vec_t b = vec(next - 0.01f, bridge_deck_y(&bridge, next) + 0.06f, side * (BRIDGE_TIMBER_HALF - 0.08f));
+
+			if (next > length - 0.7f)
+			{
+				next = length + 0.2f;
+				b = vec(next, bridge_deck_y(&bridge, next) + 0.06f, side * (BRIDGE_TIMBER_HALF - 0.08f));
+			}
+			bridge_beam(house, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, a, b, 0.065f, 0.065f);
+			x = next;
+		}
+		if (truss)
+		{
+			// The truss: two struts from the trestles up to a king post that
+			// carries a beam under the deck's middle
+			float middle = length * 0.5f;
+			float z = side * (BRIDGE_TIMBER_HALF + 0.38f);
+			float deck = bridge_deck_y(&bridge, middle);
+			float apex = deck + 2.35f;
+			float low = bridge_deck_y(&bridge, middle - half_truss) - 0.55f;
+
+			for (int end = -1; end <= 1; end += 2)
+			{
+				bridge_beam(house, LEVEL_ALL, vec(middle + (float)end * half_truss, low + 0.22f, z), vec(middle + (float)end * 0.1f, apex - 0.1f, z), 0.115f, 0.095f);
+				// (and a lesser one from the king post's foot)
+				bridge_beam(house, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, vec(middle + (float)end * 0.1f, deck + 0.15f, z), vec(middle + (float)end * half_truss * 0.5f, (low + 0.22f + apex) * 0.5f - 0.08f, z),
+					0.07f, 0.06f);
+				// The trestle's beam carried out under its foot
+				bridge_beam(house, LEVEL_ALL, vec(middle + (float)end * half_truss, low + 0.02f, side * 1.2f), vec(middle + (float)end * half_truss, low + 0.02f, side * 2.15f), 0.135f, 0.135f);
+			}
+			bridge_beam(house, LEVEL_ALL, vec(middle, deck - 0.75f, z), vec(middle, apex + 0.14f, z), 0.115f, 0.115f);
+			if (k == 0)
+			{
+				bridge_beam(house, LEVEL_ALL, vec(middle, deck - 0.53f, -2.25f), vec(middle, deck - 0.53f, 2.25f), 0.135f, 0.12f);
+			}
+			// (iron straps where it is hung)
+			for (int band = 0; band < 2; band++)
+			{
+				frame_t strap = frame_upright(vec(middle, band == 0 ? deck - 0.36f : apex - 0.22f, z), 0.125f, 0.03f, 0.125f);
+
+				box(builder, HOUSE_MATERIAL_IRON, LEVEL_FULL | LEVEL_MEDIUM, &strap, 0.0f, 0, 0.5f, 0.0f, (float)band * 0.3f);
+			}
+		}
+	}
+}
+
+// What the physics sees of a bridge: its deck, one walks over it; its sides;
+// its piers or posts, the water and boats go between them
+static void bridge_collision(house_t *house)
+{
+	builder_t *builder = house->builder;
+	bridge_t bridge = bridge_of(house->recipe);
+	bool stone = house->recipe->workshop == 19;
+	float half = stone ? BRIDGE_HALF_WIDTH : BRIDGE_TIMBER_HALF + 0.05f;
+	float rail_z = stone ? BRIDGE_HALF_WIDTH - BRIDGE_PARAPET_THICK * 0.5f : BRIDGE_TIMBER_HALF + 0.14f;
+	float rail_thick = stone ? BRIDGE_PARAPET_THICK * 0.5f : 0.07f;
+	float rail_high = stone ? BRIDGE_PARAPET_HIGH + 0.15f : BRIDGE_RAIL_HIGH + 0.12f;
+	float from = stone ? -BRIDGE_INTO_BANK : -0.35f;
+	float to = bridge.length - from;
+	int segments = (int)ceilf((to - from) / 0.9f);
+
+	for (int k = 0; k < segments; k++)
+	{
+		float a = from + (to - from) * (float)k / (float)segments;
+		float b = from + (to - from) * (float)(k + 1) / (float)segments;
+		vec_t pa = vec(a, bridge_deck_y(&bridge, a) - 0.12f, 0.0f);
+		vec_t pb = vec(b, bridge_deck_y(&bridge, b) - 0.12f, 0.0f);
+		frame_t deck = frame_between(pa, pb, 0.11f, half);
+
+		box(builder, HOUSE_MATERIAL_COLLISION, LEVEL_FULL, &deck, 0.0f, 0, 1.0f, 0.0f, 0.0f);
+		for (int side = -1; side <= 1; side += 2)
+		{
+			vec_t lift = vec(0.0f, 0.12f + rail_high * 0.5f, (float)side * rail_z);
+			frame_t rail = frame_between(add(pa, lift), add(pb, lift), rail_high * 0.5f, rail_thick);
+
+			if (a > -0.3f && b < bridge.length + 0.3f)
+			{
+				box(builder, HOUSE_MATERIAL_COLLISION, LEVEL_FULL, &rail, 0.0f, 0, 1.0f, 0.0f, 0.0f);
+			}
+		}
+	}
+	if (stone)
+	{
+		// (between two openings, or an opening and the bank, solid; over an
+		// arch a wall as deep as the stone is there)
+		for (int k = 0; k <= bridge.arch_count; k++)
+		{
+			float x0 = k == 0 ? from : bridge.arches[k - 1].x1;
+			float x1 = k == bridge.arch_count ? to : bridge.arches[k].x0;
+			float top = minimum_of(bridge_deck_y(&bridge, x0), bridge_deck_y(&bridge, x1)) - 0.15f;
+			frame_t pier = frame_upright(vec((x0 + x1) * 0.5f, (top - BRIDGE_DEEP) * 0.5f, 0.0f), (x1 - x0) * 0.5f, (top + BRIDGE_DEEP) * 0.5f, BRIDGE_HALF_WIDTH);
+
+			box(builder, HOUSE_MATERIAL_COLLISION, LEVEL_FULL, &pier, 0.0f, 0, 1.0f, 0.0f, 0.0f);
+			if (k > 0 && k < bridge.arch_count)
+			{
+				// (its prows: a box turned on its corner)
+				float turn = 0.25f * 3.14159265f;
+				float prow_top = BRIDGE_SPRING_Y + 1.1f;
+
+				for (int side = -1; side <= 1; side += 2)
+				{
+					frame_t prow = frame_axes(vec((x0 + x1) * 0.5f, (prow_top - BRIDGE_DEEP) * 0.5f, (float)side * (BRIDGE_HALF_WIDTH + 0.1f)), vec(cosf(turn), 0.0f, sinf(turn)),
+						vec(0.0f, 1.0f, 0.0f), vec(-sinf(turn), 0.0f, cosf(turn)), 0.6f, (prow_top + BRIDGE_DEEP) * 0.5f, 0.6f);
+
+					box(builder, HOUSE_MATERIAL_COLLISION, LEVEL_FULL, &prow, 0.0f, 0, 1.0f, 0.0f, 0.0f);
+				}
+			}
+			if (k < bridge.arch_count)
+			{
+				const bridge_arch_t *arch = &bridge.arches[k];
+
+				for (int i = 0; i < 8; i++)
+				{
+					float a = arch->x0 + (arch->x1 - arch->x0) * (float)i / 8.0f;
+					float b = arch->x0 + (arch->x1 - arch->x0) * (float)(i + 1) / 8.0f;
+					float low = maximum_of(minimum_of(bridge_arch_y(arch, a, 0.0f), bridge_arch_y(arch, b, 0.0f)), BRIDGE_SPRING_Y);
+					float high = minimum_of(bridge_deck_y(&bridge, a), bridge_deck_y(&bridge, b)) - 0.15f;
+					frame_t over = frame_upright(vec((a + b) * 0.5f, (low + high) * 0.5f, 0.0f), (b - a) * 0.5f, (high - low) * 0.5f, BRIDGE_HALF_WIDTH);
+
+					if (high > low + 0.05f)
+					{
+						box(builder, HOUSE_MATERIAL_COLLISION, LEVEL_FULL, &over, 0.0f, 0, 1.0f, 0.0f, 0.0f);
+					}
+				}
+			}
+		}
+	}
+}
+
 static void workshop_building(house_t *house)
 {
 	switch (house->recipe->workshop)
@@ -20104,6 +21120,12 @@ static void workshop_building(house_t *house)
 		break;
 	case 18:
 		workshop_apiary(house);
+		break;
+	case 19:
+		workshop_bridge_stone(house);
+		break;
+	case 20:
+		workshop_bridge_timber(house);
 		break;
 	default:
 		workshop_quarry(house);
@@ -20174,6 +21196,15 @@ static void workshop_footprint(house_t *house)
 	{
 		footprint_rectangle(house, -4.6f, -4.1f, 4.6f, 7.0f, OBJECT_FOOTPRINT_NO_GRASS | OBJECT_FOOTPRINT_COVER, "dirt");
 		footprint_rectangle(house, -2.7f, -4.05f, 2.7f, -1.15f, OBJECT_FOOTPRINT_WATER_WALL, NULL);
+		return;
+	}
+	if (house->recipe->workshop == 19 || house->recipe->workshop == 20)
+	{
+		// (where it meets the banks: no grass up through the deck's ends)
+		bridge_t bridge = bridge_of(house->recipe);
+
+		footprint_rectangle(house, -0.9f, -1.5f, 1.6f, 1.5f, OBJECT_FOOTPRINT_NO_GRASS | OBJECT_FOOTPRINT_COVER, "trampled_dirt");
+		footprint_rectangle(house, bridge.length - 1.6f, -1.5f, bridge.length + 0.9f, 1.5f, OBJECT_FOOTPRINT_NO_GRASS | OBJECT_FOOTPRINT_COVER, "trampled_dirt");
 		return;
 	}
 	if (house->recipe->workshop >= 7)
@@ -20520,6 +21551,11 @@ static void collision_shell(house_t *house)
 	if (recipe->watermill)
 	{
 		watermill_collision(house);
+		return;
+	}
+	if (recipe->workshop == 19 || recipe->workshop == 20)
+	{
+		bridge_collision(house);
 		return;
 	}
 	if (recipe->workshop)
@@ -23656,6 +24692,7 @@ static const setting_t settings[] =
 	{ "mill", SETTING_INT, offsetof(house_recipe_t, mill), "a post mill, not a house: 1 its body on its post (piers, crosstrees, quarter bars; weatherboarded, a shingled roof bent soft, the ladder and the tail pole at the back), 2 its sails alone, a model of their own with the body's origin (objects.ini spin round the windshaft through the mill_hub anchor); width and depth the body's, floors and floor_height its, roof_pitch and overhang its roof's" },
 	{ "mill_height", SETTING_FLOAT, offsetof(house_recipe_t, mill_height), "a mill's body's floor over the ground (meters)" },
 	{ "crib_size", SETTING_INT, offsetof(house_recipe_t, crib_size), "a corn crib (workshop 12): 1 a household's, 4.8 m long; 2 the village's, 12 by 4 m on three rows of posts, doors at both ends, a landing with steps, three hatches along its front" },
+	{ "bridge_length", SETTING_FLOAT, offsetof(house_recipe_t, bridge_length), "a bridge's (workshop 19 of stone on arches, 20 of timber on posts) length, bank to bank (m, 6 to 30; 0: 10); its origin is on one bank" },
 	{ "charcoal_open", SETTING_INT, offsetof(house_recipe_t, charcoal_open), "a charcoal burner's clamp (workshop 6): 1 burnt out and being opened (its cover off the front, the charcoal raked out in a heap, rakes, no smoke but a wisp)" },
 	{ "module_doors", SETTING_INT, offsetof(house_recipe_t, module_doors), "1: its doors and gates its module's parts, each swung 90 degrees on its hinges (states closed, open: each held 10 s, then the other); needs module" },
 	{ "module_piece", SETTING_INT, offsetof(house_recipe_t, module_piece), "0: the building; N: only the Nth of its module's moving pieces (a quarry's crane: 1 its wheel, 2 a length of its rope, 3 its load), its origin what it turns round or hangs from (potop_house makes these for a module's parts)" },
