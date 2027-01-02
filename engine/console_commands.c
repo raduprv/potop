@@ -660,7 +660,7 @@ static bool populate_trees(potop_t *potop)
 		return false;
 	}
 	SDL_Log("populate trees: %d old ones away; woods over %.0f%% of the map: %d in oak woods, %d in beech, %d in spruce, %d at the edges; %d by the water, "
-		"%d alone, %d in groves, %d palms, %d dwarf pines and junipers, %d dead wood (%llu ms)", trees.removed, (double)(trees.share * 100.0f), trees.low, trees.beech,
+		"%d alone, %d in groves, %d palms, %d up the mountains, %d dead wood (%llu ms)", trees.removed, (double)(trees.share * 100.0f), trees.low, trees.beech,
 		trees.spruce, trees.edge, trees.by_water, trees.alone, trees.groves, trees.palms, trees.brush, trees.dead_wood, (unsigned long long)(SDL_GetTicks() - start));
 	if (trees.no_models > 0)
 	{

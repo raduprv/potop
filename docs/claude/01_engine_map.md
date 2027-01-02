@@ -1601,15 +1601,15 @@ table, console_commands.c: a new piece is a line there).
 
 Console `populate trees` (world_place_trees, place_trees.c), before the
 rocks: every tree and dead wood of no layout away, then whole woods: a noise
-cut so that 0.65 of the map, or 0.82 of where trees can
-grow, is over it (earth and clay) (lay_out), each coarse cell's land
+cut so that 0.42 of the map, or 0.62 of where trees can
+grow, is over it (on earth; on the cracked clay only one here and there) (lay_out), each coarse cell's land
 by how high it is among all that is no mountain and how near a mountain's
 foot (level): the lowest 48% of the woods oaks, lindens, chestnuts.., 24%
 beeches, the rest spruces; all well mixed (pick_kind: no two of a
 kind within 16 m if it can be helped, there is one model of each), a little
 more of a stand's own
 (stand_kind: a Voronoi of 120 m); birches and smaller ones at the edges,
-clearings, single trees in the open, willows by the water, palms on sand,
+clearings, single trees in the open, willows by the water, palms on sand, a few dwarf pines and spruces on the mountains' earth (grow_brush),
 dead wood in the woods alone. tree_kinds is the table of who grows where: a
 new tree has to be put there (the console names those that are not). place_map.c/.h: what all the pieces share.
 

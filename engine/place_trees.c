@@ -10,8 +10,8 @@
 
 // So much of the map is woods (0..1), but no more than so much of where they
 // could be
-#define WOODS_SHARE 0.65f
-#define WOODS_SHARE_MOST 0.82f
+#define WOODS_SHARE 0.42f
+#define WOODS_SHARE_MOST 0.62f
 // How wide the woods and the open land between them go, and the wandering
 // of their edges
 #define WOODS_WIDE_METERS 420.0f
@@ -19,7 +19,7 @@
 // Their clearings: how wide, how many (the noise over this is one; lower:
 // more)
 #define CLEARING_METERS 48.0f
-#define CLEARINGS 0.62f
+#define CLEARINGS 0.5f
 // A stand: about so wide, one or two kinds a little more of it than the
 // others. Mixed well: there is one model of a kind, and many of the same
 // side by side show it
@@ -61,15 +61,27 @@
 // In the open, which is not to lie bare (villages and fields come before the
 // trees and take their room from all this): a cell's chance of a tree alone,
 // of a grove of so many, so wide
-#define ALONE_CHANCE 0.007f
-#define GROUP_CHANCE 0.003f
+#define ALONE_CHANCE 0.005f
+#define GROUP_CHANCE 0.002f
 #define GROUP_LEAST 3
 #define GROUP_MOST 9
 #define GROUP_METERS 14.0f
 #define ALONE_ROOM_METERS 9.0f
-// Palms on the sand, in patches; dwarf pines and junipers under the mountains
+// On the cracked clay: a tree here and there, no more
+#define CLAY_CHANCE 0.002f
+#define CLAY_ROOM_METERS 20.0f
+// Palms on the sand, in patches
 #define PALM_CHANCE 0.03f
+// Up the mountains, where there is earth on them (grassy shelves, saddles): a
+// few dwarf pines and junipers in patches, a spruce here and there, small.
+// None over so much of the map's highest point (snow), none with its foot
+// half over bare rock
 #define BRUSH_CHANCE 0.05f
+#define BRUSH_SPRUCES 0.25f
+#define BRUSH_NOISE_METERS 32.0f
+#define BRUSH_HEIGHT_MOST 0.8f
+#define BRUSH_SLOPE_MOST 0.95f
+#define BRUSH_EARTH_METERS 1.5f
 // Dead wood: a cell's chance in the woods
 #define WOOD_CHANCE 0.03f
 
@@ -109,7 +121,7 @@ static const struct
 	{ "scots_pine", TREES_EDGE, 1.0f },
 	{ "date_palm", TREES_PALMS, 1.0f }, { "date_palm_dry", TREES_PALMS, 1.0f }, { "date_palm_dry2", TREES_PALMS, 1.0f },
 	{ "date_palm_clump", TREES_PALMS, 1.0f }, { "date_palm_young", TREES_PALMS, 1.0f },
-	{ "mountain_pine_brushes", TREES_BRUSH, 3.0f }, { "creeping_juniper", TREES_BRUSH, 2.0f }, { "mountain_pine", TREES_BRUSH, 0.5f }
+	{ "mountain_pine", TREES_BRUSH, 3.0f }, { "mountain_pine_brushes", TREES_BRUSH, 3.0f }, { "creeping_juniper", TREES_BRUSH, 2.0f }
 };
 
 // What takes room: a tree (by its crown), a rock or a log (by its foot)
@@ -265,12 +277,9 @@ static soil_type_t soil_at(const terrain_t *terrain, float x, float z)
 	return (soil_type_t)terrain->soil_types[terrain_index(terrain, cell_x, cell_y)];
 }
 
-// (the cracked clay too: with the woods only on the earth, the plains were bare)
 static bool fertile(const place_t *place, float x, float z)
 {
-	soil_type_t soil = soil_at(place->terrain, x, z);
-
-	return soil == SOIL_EARTH || soil == SOIL_CLAY;
+	return soil_at(place->terrain, x, z) == SOIL_EARTH;
 }
 
 static float slope_at(const place_t *place, float x, float z)
@@ -607,6 +616,14 @@ static void grow_alone(woods_t *woods, int cell, place_trees_result_t *result)
 	float z = place_random_spot(random, cell / place->field_size);
 	float chance = random_range(random, 0.0f, 1.0f);
 
+	if (soil_at(place->terrain, x, z) == SOIL_CLAY)
+	{
+		if (chance < CLAY_CHANCE && woods->fall[cell] < TREE_FALL_MOST && slope_at(place, x, z) < 0.4f && room_for(woods, x, z, 0.0f, CLAY_ROOM_METERS, 1.0f))
+		{
+			result->alone += add_tree(woods, kind_of_sort(woods, TREES_LOW, random_range(random, 0.0f, 1.0f)), x, z, random_range(random, 0.0f, 0.8f), 1.0f) ? 1 : 0;
+		}
+		return;
+	}
 	if (chance > ALONE_CHANCE + GROUP_CHANCE || woods->woods[cell] > -0.02f || woods->fall[cell] > TREE_FALL_MOST
 		|| !fertile(place, x, z) || slope_at(place, x, z) > 0.4f || !room_for(woods, x, z, 0.0f, ALONE_ROOM_METERS, 1.0f))
 	{
@@ -655,21 +672,33 @@ static void grow_palms(woods_t *woods, int cell, place_trees_result_t *result)
 	}
 }
 
-// Where the spruces give out, under the mountains and a little up them
+// Up the mountains, over where the woods end
 static void grow_brush(woods_t *woods, int cell, place_trees_result_t *result)
 {
 	place_t *place = &woods->place;
 	random_t *random = &place->random;
 	float x = place_random_spot(random, cell % place->field_size);
 	float z = place_random_spot(random, cell / place->field_size);
+	bool spruce = random_range(random, 0.0f, 1.0f) < BRUSH_SPRUCES;
 
-	if (random_range(random, 0.0f, 1.0f) < BRUSH_CHANCE && woods->level[cell] > woods->spruce_from && woods->fall[cell] > 0.5f * SPRUCE_FALL_MOST
-		&& woods->fall[cell] < 1.3f * SPRUCE_FALL_MOST && fertile(place, x, z) && slope_at(place, x, z) < 0.75f
-		&& noise_simplex(&place->noise, x / 35.0f - 70.0f, z / 35.0f) > 0.0f)
+	if (random_range(random, 0.0f, 1.0f) > BRUSH_CHANCE || woods->fall[cell] < TREE_FALL_MOST
+		|| (woods->woods[cell] > 0.0f && woods->fall[cell] < SPRUCE_FALL_MOST)
+		|| place_field_at(place, x, z) > BRUSH_HEIGHT_MOST * place->terrain->max_height_meters || slope_at(place, x, z) > BRUSH_SLOPE_MOST
+		|| (!spruce && noise_simplex(&place->noise, x / BRUSH_NOISE_METERS - 70.0f, z / BRUSH_NOISE_METERS) < -0.1f))
 	{
-		result->brush += add_tree(woods, kind_of_sort(woods, TREES_BRUSH, random_range(random, 0.0f, 1.0f)), x, z, random_range(random, 0.0f, 1.0f),
-			CROWN_ROOM) ? 1 : 0;
+		return;
 	}
+	for (int k = 0; k < 8; k++)
+	{
+		float angle = (float)k * SDL_PI_F / 4.0f;
+
+		if (!fertile(place, x + BRUSH_EARTH_METERS * SDL_cosf(angle), z + BRUSH_EARTH_METERS * SDL_sinf(angle)))
+		{
+			return;
+		}
+	}
+	result->brush += add_tree(woods, kind_of_sort(woods, spruce ? TREES_SPRUCE : TREES_BRUSH, random_range(random, 0.0f, 1.0f)), x, z,
+		random_range(random, 0.0f, spruce ? 0.5f : 1.0f), CROWN_ROOM) ? 1 : 0;
 }
 
 static void lay_dead_wood(woods_t *woods, int cell, const int *wood_types, int wood_count, place_trees_result_t *result)
