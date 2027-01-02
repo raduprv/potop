@@ -226,6 +226,13 @@ static const listed_twig_t listed_twigs[] =
 	{ "maple", "maple", 256, 3, 0 },
 	// A hornbeam's twigs (doubly toothed leaves pleated along their many straight veins)
 	{ "hornbeam", "hornbeam", 512, 3, 0 },
+	// Shrubs' twigs: a hazel's (large round leaves), a hawthorn's (small lobed
+	// ones) and a dog rose's (five or seven leaflets), these two in flower too
+	{ "hazel", "hazel", 512, 3, 0 },
+	{ "hawthorn", "hawthorn", 512, 3, 0 },
+	{ "hawthorn_flowers", "hawthorn_flowers", 512, 2, 0 },
+	{ "dog_rose", "dog_rose", 512, 3, 0 },
+	{ "dog_rose_flowers", "dog_rose_flowers", 512, 2, 0 },
 	// A poplar's twigs (a linden's, glossy)
 	{ "poplar", "poplar", 256, 3, 0 },
 	// A horse chestnut's twigs (leaves in pairs, hands of toothed leaflets)
