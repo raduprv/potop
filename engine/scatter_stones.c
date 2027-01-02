@@ -564,6 +564,7 @@ typedef enum
 	GROUND_EARTH,
 	GROUND_GRASS,
 	GROUND_NEEDLES,
+	GROUND_LEAVES,                         // (the same stones as on needles)
 	GROUND_ARID
 } ground_kind_t;
 
@@ -599,6 +600,8 @@ static ground_kind_t ground_at(const terrain_t *terrain, float x, float z)
 		return GROUND_EARTH;
 	case MATERIAL_NEEDLES:
 		return GROUND_NEEDLES;
+	case MATERIAL_LEAVES:
+		return GROUND_LEAVES;
 	case MATERIAL_ARID:
 		return GROUND_ARID;
 	default:
@@ -616,7 +619,7 @@ static int kind_at(ground_kind_t ground, bool worn, float x, float z, uint32_t *
 	chance = own ? place : chance;
 	for (int i = 0; i < PICTURE_KINDS; i++)
 	{
-		float share = ground == GROUND_NEEDLES ? kinds[i].on_needles : ground == GROUND_ARID ? kinds[i].on_arid : (worn ? kinds[i].in_grass : kinds[i].on_earth);
+		float share = ground == GROUND_NEEDLES || ground == GROUND_LEAVES ? kinds[i].on_needles : ground == GROUND_ARID ? kinds[i].on_arid : (worn ? kinds[i].in_grass : kinds[i].on_earth);
 
 		if (chance < share)
 		{
@@ -680,7 +683,7 @@ static bool stone_at_spot(const terrain_t *terrain, scatter_look_t look, int32_t
 	{
 		turf = scatter_test_turf(look, x, z);
 	}
-	if (drawn > chance * (ground == GROUND_NEEDLES ? 0.6f : 1.0f - 0.75f * turf))
+	if (drawn > chance * (ground == GROUND_NEEDLES || ground == GROUND_LEAVES ? 0.6f : 1.0f - 0.75f * turf))
 	{
 		return false;
 	}

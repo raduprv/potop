@@ -56,6 +56,13 @@ float scatter_steppe(vec2 world_xz)
 	return smoothstep(0.38, 0.52, wide * 0.58 + middling * 0.27 + fine * 0.15);
 }
 
+// How much of shade grass the woods' floor has there (0..1), where the sky
+// is seen (scatter_test.c's shade_patch)
+float scatter_shade(vec2 world_xz)
+{
+	return smoothstep(0.42, 0.64, 0.7 * value_noise(world_xz * 0.16 + vec2(83.0, 5.0)) + 0.3 * value_noise(world_xz * 0.75 + vec2(41.0, 67.0)));
+}
+
 // --- Roads (roads.h) --------------------------------------------------------
 //
 // Drawn over what the ground shows, by its own cells alone. A cart road:

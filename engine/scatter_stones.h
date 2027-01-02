@@ -1,5 +1,5 @@
 // A trial: the stones lying about, from some ten centimeters to twenty, on
-// bare and arid earth, needles and in the grass (anything bigger is an object, placed
+// bare and arid earth, needles, fallen leaves and in the grass (anything bigger is an object, placed
 // as one; anything smaller is in the ground's textures). On from the start;
 // the console's scatter_stones turns them off and on. Nothing of it saved.
 //

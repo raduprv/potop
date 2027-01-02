@@ -1219,6 +1219,28 @@ void main()
 #endif
 	float sky_raw = sky_light_amount(sky_ground);
 
+	// The woods' floor under its shade grass (scatter_test.h): a little of
+	// their green near the eye, most of it where the tufts give out; on the
+	// needles hardly any
+	if (scatter_ground.x > 0.5 && !ground_hidden)
+	{
+		float floor_shown = 0.0;
+
+		for (int k = 0; k < 3; k++)
+		{
+			floor_shown += chosen[k] == MATERIAL_LEAVES ? contributions[k] : (chosen[k] == MATERIAL_NEEDLES ? 0.15 * contributions[k] : 0.0);
+		}
+		floor_shown *= (1.0 - road_loose_hides) * (1.0 - road_earth_shown) / max(total, 1e-4);
+		if (floor_shown > 0.001)
+		{
+			float grown = scatter_shade(world_position.xz) * smoothstep(0.06, 0.50, sky_raw) * floor_shown;
+			float grain = value_noise(world_position.xz * 1.7 + vec2(9.0, 33.0)) - 0.5;
+
+			albedo = mix(albedo, vec3(0.044, 0.080, 0.019) * (1.0 + 0.8 * grain), grown * mix(0.28, 0.72, smoothstep(25.0, 90.0, view_distance)));
+			roughness = mix(roughness, 1.0, grown * 0.7);
+		}
+	}
+
 	// Puddles (puddles.glsl): flat, darker (the wet soil under the water),
 	// a mirror (the sky here; the scene over it, puddles.frag); their edges
 	// soft

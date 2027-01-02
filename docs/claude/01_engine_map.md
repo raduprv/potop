@@ -43,7 +43,7 @@ read the header first, then the .c.
 - Rendering extras: `sky_renderer.c`, `clouds.c` + `cloud_weather.c` +
   `cloud_paint.c` (volumetric clouds: atlas of real VDB shapes stamped on
   a weather map; the player can paint the sky), `fog.c` (valley fog,
-  froxels: fog_inject/integrate/rays), `scatter_test.c` (the grass, dry in patches on clay: tufts
+  froxels: fog_inject/integrate/rays), `scatter_test.c` (the grass, dry in patches on clay, thin and dark on the woods' leaves: tufts
   laid round the eye), `rain.c` (rain, splashes, rainbow), `lights.c` (hundreds of
   point lights, no shadows), `thumbnails.c` (the editor's
   pictures of the models), `hiz.c` (depth pyramid for occlusion culling),

@@ -12,7 +12,7 @@
 #include "scatter_ground.h"
 #include "scatter_stones.h"
 
-#define KIND_COUNT 16
+#define KIND_COUNT 19
 #define SHAPES_PER_KIND 6
 #define LEVEL_COUNT 3
 #define SHAPE_COUNT (KIND_COUNT * SHAPES_PER_KIND)
@@ -144,6 +144,10 @@ typedef enum
 	KIND_STEPPE_BROAD,
 	KIND_STEPPE_LAID,
 	KIND_STEPPE_SHORT,
+	// The woods' floor's, whatever the map's look: thin dark blades, arching
+	// over (scatter_test.comp thins them by the sky they see)
+	KIND_SHADE_TALL,
+	KIND_SHADE_LOW,
 	// An arid ground's own (soils.h's arid), whatever the map's look: dead
 	// bunches, far between
 	KIND_ARID_BUNCH,
@@ -151,7 +155,8 @@ typedef enum
 	KIND_ARID_FALLEN,
 	KIND_CLUMP,                            // far off: one for all the tufts of some two square meters
 	KIND_ARID_CLUMP,                       // the same of the arid ground's
-	KIND_STEPPE_CLUMP                      // and of the clay's
+	KIND_STEPPE_CLUMP,                     // and of the clay's
+	KIND_SHADE_CLUMP                       // and of the woods' floor
 } tuft_kind_name_t;
 
 static const tuft_kind_t kinds[KIND_COUNT] =
@@ -166,6 +171,8 @@ static const tuft_kind_t kinds[KIND_COUNT] =
 	{ 8, 5, 0.030f, 0.12f, 0.18f, 0.0187f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
 	{ 10, 7, 0.050f, 0.08f, 0.18f, 0.0103f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
 	{ 13, 8, 0.040f, 0.05f, 0.07f, 0.0086f, 4.0f, 32.0f, 0.55f, 0.22f, 0.0f, false, 0 },
+	{ 17, 9, 0.035f, 0.17f, 0.19f, 0.0064f, 6.0f, 40.0f, 1.25f, 0.08f, 0.04f, false, 0 },
+	{ 11, 6, 0.035f, 0.09f, 0.10f, 0.0068f, 10.0f, 46.0f, 1.10f, 0.12f, 0.04f, false, 0 },
 	{ 44, 14, 0.075f, 0.09f, 0.08f, 0.0060f, 3.0f, 44.0f, 0.50f, 1.0f, 0.08f, false, 0 },
 	{ 26, 10, 0.055f, 0.045f, 0.05f, 0.0062f, 6.0f, 50.0f, 0.40f, 1.0f, 0.05f, false, 0 },
 	{ 30, 10, 0.070f, 0.08f, 0.07f, 0.0062f, 24.0f, 52.0f, 0.50f, 1.0f, 0.25f, false, 0 },
@@ -173,6 +180,7 @@ static const tuft_kind_t kinds[KIND_COUNT] =
 	{ 38, 10, 0.75f, 0.22f, 0.30f, 0.0215f, 4.0f, 24.0f, 0.45f, 0.12f, 0.0f, false, 0 },
 	{ 36, 10, 0.75f, 0.09f, 0.09f, 0.0150f, 4.0f, 40.0f, 0.50f, 1.0f, 0.0f, false, 0 },
 	{ 34, 10, 0.75f, 0.17f, 0.26f, 0.0195f, 6.0f, 28.0f, 0.50f, 0.45f, 0.0f, false, 0 },
+	{ 28, 9, 0.75f, 0.15f, 0.18f, 0.0165f, 8.0f, 38.0f, 0.90f, 0.10f, 0.0f, false, 0 },
 };
 
 // What is laid round the eye in tiles of its own: the tufts, and past them
@@ -255,6 +263,17 @@ static const look_t looks[SCATTER_LOOK_COUNT] =
 // some two thirds of it, in patches over tens of meters
 #define STEPPE_FROM 0.38f
 #define STEPPE_TO 0.52f
+
+// What grows on the woods' floor, on any map (turf_from, turf_to:
+// terrain_materials.glsl's scatter_shade has the same)
+static const look_t shade_look =
+{
+	"shade", 1.0f, 0, 0.42f, 0.64f, 0.028f, 0.30f, { 0.19f, 0.16f, 0.09f }, { 0.17f, 0.285f, 0.10f }, { 0.32f, 0.45f, 0.18f }, { 0.50f, 0.52f, 0.28f },
+	{ 0.56f, 0.49f, 0.29f }, { 0.66f, 0.58f, 0.38f }, { 0.38f, 0.31f, 0.20f }
+};
+// Of its clumps' chance; and how much of it all there is on needles
+#define SHADE_CLUMP_CHANCE 0.8f
+#define SHADE_ON_NEEDLES 0.15f
 
 // What grows on arid ground, on any map: as straw as it gets
 static const look_t arid_look =
@@ -655,13 +674,27 @@ float scatter_test_steppe(float x, float z)
 	return smooth(STEPPE_FROM, STEPPE_TO, wide * 0.58f + middling * 0.27f + fine * 0.15f);
 }
 
+// How thick the woods' floor's tufts stand there (0..1): patches of some
+// meters, little between
+static float shade_patch(float x, float z)
+{
+	return smooth(shade_look.turf_from, shade_look.turf_to, 0.7f * noise_lattice_value(x * 0.16f + 83.0f, z * 0.16f + 5.0f)
+		+ 0.3f * noise_lattice_value(x * 0.75f + 41.0f, z * 0.75f + 67.0f));
+}
+
+// What a cell shows: what covers it, else its base
+static uint8_t cell_shows(const uint8_t *cell)
+{
+	return cell[MATERIAL_MAP_COVER] != MATERIAL_NONE ? cell[MATERIAL_MAP_COVER] : cell[MATERIAL_MAP_BASE];
+}
+
 // How well tufts grow at a spot: 1 where the ground shows grass, less and
 // less a meter or so on into what is beside it (needles, sand, clay), 0
 // past that, under what stands there, by the roads as they say. By how much of
 // the ground round about shows grass, the cells moved as the terrain moves
 // them (terrain_materials.glsl's soil_warped_position, terrain_map_slots).
 // all_grass: it is known that all of it does. ground: the ground asked for,
-// in place of the grass (MATERIAL_ARID: its own tufts)
+// in place of the grass (MATERIAL_ARID: its own tufts; the woods' leaves)
 static float growth_at(const terrain_t *terrain, float x, float z, material_type_t ground, bool all_grass)
 {
 	float reach_cells = EDGE_METERS / terrain->cell_size_meters;
@@ -704,7 +737,7 @@ static float growth_at(const terrain_t *terrain, float x, float z, material_type
 				SDL_clamp(cell_z, 0, terrain->size - 1)) * TERRAIN_MATERIAL_BYTES];
 
 			all += nearness;
-			grassy += cell[MATERIAL_MAP_BASE] == ground && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? nearness : 0.0f;
+			grassy += cell_shows(cell) == ground ? nearness : 0.0f;
 		}
 	}
 	// (a half at a straight side: whole on its own ground)
@@ -712,34 +745,47 @@ static float growth_at(const terrain_t *terrain, float x, float z, material_type
 }
 
 // How much of the ground in a tile and round it, as far as growth_at looks,
-// shows grass: 0 none, 1 all of it, between them some; arid_out: the same of
-// arid ground; clay_out: of clay
-static float tile_grass(const terrain_t *terrain, const layer_t *layer, const scatter_tile_t *tile, float *arid_out, float *clay_out)
+// shows each: 0 none, 1 all of it, between them some
+typedef struct
+{
+	float grass;
+	float arid;
+	float clay;
+	float leaves;
+	float needles;
+	float any;                             // of all of these
+} tile_ground_t;
+
+static void tile_ground(const terrain_t *terrain, const layer_t *layer, const scatter_tile_t *tile, tile_ground_t *ground_out)
 {
 	// (the most the cells are moved, then the sides' reach)
 	int32_t margin = (int32_t)SDL_ceilf(1.35f + SDL_max(EDGE_METERS / terrain->cell_size_meters, 1.0f)) + 1;
 	int32_t first_x = (int32_t)SDL_floorf((float)tile->x * layer->tile_meters / terrain->cell_size_meters) - margin;
 	int32_t first_z = (int32_t)SDL_floorf((float)tile->z * layer->tile_meters / terrain->cell_size_meters) - margin;
 	int32_t side = (int32_t)SDL_ceilf(layer->tile_meters / terrain->cell_size_meters) + 2 * margin + 1;
-	int32_t grassy = 0;
-	int32_t arid = 0;
-	int32_t clay = 0;
+	float each = 1.0f / (float)(side * side);
+	int32_t counts[MATERIAL_COUNT] = { 0 };
 
 	for (int32_t j = 0; j < side; j++)
 	{
 		for (int32_t i = 0; i < side; i++)
 		{
-			const uint8_t *cell = &terrain->materials[(size_t)terrain_index(terrain, SDL_clamp(first_x + i, 0, terrain->size - 1),
-				SDL_clamp(first_z + j, 0, terrain->size - 1)) * TERRAIN_MATERIAL_BYTES];
+			uint8_t shown = cell_shows(&terrain->materials[(size_t)terrain_index(terrain, SDL_clamp(first_x + i, 0, terrain->size - 1),
+				SDL_clamp(first_z + j, 0, terrain->size - 1)) * TERRAIN_MATERIAL_BYTES]);
 
-			grassy += cell[MATERIAL_MAP_BASE] == MATERIAL_GRASS && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? 1 : 0;
-			arid += cell[MATERIAL_MAP_BASE] == MATERIAL_ARID && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? 1 : 0;
-			clay += cell[MATERIAL_MAP_BASE] == MATERIAL_CLAY && cell[MATERIAL_MAP_COVER] == MATERIAL_NONE ? 1 : 0;
+			if (shown < MATERIAL_COUNT)
+			{
+				counts[shown]++;
+			}
 		}
 	}
-	*arid_out = (float)arid / (float)(side * side);
-	*clay_out = (float)clay / (float)(side * side);
-	return (float)grassy / (float)(side * side);
+	// (all of it exactly 1)
+	ground_out->grass = counts[MATERIAL_GRASS] == side * side ? 1.0f : (float)counts[MATERIAL_GRASS] * each;
+	ground_out->arid = counts[MATERIAL_ARID] == side * side ? 1.0f : (float)counts[MATERIAL_ARID] * each;
+	ground_out->clay = counts[MATERIAL_CLAY] == side * side ? 1.0f : (float)counts[MATERIAL_CLAY] * each;
+	ground_out->leaves = counts[MATERIAL_LEAVES] == side * side ? 1.0f : (float)counts[MATERIAL_LEAVES] * each;
+	ground_out->needles = counts[MATERIAL_NEEDLES] == side * side ? 1.0f : (float)counts[MATERIAL_NEEDLES] * each;
+	ground_out->any = ground_out->grass + ground_out->arid + ground_out->clay + ground_out->leaves + ground_out->needles;
 }
 
 // Which kind stands there: short and laid ones where the turf thins, the
@@ -806,21 +852,20 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 	const float spot_meters = layer->tile_meters / (float)layer->spots;
 	uint32_t count = 0;
 	uint32_t next[256];
-	float arid_share;
-	float clay_share;
-	float grass_share = tile_grass(terrain, layer, tile, &arid_share, &clay_share);
+	tile_ground_t ground;
 	float taken[MOST_STONES][3];
 	int taken_count = 0;
 
 	SDL_zeroa(tile->below);
 	tile->lowest = 1e9f;
 	tile->highest = -1e9f;
-	if (stones && !layer->clumps && grass_share + arid_share + clay_share > 0.0f)
+	tile_ground(terrain, layer, tile, &ground);
+	if (stones && !layer->clumps && ground.any > 0.0f)
 	{
 		taken_count = scatter_stones_lying(terrain, (scatter_look_t)(look - looks), (float)tile->x * layer->tile_meters, (float)tile->z * layer->tile_meters,
 			layer->tile_meters, taken, MOST_STONES);
 	}
-	for (int32_t j = 0; j < layer->spots && grass_share + arid_share + clay_share > 0.0f; j++)
+	for (int32_t j = 0; j < layer->spots && ground.any > 0.0f; j++)
 	{
 		for (int32_t i = 0; i < layer->spots; i++)
 		{
@@ -833,6 +878,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 			int shape;
 			bool arid = false;
 			bool steppe = false;
+			bool shade = false;
 			tuft_t *tuft;
 
 			random_state = scatter_spot_hash(tile->x * layer->spots + i, tile->z * layer->spots + j);
@@ -849,28 +895,28 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 				{
 					continue;
 				}
-				if (arid_share > 0.0f && drawn < (layer->clumps ? ARID_CLUMP_CHANCE : arid_look.bare_chance + arid_look.turf_chance))
+				if (ground.arid > 0.0f && drawn < (layer->clumps ? ARID_CLUMP_CHANCE : arid_look.bare_chance + arid_look.turf_chance))
 				{
 					turf = arid_patch(x, z);
-					growth = growth_at(terrain, x, z, MATERIAL_ARID, arid_share >= 1.0f);
+					growth = growth_at(terrain, x, z, MATERIAL_ARID, ground.arid >= 1.0f);
 					arid = drawn < (layer->clumps ? ARID_CLUMP_CHANCE * turf : arid_look.bare_chance + arid_look.turf_chance * turf) * growth;
 				}
 				if (!arid)
 				{
 					bool green = false;
 
-					if (grass_share > 0.0f)
+					if (ground.grass > 0.0f)
 					{
 						turf = scatter_test_turf((scatter_look_t)(look - looks), x, z);
 						chance = drawn / ((layer->clumps ? 0.95f * turf + 0.001f : look->bare_chance + look->turf_chance * turf));
 						if (chance <= 1.0f)
 						{
-							growth = growth_at(terrain, x, z, MATERIAL_GRASS, grass_share >= 1.0f);
+							growth = growth_at(terrain, x, z, MATERIAL_GRASS, ground.grass >= 1.0f);
 							green = chance < growth;
 						}
 					}
 					// (the clay's, where the meadow has none there)
-					if (!green && clay_share > 0.0f)
+					if (!green && ground.clay > 0.0f)
 					{
 						const look_t *dry = &looks[SCATTER_LOOK_DRY];
 						float grown = scatter_test_steppe(x, z);
@@ -881,13 +927,25 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 							chance = drawn / (grown * (layer->clumps ? 0.9f * turf + 0.001f : dry->bare_chance + dry->turf_chance * turf));
 							if (chance <= 1.0f)
 							{
-								growth = growth_at(terrain, x, z, MATERIAL_CLAY, clay_share >= 1.0f);
+								growth = growth_at(terrain, x, z, MATERIAL_CLAY, ground.clay >= 1.0f);
 								steppe = chance < growth;
 								turf *= grown;
 							}
 						}
 					}
-					if (!green && !steppe)
+					// (the woods' floor's, where none of the others stand)
+					if (!green && !steppe && ground.leaves + ground.needles > 0.0f)
+					{
+						turf = shade_patch(x, z);
+						chance = drawn / (layer->clumps ? SHADE_CLUMP_CHANCE * turf + 0.001f : shade_look.bare_chance + shade_look.turf_chance * turf);
+						if (chance <= 1.0f)
+						{
+							growth = ground.leaves > 0.0f ? growth_at(terrain, x, z, MATERIAL_LEAVES, ground.leaves >= 1.0f) : 0.0f;
+							growth += ground.needles > 0.0f ? SHADE_ON_NEEDLES * growth_at(terrain, x, z, MATERIAL_NEEDLES, ground.needles >= 1.0f) : 0.0f;
+							shade = chance < growth;
+						}
+					}
+					if (!green && !steppe && !shade)
 					{
 						continue;
 					}
@@ -909,6 +967,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 				}
 			}
 			shape = (arid ? (layer->clumps ? KIND_ARID_CLUMP : arid_kind(turf)) : steppe ? (layer->clumps ? KIND_STEPPE_CLUMP : KIND_STEPPE_FINE + kind_at(&looks[SCATTER_LOOK_DRY], x, z, turf))
+				: shade ? (layer->clumps ? KIND_SHADE_CLUMP : (random_unit() < 0.25f + 0.45f * turf ? KIND_SHADE_TALL : KIND_SHADE_LOW))
 				: (layer->clumps ? KIND_CLUMP : kind_at(look, x, z, turf))) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
 			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf) * (0.6f + 0.4f * growth);
 			tuft = &placed[count++];
@@ -1067,7 +1126,8 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 			draw[3] = mesh.vertex_count;
 			// (the clumps have one, the last)
 			add_tuft(&mesh, kind == KIND_ARID_CLUMP || (kind >= KIND_ARID_BUNCH && kind <= KIND_ARID_FALLEN) ? &arid_look
-				: (kind == KIND_STEPPE_CLUMP || (kind >= KIND_STEPPE_FINE && kind <= KIND_STEPPE_SHORT) ? &looks[SCATTER_LOOK_DRY] : &looks[look]), kind, shape % SHAPES_PER_KIND,
+				: (kind == KIND_STEPPE_CLUMP || (kind >= KIND_STEPPE_FINE && kind <= KIND_STEPPE_SHORT) ? &looks[SCATTER_LOOK_DRY]
+				: (kind == KIND_SHADE_CLUMP || kind == KIND_SHADE_TALL || kind == KIND_SHADE_LOW ? &shade_look : &looks[look])), kind, shape % SHAPES_PER_KIND,
 				kind >= KIND_CLUMP ? 2 : level);
 			draw[0] = mesh.index_count - draw[2];
 			draw[1] = 0;

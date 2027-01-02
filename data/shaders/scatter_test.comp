@@ -38,7 +38,8 @@ layout(local_size_x = 64) in;
 // A clump's blades wider than its shape has them
 #define CLUMP_WIDER 2.2
 // The shapes of a kind (the arid ground's clumps are the kind after the
-// meadow's, the clay's dry grass's the one after that)
+// meadow's, the clay's dry grass's the one after that, then
+// the woods' floor's, whose two near kinds are the last before the arid ones)
 #define SHAPES_PER_KIND 6u
 #define ARID_NEARER 0.4
 
@@ -135,8 +136,10 @@ void main()
 	uint shape = tuft.w >> 24u;
 	bool clump = shape >= uint(control.y);
 	// (an arid ground's: not one goes before the reach, so none grows wider)
-	bool steppe_clump = shape >= uint(control.y) + 2u * SHAPES_PER_KIND;
-	bool arid = shape >= uint(control.w) && (!clump || (shape >= uint(control.y) + SHAPES_PER_KIND && !steppe_clump));
+	bool shade_clump = shape >= uint(control.y) + 3u * SHAPES_PER_KIND;
+	bool shade = shade_clump || (shape < uint(control.w) && shape >= uint(control.w) - 2u * SHAPES_PER_KIND);
+	bool steppe_clump = !shade_clump && shape >= uint(control.y) + 2u * SHAPES_PER_KIND;
+	bool arid = shape >= uint(control.w) && (!clump || (shape >= uint(control.y) + SHAPES_PER_KIND && shape < uint(control.y) + 2u * SHAPES_PER_KIND));
 	float thinned = clump ? 1.0 : min(eye.w / max(level_away, 0.01), reach.z);
 	float kept = clump ? smoothstep(clumps.x, reach.y, level_away) * (1.0 - smoothstep(clumps.y, clumps.z, level_away))
 		: thinned * (1.0 - smoothstep(reach.x, reach.y, level_away));
@@ -176,6 +179,19 @@ void main()
 	if (textureLod(water_texture, (foot.xz / levels.w + 0.5) / levels.z, 0.0).r > 0.25)
 	{
 		return;
+	}
+	// The woods' floor's: the fewer and the smaller the less of the sky they
+	// see (terrain.frag greens the ground by the same)
+	if (shade)
+	{
+		float lit = smoothstep(0.06, 0.50, sky_seen_raw_above(foot.xz, 0.0, false));
+		float kept_lit = clamp((lit - fract(bytes.y * 13.7 + bytes.z * 5.9)) * 6.0 + 0.5, 0.0, 1.0);
+
+		if (kept_lit <= 0.3)
+		{
+			return;
+		}
+		size *= kept_lit;
 	}
 	// (each its own distance to change at, about there: not all at a line)
 	float own = fract(bytes.y * 7.31 + bytes.z * 3.17);

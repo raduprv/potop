@@ -24,6 +24,10 @@
 // The cracked clay has patches of the dry look's grass, on any map (kinds of
 // their own, KIND_STEPPE_*): where, scatter_steppe tells (scatter_test_steppe
 // here), and the ground under them turns from clay to earth and straw turf.
+//
+// The woods' floor (fallen leaves; hardly the needles) has thin dark grass in
+// patches (KIND_SHADE_*), where the sky is seen: under thick crowns the card
+// leaves them out. The ground there is greened by the same (scatter_shade).
 
 #ifndef SCATTER_TEST_H
 #define SCATTER_TEST_H
