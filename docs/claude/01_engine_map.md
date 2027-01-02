@@ -1623,7 +1623,9 @@ winding; make_bed: never climbs (between a line that cuts every rise and one
 that fills every dip); find_bridge: a straight level stretch, the ground
 brought to one level at both ends; carve: outer banks steep, inner shallow,
 sand on the bed, the clay some 3 to 9 m past the banks made earth (grass) (smooth_cells rounds the 1 m steps); dress_banks: stones, reeds,
-weeds, willows by where the ground meets the water's level; fill_river: 0.6 m of
+weeds, willows by where the ground meets the water's level; lay_roads: two dirt roads,
+one out from either end of the bridge (make_road: round trees and slopes, to a
+road within 40 m); fill_river: 0.6 m of
 water and a spring. Run after the trees and rocks (it clears what is in its
 way); it turns the erosion off (console `erosion on | off`, world.no_erosion;
 the --no-erosion option is the editor's alone); then bake. `river` is kept for a wide one.

@@ -2,7 +2,8 @@
 // to water, the map's edge or the lowest ground it gets to, round hills,
 // houses, roads and cliffs; then the ground is cut along it, winding, its
 // outer banks steep and its inner ones shallow, sand on the bed, and a
-// bridge is set across a straight stretch of it. The bed never climbs, so
+// bridge is set across a straight stretch of it, a cart road on from both its
+// ends. The bed never climbs, so
 // water runs all the way. Stones and plants along its banks, water in it and
 // a spring at its upper end.
 
@@ -32,6 +33,7 @@ typedef struct
 	float start[2];                // the upper end (x, z): where a spring goes
 	float finish[2];
 	float bridge_at[2];            // the bridge's middle
+	float road_meters;             // of a dirt road on from both its ends
 	float drop_meters;             // from the first of the bed to the last
 	float deepest_cut;             // (meters)
 	int dressed;                   // stones and plants put along its banks

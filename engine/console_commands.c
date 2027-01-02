@@ -773,7 +773,7 @@ static void stream_command(potop_t *potop, const char *bridge)
 		(double)river.water_cubic_meters, river.spring ? "a spring" : "no spring (too many, or one was there)", (double)river.start[0], (double)river.start[1]);
 	if (river.bridge)
 	{
-		SDL_Log("stream: the bridge, goto %.0f %.0f", (double)river.bridge_at[0], (double)river.bridge_at[1]);
+		SDL_Log("stream: the bridge, goto %.0f %.0f; %.0f m of road over it", (double)river.bridge_at[0], (double)river.bridge_at[1], (double)river.road_meters);
 	}
 	else if (river.bridge_type_missing)
 	{

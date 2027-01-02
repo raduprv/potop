@@ -6,6 +6,8 @@
 #include "place_river.h"
 
 #include "place_map.h"
+#include "road_lay.h"
+#include "roads.h"
 
 // The bed: so wide at its bottom from the middle out (times 0.85 to 1.5),
 // its banks so high
@@ -38,6 +40,12 @@
 // The cracked clay beside it is earth, grass on it: so far out past the
 // banks, give or take (meters)
 #define GREEN_METERS 5.5f
+// The cart road over the bridge: so far on from either end, or to a road
+// that is no farther than that from it
+#define ROAD_METERS 55
+#define ROAD_JOINS_METERS 40.0f
+// It keeps so far from the river's middle once it has left it
+#define ROAD_AWAY_METERS 11.0f
 #define GREEN_MORE_OR_LESS 2.5f
 
 typedef struct
@@ -595,6 +603,20 @@ static int find_bridge(river_t *river)
 		}
 		score = -12.0f * turn - 20.0f * fall - SDL_fabsf(heights[0] - heights[1]) - SDL_fabsf(high - 2.0f) - 0.4f * SDL_fabsf(heights[2] - heights[0])
 			- 0.4f * SDL_fabsf(heights[3] - heights[1]) - 1.5f * SDL_fabsf((float)i / (float)river->count - 0.5f);
+		// (a road goes on from it: nothing in its way there, no mountain)
+		for (int k = 0; k < 2; k++)
+		{
+			float side = k == 0 ? 1.0f : -1.0f;
+
+			for (int out = 10; out <= 40; out += 10)
+			{
+				float at_x = at->x + at->across_x * side * (half + (float)out);
+				float at_z = at->z + at->across_z * side * (half + (float)out);
+
+				score -= place_any_taken(place, at_x, at_z, 4.0f, 3) ? 2.0f : 0.0f;
+				score -= 0.08f * SDL_fabsf(place_field_at(place, at_x, at_z) - at->bed - 2.0f);
+			}
+		}
 		if (score > best_score)
 		{
 			best_score = score;
@@ -887,6 +909,174 @@ static void add_bridge(river_t *river, place_river_result_t *result)
 		middle->z - middle->across_z * half, SDL_atan2f(-middle->across_z, middle->across_x), 1.0f, 0);
 	result->bridge_at[0] = middle->x;
 	result->bridge_at[1] = middle->z;
+}
+
+// How bad a spot is for the road (below 0: it may not go there)
+static float road_cost(const river_t *river, float x, float z, int step)
+{
+	const place_t *place = &river->place;
+	float cost;
+
+	if (x < 12.0f || z < 12.0f || x > place->map_meters - 12.0f || z > place->map_meters - 12.0f || place_any_taken(place, x, z, 3.0f, 3)
+		|| place_any_water(place, x, z, 3.0f))
+	{
+		return -1.0f;
+	}
+	cost = place_any_taken(place, x, z, 1.5f, 4) ? 1.0f : 0.0f;
+	if (step > 12)
+	{
+		for (int i = SDL_max(river->bridge_first - 110, 0); i < SDL_min(river->bridge_first + 110, river->count); i += 3)
+		{
+			float off_x = river->points[i].x - x;
+			float off_z = river->points[i].z - z;
+
+			if (off_x * off_x + off_z * off_z < ROAD_AWAY_METERS * ROAD_AWAY_METERS)
+			{
+				return -1.0f;
+			}
+		}
+	}
+	return cost;
+}
+
+// The road from one end of the bridge (side: 1 or -1) out into the land:
+// straight off it, then where it is level and free, a little winding, on to
+// a road if there is one near. How many points
+static int make_road(const river_t *river, float side, road_line_point_t *line, int most)
+{
+	const place_t *place = &river->place;
+	const river_point_t *middle = &river->points[river->bridge_first];
+	float out_x = middle->across_x * side;
+	float out_z = middle->across_z * side;
+	float straight = SDL_atan2f(out_x, out_z);
+	float heading = straight;
+	float x = middle->x + out_x * (0.5f * river->bridge_length - 0.3f);
+	float z = middle->z + out_z * (0.5f * river->bridge_length - 0.3f);
+	int count = 0;
+
+	while (count < most)
+	{
+		float best_cost = 1e9f;
+		float best = heading;
+		float wanted = straight + 0.45f * noise_simplex(&place->noise, (float)count / 38.0f, 400.0f + 50.0f * side);
+		float joins[2];
+		bool near_road = count > 8 && roads_nearest(place->terrain, x, z, ROAD_JOINS_METERS, joins) >= 0;
+
+		line[count++] = (road_line_point_t){ x, z };
+		if (near_road)
+		{
+			float off = SDL_sqrtf((joins[0] - x) * (joins[0] - x) + (joins[1] - z) * (joins[1] - z));
+
+			// (road_lay runs it into that one from there)
+			if (off < 3.0f)
+			{
+				break;
+			}
+			wanted = SDL_atan2f(joins[0] - x, joins[1] - z);
+		}
+		if (count > 8)
+		{
+			for (int k = -3; k <= 3; k++)
+			{
+				float try = heading + 0.035f * (float)k;
+				float off = SDL_atan2f(SDL_sinf(try - wanted), SDL_cosf(try - wanted));
+				float cost = 1.2f * off * off + 2.0f * (float)(k * k) * 0.01f;
+				float last = terrain_sample_height_meters(place->terrain, x, z);
+
+				for (int ahead = 4; ahead <= 16; ahead += 4)
+				{
+					float at_x = x + SDL_sinf(try) * (float)ahead;
+					float at_z = z + SDL_cosf(try) * (float)ahead;
+					float here = terrain_sample_height_meters(place->terrain, at_x, at_z);
+					float bad = road_cost(river, at_x, at_z, count + ahead);
+					float climb = SDL_fabsf(here - last) / 4.0f;
+
+					cost += (bad < 0.0f ? 20.0f / (float)ahead : 0.5f * bad) + 8.0f * climb * climb;
+					last = here;
+				}
+				if (cost < best_cost)
+				{
+					best_cost = cost;
+					best = try;
+				}
+			}
+			heading = best;
+		}
+		x += SDL_sinf(heading);
+		z += SDL_cosf(heading);
+		// (it ends before what it cannot go round; a road there is none)
+		if (count > 4 && !near_road && road_cost(river, x, z, count) < 0.0f)
+		{
+			break;
+		}
+		if (count > 4 && SDL_fabsf(terrain_sample_height_meters(place->terrain, x + SDL_sinf(heading) * 2.0f, z + SDL_cosf(heading) * 2.0f)
+			- terrain_sample_height_meters(place->terrain, x, z)) > 1.1f)
+		{
+			break;
+		}
+	}
+	return count;
+}
+
+// A cart road over the bridge: a piece out from either end, nothing between
+// them (what smooths the ground under a road leaves its very ends, so the
+// bed stays). What grows or lies on it goes
+static void lay_roads(river_t *river, place_river_result_t *result)
+{
+	place_t *place = &river->place;
+	objects_t *objects = place->objects;
+	road_line_point_t *lines = SDL_malloc(sizeof(road_line_point_t) * ROAD_METERS * 2);
+	uint8_t *remove = SDL_calloc((size_t)SDL_max(objects->instance_count, 1), 1);
+	int counts[2];
+
+	if (lines == NULL || remove == NULL)
+	{
+		SDL_free(lines);
+		SDL_free(remove);
+		return;
+	}
+	// (both lines before either is laid: the second must not run into the
+	// first)
+	for (int s = 0; s < 2; s++)
+	{
+		counts[s] = make_road(river, s == 0 ? 1.0f : -1.0f, lines + s * ROAD_METERS, ROAD_METERS);
+	}
+	for (int s = 0; s < 2; s++)
+	{
+		const road_line_point_t *line = lines + s * ROAD_METERS;
+
+		if (counts[s] < 10 || !road_lay(place->terrain, objects, ROAD_DIRT, line, counts[s], place->terrain->seed + (uint32_t)s, NULL))
+		{
+			continue;
+		}
+		result->road_meters += (float)(counts[s] - 1);
+		for (int n = 0; n < objects->instance_count; n++)
+		{
+			const object_instance_t *instance = &objects->instances[n];
+			bool tree = place->tree_category >= 0 && objects->types.types[instance->type].category == place->tree_category;
+			float clear = roads_bed_half_meters(ROAD_DIRT) + (tree ? 1.3f : 0.5f);
+
+			if (remove[n] || SDL_fabsf(instance->x - line[0].x) > (float)ROAD_METERS + 4.0f || SDL_fabsf(instance->z - line[0].z) > (float)ROAD_METERS + 4.0f
+				|| !place_is_nature(place, instance))
+			{
+				continue;
+			}
+			for (int i = 0; i < counts[s] && !remove[n]; i++)
+			{
+				float off_x = instance->x - line[i].x;
+				float off_z = instance->z - line[i].z;
+
+				remove[n] = off_x * off_x + off_z * off_z < clear * clear ? 1 : 0;
+			}
+		}
+		for (int i = 0; i < counts[s]; i++)
+		{
+			place_mark_taken(place, line[i].x, line[i].z, 1.5f, 1);
+		}
+	}
+	result->removed += objects_remove_flagged(objects, remove);
+	SDL_free(lines);
+	SDL_free(remove);
 }
 
 // What stands on its banks already, for the room the next one wants
@@ -1313,6 +1503,10 @@ bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float f
 				add_bridge(&river, result);
 			}
 			mark_trees(&river.place);
+			if (result->bridge)
+			{
+				lay_roads(&river, result);
+			}
 			result->dressed = dress_banks(&river);
 			objects_sort(objects);
 			fill_river(&river, water, result);
