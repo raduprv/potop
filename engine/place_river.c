@@ -42,7 +42,10 @@
 #define MILL_OUT_METERS 4.7f
 #define MILL_ACROSS_METERS 5.0f
 #define MILL_ALONG_METERS 7.5f
-#define MILL_FROM_BRIDGE 55
+#define MILL_FROM_BRIDGE 37
+// How far the land there may be from the level it wants: it is dug out or
+// heaped up
+#define MILL_UNEVEN_METERS 4.5f
 // The cracked clay beside it is earth, grass on it: so far out past the
 // banks, give or take (meters)
 #define GREEN_METERS 5.5f
@@ -72,6 +75,7 @@ typedef struct
 	int bridge_type;
 	int mill;                      // the point the mill's wheel is at, -1: none
 	float mill_level;              // the ground's there
+	float lake_level;              // how high the water it ends in stands (meters; none: far down)
 } river_t;
 
 // The way's queue: the cheapest first
@@ -604,7 +608,7 @@ static int find_mill(river_t *river)
 	float best_score = -1000.0f;
 	int best = -1;
 
-	for (int i = 40; i < river->count - 40; i += 2)
+	for (int i = 28; i < river->count - 28; i += 2)
 	{
 		const river_point_t *at = &river->points[i];
 		const river_point_t *a = &river->points[i - 12];
@@ -619,9 +623,9 @@ static int find_mill(river_t *river)
 		float score;
 		float uneven = 0.0f;
 
-		if (turn > 0.15f || fall > 0.04f || (river->bridge_first >= 0 && SDL_abs(i - river->bridge_first) < MILL_FROM_BRIDGE)
-			|| middle_x < 40.0f || middle_z < 40.0f || middle_x > place->map_meters - 40.0f || middle_z > place->map_meters - 40.0f
-			|| place_any_taken(place, middle_x, middle_z, 11.0f, 3) || place_any_water(place, middle_x, middle_z, 11.0f))
+		if (turn > 0.35f || fall > 0.1f || at->bed + WATER_METERS < river->lake_level + 0.05f || (river->bridge_first >= 0 && SDL_abs(i - river->bridge_first) < MILL_FROM_BRIDGE)
+			|| middle_x < 25.0f || middle_z < 25.0f || middle_x > place->map_meters - 25.0f || middle_z > place->map_meters - 25.0f
+			|| place_any_taken(place, middle_x, middle_z, 9.0f, 3) || place_any_water(place, middle_x, middle_z, 8.0f))
 		{
 			continue;
 		}
@@ -632,7 +636,7 @@ static int find_mill(river_t *river)
 
 			uneven = SDL_max(uneven, SDL_fabsf(terrain_sample_height_meters(terrain, at->x - at->across_x * out + way_x * along, at->z - at->across_z * out + way_z * along) - level));
 		}
-		if (uneven > 2.2f)
+		if (uneven > MILL_UNEVEN_METERS)
 		{
 			continue;
 		}
@@ -645,6 +649,46 @@ static int find_mill(river_t *river)
 		}
 	}
 	return best;
+}
+
+// The bed level by the mill, for the wheel's whole race (it still never
+// climbs: what is above comes down to it, what is below goes up)
+static void level_bed(river_t *river, int at)
+{
+	float bed = river->points[at].bed;
+
+	for (int i = SDL_max(at - 20, 0); i <= SDL_min(at + 20, river->count - 1); i++)
+	{
+		river->points[i].bed = mix_float(bed, river->points[i].bed, smooth_between(7.0f, 20.0f, SDL_fabsf((float)(i - at))));
+	}
+}
+
+// How high the water stands that it comes to
+static float find_lake_level(const river_t *river)
+{
+	const water_t *water = river->place.water;
+	const terrain_t *terrain = river->place.terrain;
+	const river_point_t *last = &river->points[river->count - 1];
+	int size = terrain->size;
+	int middle_x = (int)(last->x / terrain->cell_size_meters);
+	int middle_z = (int)(last->z / terrain->cell_size_meters);
+	float level = -1e9f;
+
+	if (water == NULL || water->depth == NULL || water->size != size)
+	{
+		return level;
+	}
+	for (int j = SDL_max(middle_z - 6, 0); j <= SDL_min(middle_z + 6, size - 1); j++)
+	{
+		for (int i = SDL_max(middle_x - 6, 0); i <= SDL_min(middle_x + 6, size - 1); i++)
+		{
+			if (water->depth[j * size + i] > TERRAIN_HEIGHT_UNITS_PER_METER / 10)
+			{
+				level = SDL_max(level, (float)(terrain->heights[j * size + i] + water->depth[j * size + i]) * TERRAIN_METERS_PER_HEIGHT_UNIT);
+			}
+		}
+	}
+	return level;
 }
 
 // The lower of both, rounded where they meet
@@ -1306,7 +1350,9 @@ static void fill_river(const river_t *river, water_t *water, place_river_result_
 	for (int n = 0; n < river->count; n++)
 	{
 		const river_point_t *at = &river->points[n];
-		int level = (int)SDL_lroundf((at->bed + WATER_METERS) * (float)TERRAIN_HEIGHT_UNITS_PER_METER);
+		// (as high as the lake it ends in, or that would run back up into it)
+		float stands = SDL_max(at->bed + WATER_METERS, SDL_min(river->lake_level, at->bed + DEPTH_METERS - 0.1f));
+		int level = (int)SDL_lroundf(stands * (float)TERRAIN_HEIGHT_UNITS_PER_METER);
 		int middle_x = (int)SDL_floorf(at->x / cell_meters + 0.5f);
 		int middle_z = (int)SDL_floorf(at->z / cell_meters + 0.5f);
 
@@ -1420,12 +1466,17 @@ bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float f
 				straighten(&river, river.bridge_first);
 			}
 		}
+		if (ok)
+		{
+			river.lake_level = result->end == RIVER_ENDS_IN_WATER ? find_lake_level(&river) : -1e9f;
+		}
 		if (ok && mill_type >= 0)
 		{
 			river.mill = find_mill(&river);
 			if (river.mill >= 0)
 			{
 				straighten(&river, river.mill);
+				level_bed(&river, river.mill);
 			}
 		}
 		ok = ok && carve(&river, in_way, result);
