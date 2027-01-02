@@ -602,6 +602,101 @@ static void console_lod(objects_t *objects, const char *name, const char *wanted
 	}
 }
 
+static bool populate_cliffs(potop_t *potop)
+{
+	const camera_t *camera = &potop->camera;
+	uint64_t start = SDL_GetTicks();
+	place_cliffs_result_t result;
+
+	physics_wait(&potop->world.physics);
+	if (!world_place_cliffs(&potop->world, camera->eye_position.x, camera->eye_position.z, &result))
+	{
+		SDL_Log("populate cliffs: out of memory");
+		return false;
+	}
+	SDL_Log("populate cliffs: %d old ones away; %d cliffs and %d outcrops in %d runs, %d plants and stones out of their way (%llu ms)", result.removed,
+		result.cliffs, result.outcrops, result.runs, result.cleared, (unsigned long long)(SDL_GetTicks() - start));
+	if (result.no_models > 0)
+	{
+		SDL_Log("populate cliffs: %d of the 10 kinds (cliff_1..6, outcrop_1..4) have no model here", result.no_models);
+	}
+	if (result.nearest_meters >= 0.0f)
+	{
+		SDL_Log("populate cliffs: the nearest is %.0f m away, at %.0f, %.0f", (double)result.nearest_meters, (double)result.nearest_x,
+			(double)result.nearest_z);
+	}
+	return true;
+}
+
+static bool populate_boulders(potop_t *potop)
+{
+	uint64_t start = SDL_GetTicks();
+	place_boulders_result_t boulders;
+
+	physics_wait(&potop->world.physics);
+	if (!world_place_boulders(&potop->world, &boulders))
+	{
+		SDL_Log("populate boulders: out of memory");
+		return false;
+	}
+	SDL_Log("populate boulders: %d old ones away; %d boulders in %d falls, %d plants and stones out of their way (%llu ms)",
+		boulders.removed, boulders.boulders, boulders.falls, boulders.cleared, (unsigned long long)(SDL_GetTicks() - start));
+	if (boulders.no_models > 0)
+	{
+		SDL_Log("populate boulders: %d of the 8 kinds (fallen_1..8) have no model here", boulders.no_models);
+	}
+	return true;
+}
+
+static bool populate_rocks(potop_t *potop)
+{
+	uint64_t start = SDL_GetTicks();
+	place_rocks_result_t rocks;
+
+	physics_wait(&potop->world.physics);
+	if (!world_place_rocks(&potop->world, &rocks))
+	{
+		SDL_Log("populate rocks: out of memory");
+		return false;
+	}
+	SDL_Log("populate rocks: %d old ones away; by the water %d, in the woods %d, out from the mountains %d, crags %d, standing %d, tors %d, arches %d; "
+		"%d plants and stones out of their way (%llu ms)", rocks.removed, rocks.river, rocks.woods, rocks.loose, rocks.crags, rocks.standing,
+		rocks.tors, rocks.arches, rocks.cleared, (unsigned long long)(SDL_GetTicks() - start));
+	if (rocks.no_models > 0)
+	{
+		SDL_Log("populate rocks: %d of the 30 kinds have no model here", rocks.no_models);
+	}
+	return true;
+}
+
+// The new populator, a piece at a time (what), or (NULL) every piece in its
+// order: each goes by what the ones before it set
+static void populate_command(potop_t *potop, const char *what)
+{
+	static const struct
+	{
+		const char *name;
+		bool (*run)(potop_t *potop);
+	} pieces[] = { { "cliffs", populate_cliffs }, { "boulders", populate_boulders }, { "rocks", populate_rocks } };
+	bool any = false;
+
+	for (int i = 0; i < (int)SDL_arraysize(pieces); i++)
+	{
+		if (what == NULL || SDL_strcmp(what, pieces[i].name) == 0)
+		{
+			any = true;
+			if (!pieces[i].run(potop))
+			{
+				return;
+			}
+		}
+	}
+	if (!any)
+	{
+		SDL_Log("populate [cliffs|boulders|rocks] (none named: all, in this order)");
+	}
+}
+
 void console_run_command(console_t *console, potop_t *potop, const char *line, console_actions_t *actions)
 {
 	const char *cursor = line;
@@ -1338,70 +1433,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	}
 	else if (SDL_strcmp(command, "populate") == 0)
 	{
-		// The new populator, a piece at a time
-		const camera_t *camera = &potop->camera;
-		uint64_t start = SDL_GetTicks();
-		place_cliffs_result_t result;
-
-		if (has_first && SDL_strcmp(first, "boulders") == 0)
-		{
-			place_boulders_result_t boulders;
-
-			physics_wait(&potop->world.physics);
-			if (!world_place_boulders(&potop->world, &boulders))
-			{
-				SDL_Log("populate boulders: out of memory");
-				return;
-			}
-			SDL_Log("populate boulders: %d old ones away; %d boulders in %d falls, %d plants and stones out of their way (%llu ms)",
-				boulders.removed, boulders.boulders, boulders.falls, boulders.cleared, (unsigned long long)(SDL_GetTicks() - start));
-			if (boulders.no_models > 0)
-			{
-				SDL_Log("populate boulders: %d of the 8 kinds (fallen_1..8) have no model here", boulders.no_models);
-			}
-			return;
-		}
-		if (has_first && SDL_strcmp(first, "rocks") == 0)
-		{
-			place_rocks_result_t rocks;
-
-			physics_wait(&potop->world.physics);
-			if (!world_place_rocks(&potop->world, &rocks))
-			{
-				SDL_Log("populate rocks: out of memory");
-				return;
-			}
-			SDL_Log("populate rocks: %d old ones away; by the water %d, in the woods %d, out from the mountains %d, crags %d, standing %d, tors %d, arches %d; "
-				"%d plants and stones out of their way (%llu ms)", rocks.removed, rocks.river, rocks.woods, rocks.loose, rocks.crags, rocks.standing,
-				rocks.tors, rocks.arches, rocks.cleared, (unsigned long long)(SDL_GetTicks() - start));
-			if (rocks.no_models > 0)
-			{
-				SDL_Log("populate rocks: %d of the 30 kinds have no model here", rocks.no_models);
-			}
-			return;
-		}
-		if (!has_first || SDL_strcmp(first, "cliffs") != 0)
-		{
-			SDL_Log("populate cliffs|boulders|rocks");
-			return;
-		}
-		physics_wait(&potop->world.physics);
-		if (!world_place_cliffs(&potop->world, camera->eye_position.x, camera->eye_position.z, &result))
-		{
-			SDL_Log("populate cliffs: out of memory");
-			return;
-		}
-		SDL_Log("populate cliffs: %d old ones away; %d cliffs and %d outcrops in %d runs, %d plants and stones out of their way (%llu ms)", result.removed,
-			result.cliffs, result.outcrops, result.runs, result.cleared, (unsigned long long)(SDL_GetTicks() - start));
-		if (result.no_models > 0)
-		{
-			SDL_Log("populate cliffs: %d of the 10 kinds (cliff_1..6, outcrop_1..4) have no model here", result.no_models);
-		}
-		if (result.nearest_meters >= 0.0f)
-		{
-			SDL_Log("populate cliffs: the nearest is %.0f m away, at %.0f, %.0f", (double)result.nearest_meters, (double)result.nearest_x,
-				(double)result.nearest_z);
-		}
+		populate_command(potop, has_first ? first : NULL);
 	}
 	else if (SDL_strcmp(command, "aurora") == 0)
 	{

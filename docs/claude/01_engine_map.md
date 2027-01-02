@@ -1596,6 +1596,9 @@ ground and a little besides, sunk until its whole foot is in it
 (lay_boulder). The ground is not changed. Run again, it takes its old ones
 away; populate cliffs clears those in its way.
 
+Console `populate` alone runs every piece in its order (populate_command's
+table, console_commands.c: a new piece is a line there).
+
 Console `populate rocks` (world_place_rocks, place_rocks, same file), after
 both: the other 30 kinds (rock_kinds: name and sort), the old ones away
 first. River stones within 2.5 m of water and no deeper than 0.45 m; the old
