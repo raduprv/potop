@@ -1621,7 +1621,7 @@ cliffs, to water, the map's edge or the lowest ground; make_line: smoothed,
 winding; make_bed: never climbs (between a line that cuts every rise and one
 that fills every dip); find_bridge: a straight level stretch, the ground
 brought to one level at both ends; carve: outer banks steep, inner shallow,
-sand on the bed (smooth_cells rounds the 1 m steps); dress_banks: stones, reeds,
+sand on the bed, the clay some 3 to 9 m past the banks made earth (grass) (smooth_cells rounds the 1 m steps); dress_banks: stones, reeds,
 weeds, willows by where the ground meets the water's level; fill_river: 0.6 m of
 water and a spring. Run after the trees and rocks (it clears what is in its
 way); it turns the erosion off (console `erosion on | off`, world.no_erosion;

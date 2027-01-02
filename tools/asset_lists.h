@@ -47,7 +47,7 @@ static const listed_texture_t listed_textures[] =
 	// What lies under things (the material map's covers): a conifer's needles,
 	// a broadleaved tree's leaves, trampled earth round houses
 	{ "needles_01", "needles", "--seed 1 --meters 2", NULL },
-	{ "leaves_01", "leaves", "--seed 1 --meters 2", NULL },
+	{ "leaves_01", "leaves", "--seed 1 --meters 4", NULL },
 	{ "trampled_01", "trampled", "--seed 1 --meters 2", NULL },
 	// A cart road's beaten earth
 	{ "road_dirt_01", "road_dirt", "--seed 1 --meters 4", NULL },

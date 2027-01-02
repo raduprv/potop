@@ -101,6 +101,8 @@ static void set_default_descriptions(material_description_t descriptions[MATERIA
 			descriptions[MATERIAL_NEEDLES + i].fallback_period = 16;
 		}
 	}
+	// (the leaves' picture is 4 m across)
+	descriptions[MATERIAL_LEAVES].tiling_meters = 4.0f;
 	// (snow: tools/asset_lists.h's, with its mask)
 	SDL_strlcpy(descriptions[MATERIAL_SNOW].texture_names[0], "snow_01", sizeof(descriptions[MATERIAL_SNOW].texture_names[0]));
 	descriptions[MATERIAL_SNOW].texture_name_count = 1;

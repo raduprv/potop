@@ -41,8 +41,9 @@
 //           its normals and height: materials.ini's relief
 //   needles a conifer's litter: needles layer on layer (the old gray, the
 //           new rust), a cone here and there, humus between
-//   leaves  a broadleaved tree's: leaves (the rotten ones dark under the
-//           newly fallen, their autumn colors), humus between
+//   leaves  a broadleaved wood's: beech, oak, maple, linden and hornbeam
+//           leaves, the rotten ones dark under last year's, twigs, acorns,
+//           humus between
 //   trampled  earth pressed flat round houses and along paths, dead grass
 //           pressed into it
 //   earth   a meadow's bare earth: clods and crumbs, pale dust and damp
@@ -3918,44 +3919,211 @@ static bool make_dirt(const texture_settings_t *settings, field_t *field)
 // needles, fallen leaves, trampled earth; and the snow (an overlay: its
 // _mask.png says in what order it shows)
 
-// One leaf: a lens (pointed at both ends) at x, y (pixels), length and
-// width (pixels), turned; curled up at its edges (curl, meters), its
-// midrib darker
-static void splat_leaf(field_t *field, float x, float y, float length, float width, float angle, float curl, const float color[3],
-	float roughness)
+// The leaves of the litter, by their outline
+typedef enum
+{
+	LEAF_BEECH,                    // an egg, pointed, its edge a little wavy
+	LEAF_OAK,                      // round lobes, widest beyond its middle
+	LEAF_MAPLE,                    // five pointed lobes about its foot
+	LEAF_LINDEN,                   // a heart, toothed
+	LEAF_HORNBEAM,                 // long, toothed
+	LEAF_KINDS
+} leaf_kind_t;
+
+// One fallen leaf
+typedef struct
+{
+	leaf_kind_t kind;
+	float x;                       // its middle (pixels)
+	float y;
+	float half_length;             // (pixels)
+	float angle;
+	float curl;                    // its edges up this much (meters; below 0: down)
+	float bow;                     // its foot and tip up
+	float tilt_along;              // it leans: a height (meters) at its tip, at its side
+	float tilt_across;
+	float color[3];
+	float roughness;
+	float torn;                    // 0..1: how much of it is eaten away
+	uint32_t seed;
+} leaf_t;
+
+// Smooth noise over one leaf (0..1)
+static float leaf_noise(float x, float y, uint32_t seed)
+{
+	int i = (int)floorf(x);
+	int j = (int)floorf(y);
+	float u = x - (float)i;
+	float v = y - (float)j;
+
+	u = u * u * (3.0f - 2.0f * u);
+	v = v * v * (3.0f - 2.0f * v);
+	return mix_float(mix_float(hash_unit(i, j, seed), hash_unit(i + 1, j, seed), u), mix_float(hash_unit(i, j + 1, seed), hash_unit(i + 1, j + 1, seed), u), v);
+}
+
+// How far inside its outline a spot of a leaf is (in half lengths; below 0:
+// outside). along: -1 its foot .. 1 its tip, across: to its side. half_out:
+// how wide it is there
+static float leaf_inside(const leaf_t *leaf, float along, float across, float *half_out)
+{
+	float side = fabsf(across);
+	float t = (along + 1.0f) * 0.5f;
+	float half;
+
+	if (leaf->kind == LEAF_MAPLE)
+	{
+		// Its lobes go out from a spot near its foot
+		static const float ways[3] = { 0.0f, 0.95f, 1.95f };
+		static const float longs[3] = { 1.55f, 1.28f, 0.72f };
+		float from_foot = along + 0.6f;
+		float out = sqrtf(from_foot * from_foot + side * side);
+		float way = atan2f(side, from_foot);
+		float edge = 0.42f;
+
+		for (int n = 0; n < 3; n++)
+		{
+			float off = fabsf(way - ways[n]);
+			float lobe = longs[n] * powf(fmaxf(1.0f - off / 0.62f, 0.0f), 0.75f);
+
+			// (a tooth on each of a lobe's sides)
+			lobe += 0.13f * longs[n] * clamp_unit(1.0f - fabsf(off - 0.24f) / 0.08f);
+			edge = fmaxf(edge, lobe);
+		}
+		if (way > 2.5f)
+		{
+			edge *= 1.0f - 0.5f * (way - 2.5f);
+		}
+		*half_out = edge;
+		return (edge - out) * 0.6f;
+	}
+	if (t <= 0.0f || t >= 1.0f)
+	{
+		*half_out = 0.0f;
+		return -fmaxf(fabsf(along) - 1.0f, 0.0f) - side;
+	}
+	switch (leaf->kind)
+	{
+	case LEAF_OAK:
+		half = 0.58f * powf(sinf(PI_F * powf(t, 1.35f)), 0.75f) * (0.66f + 0.34f * fabsf(sinf(PI_F * (4.5f * t + 0.1f * (float)(leaf->seed % 7u) + (across > 0.0f ? 0.25f : 0.0f)))));
+		half = fmaxf(half, 0.05f);
+		break;
+	case LEAF_LINDEN:
+		half = 0.86f * powf(sinf(PI_F * powf(t, 0.62f)), 0.8f) * (1.0f + 0.035f * sinf(2.0f * PI_F * 15.0f * t));
+		// (the notch at its foot)
+		if (t < 0.14f)
+		{
+			*half_out = half;
+			return fminf(half - side, side * 0.9f - (0.14f - t) * 1.6f);
+		}
+		break;
+	case LEAF_HORNBEAM:
+		half = 0.44f * powf(sinf(PI_F * powf(t, 0.85f)), 0.85f) * (1.0f + 0.05f * sinf(2.0f * PI_F * 18.0f * t));
+		break;
+	default:
+		half = 0.56f * powf(sinf(PI_F * powf(t, 0.85f)), 0.9f) * (1.0f + 0.03f * sinf(2.0f * PI_F * 7.0f * t));
+		break;
+	}
+	*half_out = half;
+	return half - side;
+}
+
+// Lays one leaf on what is there, its stalk at its foot
+static void splat_leaf(field_t *field, const leaf_t *leaf)
 {
 	int size = field->size;
-	float reach = length * 0.5f + 1.5f;
-	float c = cosf(angle);
-	float s = sinf(angle);
-	float base = field->height[wrap_index((int)y, size) * size + wrap_index((int)x, size)];
+	float reach = leaf->half_length * 1.5f + 2.0f;
+	float c = cosf(leaf->angle);
+	float s = sinf(leaf->angle);
+	float base = 0.0f;
+	float veins = leaf->kind == LEAF_HORNBEAM ? 12.0f : (leaf->kind == LEAF_BEECH ? 7.0f : 5.0f);
 
-	for (int py = (int)floorf(y - reach); py <= (int)ceilf(y + reach); py++)
+	// (it rests on what lies under it: most of it, not one spot)
+	for (int n = 0; n < 9; n++)
 	{
-		for (int px = (int)floorf(x - reach); px <= (int)ceilf(x + reach); px++)
-		{
-			float dx = (float)px + 0.5f - x;
-			float dy = (float)py + 0.5f - y;
-			float along = (dx * c + dy * s) / (length * 0.5f);
-			float across = -dx * s + dy * c;
-			float half = width * 0.5f * powf(fmaxf(1.0f - along * along, 0.0f), 0.7f);
-			float cover = clamp_unit(half + 0.5f - fabsf(across));
-			int index = wrap_index(py, size) * size + wrap_index(px, size);
-			float edge = half > 0.5f ? fabsf(across) / half : 1.0f;
-			float rib = clamp_unit(1.0f - fabsf(across) / fmaxf(width * 0.04f, 0.6f)) * (1.0f - fabsf(along)) * 0.35f;
-			float top;
+		float off_x = (float)(n % 3 - 1) * 0.5f * leaf->half_length;
+		float off_y = (float)(n / 3 - 1) * 0.5f * leaf->half_length;
 
-			if (cover <= 0.0f || fabsf(along) > 1.0f)
+		base += field->height[wrap_index((int)(leaf->y + off_y), size) * size + wrap_index((int)(leaf->x + off_x), size)] / 9.0f;
+	}
+	for (int py = (int)floorf(leaf->y - reach); py <= (int)ceilf(leaf->y + reach); py++)
+	{
+		for (int px = (int)floorf(leaf->x - reach); px <= (int)ceilf(leaf->x + reach); px++)
+		{
+			float dx = ((float)px + 0.5f - leaf->x) / leaf->half_length;
+			float dy = ((float)py + 0.5f - leaf->y) / leaf->half_length;
+			float along = dx * c + dy * s;
+			float across = -dx * s + dy * c;
+			float half;
+			float inside;
+			float cover;
+			float edge;
+			float rib;
+			float vein;
+			float blotch;
+			float shade;
+			float top;
+			int index = wrap_index(py, size) * size + wrap_index(px, size);
+
+			// (bent a little: no leaf lies straight)
+			across += 0.12f * along * along * ((leaf->seed & 1u) != 0u ? 1.0f : -1.0f);
+			inside = leaf_inside(leaf, along, across, &half);
+			blotch = leaf_noise(dx * 3.1f, dy * 3.1f, leaf->seed);
+			if (leaf->torn > 0.0f)
+			{
+				inside = fminf(inside, (leaf_noise(dx * 4.0f, dy * 4.0f, leaf->seed + 5u) - leaf->torn) * 0.5f);
+			}
+			cover = clamp_unit(inside * leaf->half_length + 0.5f);
+			{
+				// The stalk
+				float foot = leaf->kind == LEAF_MAPLE ? -0.6f : (leaf->kind == LEAF_LINDEN ? -0.72f : -0.98f);
+				float stalk = along < foot && along > foot - 0.42f ? clamp_unit(0.022f * leaf->half_length + 0.9f - fabsf(across) * leaf->half_length) : 0.0f;
+
+				if (stalk > cover)
+				{
+					field->height[index] = mix_float(field->height[index], fmaxf(field->height[index], base) + 0.0012f, stalk);
+					for (int k = 0; k < 3; k++)
+					{
+						field->color[index * 3 + k] = mix_float(field->color[index * 3 + k], leaf->color[k] * 0.75f, stalk);
+					}
+					continue;
+				}
+			}
+			if (cover <= 0.0f)
 			{
 				continue;
 			}
-			top = base + 0.0004f + curl * edge * edge;
+			edge = clamp_unit(fabsf(across) / fmaxf(half, 0.05f));
+			rib = clamp_unit(1.3f - fabsf(across) * leaf->half_length / fmaxf(0.018f * leaf->half_length, 0.7f));
+			if (leaf->kind == LEAF_MAPLE)
+			{
+				// (a rib up each lobe)
+				float way = atan2f(fabsf(across), along + 0.6f);
+				float out = sqrtf((along + 0.6f) * (along + 0.6f) + across * across);
+				float off = fminf(fabsf(way), fminf(fabsf(way - 0.95f), fabsf(way - 1.95f))) * out;
+
+				rib = clamp_unit(1.3f - off * leaf->half_length / fmaxf(0.016f * leaf->half_length, 0.7f));
+				vein = 0.0f;
+				edge = clamp_unit(out / fmaxf(half, 0.1f));
+			}
+			else
+			{
+				// (the side veins slant up from the middle one)
+				float phase = (along - 0.75f * fabsf(across)) * veins;
+				float off = fabsf(phase - floorf(phase) - 0.5f);
+
+				vein = clamp_unit(1.0f - (0.5f - off) * 2.0f / veins * leaf->half_length * 0.5f) * (1.0f - edge * 0.6f);
+			}
+			top = base + 0.0006f + leaf->curl * edge * edge + leaf->bow * along * along + leaf->tilt_along * along + leaf->tilt_across * across
+				+ 0.0005f * (blotch - 0.5f) + 0.0005f * rib + 0.0002f * vein;
+			// (never under what it lies on by much)
+			top = fmaxf(top, field->height[index] + 0.0002f);
+			shade = (0.86f + 0.28f * blotch) * (1.0f + 0.16f * rib + 0.07f * vein) * (1.0f - 0.12f * edge * edge);
 			field->height[index] = mix_float(field->height[index], top, cover);
 			for (int k = 0; k < 3; k++)
 			{
-				field->color[index * 3 + k] = mix_float(field->color[index * 3 + k], color[k] * (1.0f - rib) * (0.9f + 0.15f * edge), cover);
+				field->color[index * 3 + k] = mix_float(field->color[index * 3 + k], leaf->color[k] * shade, cover);
 			}
-			field->roughness[index] = mix_float(field->roughness[index], roughness, cover);
+			field->roughness[index] = mix_float(field->roughness[index], leaf->roughness, cover);
 		}
 	}
 }
@@ -4082,49 +4250,112 @@ static bool make_needles(const texture_settings_t *settings, field_t *field)
 	return true;
 }
 
+// A broadleaved wood's floor: last year's leaves, layer on layer, brown and
+// gray, each kind its own outline, in drifts with the dark humus between;
+// twigs, a few acorns, a leaf still greenish here and there
 static bool make_leaves(const texture_settings_t *settings, field_t *field)
 {
+	// Dry, tan, gray brown, rust, dark
+	static const float browns[6][3] = {
+		{ 0.52f, 0.37f, 0.22f }, { 0.45f, 0.31f, 0.18f }, { 0.58f, 0.44f, 0.29f }, { 0.43f, 0.34f, 0.24f }, { 0.47f, 0.295f, 0.17f }, { 0.34f, 0.24f, 0.16f }
+	};
 	int size = field->size;
 	float pixel_meters = field->meters / (float)size;
-	int leaves = (int)(field->meters * field->meters * 700.0f);
+	float square_meters = field->meters * field->meters;
+	int leaves = (int)(square_meters * 1150.0f);
+	int twigs = (int)(square_meters * 9.0f);
+	int acorns = (int)(square_meters * 2.5f);
 
-	make_humus(settings, field, 0.5f);
-	// The rotten ones under, dark; the newly fallen on top, the autumn's
-	// colors: brown, ochre, orange, a few still yellow or red
-	for (int i = 0; i < leaves; i++)
+	make_humus(settings, field, 0.42f);
+	for (int i = 0; i < size * size; i++)
+	{
+		for (int k = 0; k < 3; k++)
+		{
+			field->color[i * 3 + k] = fminf(field->color[i * 3 + k], settings->color[k] * 0.6f);
+		}
+	}
+	for (int i = 0; i < leaves + twigs; i++)
 	{
 		uint32_t seed = settings->seed + 8000u;
+		float age = (float)i / (float)(leaves + twigs);
 		float x = hash_unit(i, 0, seed) * (float)size;
 		float y = hash_unit(i, 1, seed) * (float)size;
-		float length = (0.04f + 0.06f * hash_unit(i, 2, seed)) / pixel_meters;
-		float width = length * (0.4f + 0.25f * hash_unit(i, 3, seed));
-		float age = (float)i / (float)leaves;
+		float drift = tiling_fractal(x / (float)size, y / (float)size, 4, 3, 0.5f, seed + 11u);
 		float pick = hash_unit(i, 4, seed);
-		float shade = 0.8f + 0.35f * hash_unit(i, 5, seed);
-		float color[3];
+		float shade = 0.78f + 0.42f * hash_unit(i, 5, seed);
+		leaf_t leaf = { 0 };
 
-		if (age < 0.4f)
+		// (the twigs among them, not all under or over)
+		if (hash_unit(i, 20, seed) < (float)twigs / (float)(leaves + twigs))
 		{
-			color[0] = 0.22f * shade; color[1] = 0.16f * shade; color[2] = 0.10f * shade;
+			float length = (0.07f + 0.22f * hash_unit(i, 2, seed)) / pixel_meters;
+			float thick = 0.0016f + 0.0024f * hash_unit(i, 21, seed);
+			float angle = hash_unit(i, 3, seed) * 2.0f * PI_F;
+			float color[3] = { 0.33f * shade, 0.28f * shade, 0.225f * shade };
+
+			for (int k = 0; k < 5; k++)
+			{
+				float step = length / 5.0f;
+
+				splat_dome(field, x, y, step * 0.6f, fmaxf(thick / pixel_meters * (1.0f - 0.12f * (float)k), 1.0f), angle, thick * 1.2f, 0.1f, color, 0.35f, 0.85f);
+				angle += (hash_unit(i, 10 + k, seed) - 0.5f) * 0.55f;
+				x += cosf(angle) * step;
+				y += sinf(angle) * step;
+			}
+			continue;
 		}
-		else if (pick < 0.12f)
+		if (age > 0.3f && hash_unit(i, 8, seed) > 0.5f + 0.75f * drift)
 		{
-			color[0] = 0.72f * shade; color[1] = 0.56f * shade; color[2] = 0.16f * shade;
+			continue;
 		}
-		else if (pick < 0.2f)
+		leaf.kind = pick < 0.34f ? LEAF_BEECH : (pick < 0.62f ? LEAF_OAK : (pick < 0.74f ? LEAF_MAPLE : (pick < 0.84f ? LEAF_LINDEN : LEAF_HORNBEAM)));
+		leaf.x = x;
+		leaf.y = y;
+		// (half of what they are long: beech 8 cm, oak 11, maple 11, linden 8,
+		// hornbeam 8)
+		leaf.half_length = (leaf.kind == LEAF_OAK || leaf.kind == LEAF_MAPLE ? 0.054f : 0.041f) * (0.72f + 0.5f * hash_unit(i, 2, seed)) / pixel_meters;
+		leaf.angle = hash_unit(i, 6, seed) * 2.0f * PI_F;
+		leaf.curl = (hash_unit(i, 7, seed) - 0.3f) * 0.012f * (0.3f + 0.7f * age);
+		leaf.bow = (hash_unit(i, 9, seed) - 0.4f) * 0.007f * (0.3f + 0.7f * age);
+		leaf.tilt_along = (hash_unit(i, 12, seed) - 0.5f) * 0.010f;
+		leaf.tilt_across = (hash_unit(i, 13, seed) - 0.5f) * 0.014f;
+		leaf.roughness = 0.68f + 0.2f * hash_unit(i, 14, seed);
+		leaf.torn = hash_unit(i, 15, seed) < 0.3f ? 0.25f + 0.2f * hash_unit(i, 16, seed) : 0.0f;
+		leaf.seed = seed + (uint32_t)i * 7919u;
 		{
-			color[0] = 0.62f * shade; color[1] = 0.22f * shade; color[2] = 0.10f * shade;
+			const float *brown = browns[(int)(hash_unit(i, 17, seed) * 5.99f)];
+			float rotten = clamp_unit(1.0f - age * 1.7f);
+
+			for (int k = 0; k < 3; k++)
+			{
+				static const float rot[3] = { 0.20f, 0.155f, 0.115f };
+
+				leaf.color[k] = mix_float(brown[k], rot[k], rotten * 0.85f) * shade;
+			}
+			if (age > 0.8f && hash_unit(i, 18, seed) < 0.03f)
+			{
+				// (dull: the eye finds the same bright one in every tile)
+				leaf.color[0] = 0.40f * shade;
+				leaf.color[1] = 0.345f * shade;
+				leaf.color[2] = 0.17f * shade;
+			}
 		}
-		else
-		{
-			color[0] = settings->color[0] * 1.3f * shade;
-			color[1] = settings->color[1] * 1.2f * shade;
-			color[2] = settings->color[2] * 1.0f * shade;
-		}
-		splat_leaf(field, x, y, length, width, hash_unit(i, 6, seed) * 2.0f * PI_F, 0.002f + 0.004f * hash_unit(i, 7, seed), color,
-			0.6f + 0.25f * hash_unit(i, 8, seed));
+		splat_leaf(field, &leaf);
 	}
-	shade_hollows(field, 4, 0.003f, 0.55f);
+	for (int i = 0; i < acorns; i++)
+	{
+		uint32_t seed = settings->seed + 8800u;
+		float x = hash_unit(i, 0, seed) * (float)size;
+		float y = hash_unit(i, 1, seed) * (float)size;
+		float angle = hash_unit(i, 2, seed) * 2.0f * PI_F;
+		float half = 0.012f / pixel_meters;
+		float nut[3] = { 0.46f, 0.30f, 0.14f };
+		float cup[3] = { 0.30f, 0.25f, 0.19f };
+
+		splat_dome(field, x, y, half, half * 0.62f, angle, 0.010f, 0.05f, nut, 0.3f, 0.45f);
+		splat_dome(field, x - cosf(angle) * half * 0.75f, y - sinf(angle) * half * 0.75f, half * 0.45f, half * 0.72f, angle, 0.011f, 0.15f, cup, 0.4f, 0.9f);
+	}
+	shade_hollows(field, 6, 0.004f, 0.6f);
 	bake_light(field, settings->baked_light);
 	match_average(field, settings->color);
 	return true;
@@ -15168,7 +15399,7 @@ int main(int argument_count, char **arguments)
 			{ "wet_sand", 2.0f, { 0.78f, 0.66f, 0.48f } },
 			{ "wet_dirt", 2.0f, { 0.38f, 0.29f, 0.21f } },
 			{ "needles", 2.0f, { 0.32f, 0.23f, 0.15f } },
-			{ "leaves", 2.0f, { 0.40f, 0.28f, 0.15f } },
+			{ "leaves", 4.0f, { 0.325f, 0.245f, 0.165f } },
 			{ "trampled", 2.0f, { 0.42f, 0.35f, 0.26f } },
 			{ "road_dirt", 4.0f, { 0.48f, 0.405f, 0.31f } },
 			{ "snow", 4.0f, { 0.90f, 0.93f, 0.97f } },
@@ -15262,7 +15493,8 @@ int main(int argument_count, char **arguments)
 			return 1;
 		}
 	}
-	fine = strcmp(kind, "earth") == 0 || strcmp(kind, "turf") == 0 || strcmp(kind, "arid") == 0;
+	fine = strcmp(kind, "earth") == 0 || strcmp(kind, "turf") == 0 || strcmp(kind, "arid") == 0
+		|| strcmp(kind, "leaves") == 0;
 	if (settings.meters <= 0.0f || !field_create(&field, fine ? settings.size * 2 : settings.size, settings.meters))
 	{
 		usage();
@@ -15349,7 +15581,7 @@ int main(int argument_count, char **arguments)
 	}
 	else if (strcmp(kind, "leaves") == 0)
 	{
-		ok = make_leaves(&settings, &field);
+		ok = make_leaves(&settings, &field) && halve_field(&field);
 	}
 	else if (strcmp(kind, "trampled") == 0)
 	{

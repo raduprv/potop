@@ -35,6 +35,10 @@
 // Stones and plants in patches so long, one or the other more
 #define PATCH_METERS 17.0f
 #define WILLOW_METERS 45.0f
+// The cracked clay beside it is earth, grass on it: so far out past the
+// banks, give or take (meters)
+#define GREEN_METERS 5.5f
+#define GREEN_MORE_OR_LESS 2.5f
 
 typedef struct
 {
@@ -783,6 +787,11 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 				- river->points[SDL_min(nearest[index] + 8, river->count - 1)].bed) < 1.5f)
 			{
 				terrain->soil_types[index] = SOIL_SAND;
+			}
+			else if (terrain->soil_types[index] == SOIL_CLAY && past < DEPTH_METERS / BANK_SLOPE + GREEN_METERS
+				+ GREEN_MORE_OR_LESS * noise_simplex(&place->noise, x / 21.0f, z / 21.0f) + 1.5f * noise_simplex(&place->noise, x / 6.0f, z / 6.0f))
+			{
+				terrain->soil_types[index] = SOIL_EARTH;
 			}
 			if (river->bridge_first >= 0)
 			{
