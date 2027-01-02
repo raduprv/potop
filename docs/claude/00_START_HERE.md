@@ -178,6 +178,10 @@ screenshots in the script; the fast root's data/burning.ini is a faster
 copy (spread 0.25, char 6, burn 40, ash 12).
 
 ## Fast runs: /home/claude/potop_fast (35f night)
+- CPU pictures (no lavapipe): docs/claude/night_tools/views (build.sh, then
+  plants.py for plants; floor_view the scatter's tufts as the game places
+  them; prop_view props and houses; terrain_view a terrain dumped by a test
+  build). tools/prop_sheet.c and rock_sheet.c are the props' and rocks' own.
 
 My own run root, rebuilt in a fresh container with
 `python3 docs/claude/night_tools/make_fast_root.py` (copy the night_tools
