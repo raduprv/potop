@@ -210,6 +210,20 @@ bool world_place_trees(world_t *world, place_trees_result_t *result)
 	return placed;
 }
 
+bool world_place_river(world_t *world, float from_x, float from_z, const char *bridge_type, place_river_result_t *result)
+{
+	bool placed;
+
+	world_refresh_settings(world);
+	water_gpu_sync(&world->water, &world->terrain);
+	placed = place_river(&world->objects, &world->terrain, &world->water, from_x, from_z, bridge_type, result);
+	material_map_restamp(&world->terrain, &world->objects);
+	world->ray_scene.made = false;
+	world->sky_window.stale = true;
+	world_touch_water(world);
+	return placed;
+}
+
 bool world_place_rocks(world_t *world, place_rocks_result_t *result)
 {
 	bool placed;

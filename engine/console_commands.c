@@ -726,6 +726,58 @@ static void populate_command(potop_t *potop, const char *what)
 	}
 }
 
+// A river's bed from where the middle of the screen looks, and its bridge
+static void river_command(potop_t *potop, const char *bridge)
+{
+	static const char *const end_names[] = { "water", "the map's edge", "the lowest ground it got to" };
+	const char *type = bridge[0] == '\0' || SDL_strcmp(bridge, "stone") == 0 ? "bridge_stone_10" : SDL_strcmp(bridge, "timber") == 0 ? "bridge_timber_10" : NULL;
+	uint64_t start = SDL_GetTicks();
+	place_river_result_t river;
+	float at[3];
+
+	if (type == NULL && SDL_strcmp(bridge, "none") != 0)
+	{
+		SDL_Log("river [stone | timber | none] (its bridge; none said: stone)");
+		return;
+	}
+	if (potop->world.terrain.baked)
+	{
+		SDL_Log("river: not on a baked map");
+		return;
+	}
+	if (!looked_at(potop, at))
+	{
+		SDL_Log("river: look at the ground where it should begin");
+		return;
+	}
+	if (!world_place_river(&potop->world, at[0], at[2], type, &river))
+	{
+		SDL_Log("river: out of memory");
+		return;
+	}
+	if (!river.found)
+	{
+		SDL_Log("river: no way down from there (shut in by hills, houses or roads, or too short)");
+		return;
+	}
+	SDL_Log("river: %.0f m from %.0f %.0f to %s at %.0f %.0f, %.1f m down, cut %.1f m at the deepest, %d plants and stones out of it (%llu ms)",
+		(double)river.length_meters, (double)river.start[0], (double)river.start[1], end_names[river.end], (double)river.finish[0], (double)river.finish[1],
+		(double)river.drop_meters, (double)river.deepest_cut, river.removed, (unsigned long long)(SDL_GetTicks() - start));
+	SDL_Log("river: a spring goes at its upper end, goto %.0f %.0f", (double)river.start[0], (double)river.start[1]);
+	if (river.bridge)
+	{
+		SDL_Log("river: the bridge, goto %.0f %.0f", (double)river.bridge_at[0], (double)river.bridge_at[1]);
+	}
+	else if (river.bridge_type_missing)
+	{
+		SDL_Log("river: no bridge: no %s in objects.ini, or no model of it", type);
+	}
+	else if (type != NULL)
+	{
+		SDL_Log("river: no bridge: no stretch straight and level enough");
+	}
+}
+
 void console_run_command(console_t *console, potop_t *potop, const char *line, console_actions_t *actions)
 {
 	const char *cursor = line;
@@ -2540,6 +2592,10 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// are made over its frames, the next time it is begun
 		potop->world.objects.far_shadow_tell = true;
 		SDL_Log("The far shadow map's draws: told when it is next begun (render.far_shadow_draw_seconds above 0)");
+	}
+	else if (SDL_strcmp(command, "river") == 0)
+	{
+		river_command(potop, has_first ? first : "");
 	}
 	else if (SDL_strcmp(command, "road") == 0)
 	{
