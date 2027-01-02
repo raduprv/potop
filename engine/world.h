@@ -48,6 +48,7 @@
 #include "particles.h"
 #include "physics.h"
 #include "place_cliffs.h"
+#include "place_trees.h"
 #include "post.h"
 #include "rain.h"
 #include "render_target.h"
@@ -559,6 +560,9 @@ bool world_place_cliffs(world_t *world, float from_x, float from_z, place_cliffs
 
 // The boulders under them (place_boulders)
 bool world_place_boulders(world_t *world, place_boulders_result_t *result);
+
+// The woods (place_trees)
+bool world_place_trees(world_t *world, place_trees_result_t *result);
 
 // The other rocks (place_rocks)
 bool world_place_rocks(world_t *world, place_rocks_result_t *result);

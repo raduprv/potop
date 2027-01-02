@@ -197,6 +197,19 @@ bool world_place_boulders(world_t *world, place_boulders_result_t *result)
 	return placed;
 }
 
+bool world_place_trees(world_t *world, place_trees_result_t *result)
+{
+	bool placed;
+
+	world_refresh_settings(world);
+	water_gpu_sync(&world->water, &world->terrain);
+	placed = place_trees(&world->objects, &world->terrain, &world->water, result);
+	material_map_restamp(&world->terrain, &world->objects);
+	world->ray_scene.made = false;
+	world->sky_window.stale = true;
+	return placed;
+}
+
 bool world_place_rocks(world_t *world, place_rocks_result_t *result)
 {
 	bool placed;
