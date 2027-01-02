@@ -123,8 +123,6 @@
 // Ground that falls so much within so far is a mountain's: none of these there
 #define HEIGHTS_METERS 120.0f
 #define HEIGHTS_FALL_METERS 35.0f
-// (object_instance_t's flatten 1, objects_update_rotation)
-#define FLATTEN_RADIANS 1.4f
 
 // --------------------------------------------------------------------------------
 

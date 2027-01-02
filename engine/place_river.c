@@ -1,7 +1,7 @@
 // A river's bed, see place_river.h: the way down over the coarse field
 // (find_way), a winding line of a point a meter out of it (make_line), how
 // high the bed is at each (make_bed), where the bridge goes (find_bridge),
-// then the ground (carve).
+// then the ground (carve), its banks (dress_banks) and the water (fill).
 
 #include "place_river.h"
 
@@ -30,6 +30,11 @@
 #define WIND_METERS 11.0f
 #define WIND_LENGTH_METERS 95.0f
 #define BORDER_METERS 12.0f
+// How deep the water is put in
+#define WATER_METERS 0.6f
+// Stones and plants in patches so long, one or the other more
+#define PATCH_METERS 17.0f
+#define WILLOW_METERS 45.0f
 
 typedef struct
 {
@@ -629,6 +634,44 @@ static float round_lower(float a, float b, float round)
 	return SDL_min(a, b) - near * near * round * 0.25f;
 }
 
+// The cells that were changed, twice the mean of them and those about them,
+// the nearer more: a bank aslant of the cells is steps otherwise
+static void smooth_cells(terrain_t *terrain, const uint8_t *changed, float *means)
+{
+	int size = terrain->size;
+
+	for (int times = 0; times < 2; times++)
+	{
+#pragma omp parallel for schedule(dynamic, 16)
+		for (int j = 1; j < size - 1; j++)
+		{
+			for (int i = 1; i < size - 1; i++)
+			{
+				const int32_t *at = &terrain->heights[j * size + i];
+
+				if (changed[j * size + i])
+				{
+					double sum = 4.0 * at[0] + 2.0 * ((double)at[-1] + at[1] + at[-size] + at[size]) + (double)at[-size - 1] + at[-size + 1]
+						+ at[size - 1] + at[size + 1];
+
+					means[j * size + i] = (float)(sum / 16.0 - at[0]);
+				}
+			}
+		}
+#pragma omp parallel for schedule(dynamic, 16)
+		for (int j = 1; j < size - 1; j++)
+		{
+			for (int i = 1; i < size - 1; i++)
+			{
+				if (changed[j * size + i])
+				{
+					terrain->heights[j * size + i] += (int32_t)SDL_lroundf(means[j * size + i]);
+				}
+			}
+		}
+	}
+}
+
 // The ground along it; in_way: the objects that are in it
 static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 {
@@ -641,11 +684,13 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 	size_t cell_count = (size_t)size * (size_t)size;
 	int *nearest = SDL_malloc(sizeof(int) * cell_count);
 	float *distances = SDL_malloc(sizeof(float) * cell_count);
+	uint8_t *changed = SDL_calloc(cell_count, 1);
 
-	if (nearest == NULL || distances == NULL)
+	if (nearest == NULL || distances == NULL || changed == NULL)
 	{
 		SDL_free(nearest);
 		SDL_free(distances);
+		SDL_free(changed);
 		return false;
 	}
 	for (size_t i = 0; i < cell_count; i++)
@@ -704,7 +749,8 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 			}
 			at = &river->points[nearest[index]];
 			side = (x - at->x) * at->across_x + (z - at->z) * at->across_z >= 0.0f ? 1.0f : -1.0f;
-			rough = (1.0f - at->calm) * noise_fbm(&place->noise, x / 5.0f, z / 5.0f, 2, 0.5f);
+			// (in long waves: short ones are teeth on cells of a meter)
+			rough = (1.0f - at->calm) * noise_simplex(&place->noise, x / 13.0f, z / 13.0f);
 			// (its deepest is nearer the outer bank)
 			out = SDL_sqrtf(distances[index]) + side * at->bend * 0.8f + 0.7f * rough;
 			out = SDL_max(out, 0.0f);
@@ -758,6 +804,7 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 				terrain->heights[index] = (int32_t)SDL_lround((double)then * (double)TERRAIN_HEIGHT_UNITS_PER_METER);
 			}
 			distances[index] = then - now;
+			changed[index] = at->calm < 0.5f && SDL_fabsf(then - now) > 0.002f ? 1 : 0;
 		}
 	}
 	for (size_t i = 0; i < cell_count; i++)
@@ -767,6 +814,8 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 			result->deepest_cut = SDL_max(result->deepest_cut, -distances[i]);
 		}
 	}
+	smooth_cells(terrain, changed, distances);
+	SDL_free(changed);
 	for (int n = 0; n < objects->instance_count; n++)
 	{
 		const object_instance_t *instance = &objects->instances[n];
@@ -831,6 +880,335 @@ static void add_bridge(river_t *river, place_river_result_t *result)
 	result->bridge_at[1] = middle->z;
 }
 
+// What stands on its banks already, for the room the next one wants
+typedef struct
+{
+	float x;
+	float z;
+	float radius;
+} bank_thing_t;
+
+typedef struct
+{
+	river_t *river;
+	bank_thing_t *things;
+	int count;
+	int capacity;
+	int added;
+} banks_t;
+
+// Whether there is room (the last few are the near ones: it goes along the
+// river); then it is kept
+static bool take_room(banks_t *banks, float x, float z, float radius)
+{
+	const river_t *river = banks->river;
+
+	if (x < 2.0f || z < 2.0f || x > river->place.map_meters - 2.0f || z > river->place.map_meters - 2.0f
+		|| place_any_taken(&river->place, x, z, radius + 1.0f, 3))
+	{
+		return false;
+	}
+	if (river->bridge_first >= 0)
+	{
+		const river_point_t *middle = &river->points[river->bridge_first];
+		float across = SDL_fabsf((x - middle->x) * middle->across_x + (z - middle->z) * middle->across_z);
+		float along = SDL_fabsf((x - middle->x) * -middle->across_z + (z - middle->z) * middle->across_x);
+
+		if (across < 0.5f * river->bridge_length + 8.0f && along < river->bridge_half_width + 1.0f + radius)
+		{
+			return false;
+		}
+	}
+	for (int n = SDL_max(banks->count - 160, 0); n < banks->count; n++)
+	{
+		const bank_thing_t *other = &banks->things[n];
+		float apart = 0.75f * (radius + other->radius);
+
+		if ((other->x - x) * (other->x - x) + (other->z - z) * (other->z - z) < apart * apart)
+		{
+			return false;
+		}
+	}
+	if (banks->count == banks->capacity)
+	{
+		int capacity = SDL_max(banks->capacity * 2, 1024);
+		bank_thing_t *things = SDL_realloc(banks->things, sizeof(bank_thing_t) * (size_t)capacity);
+
+		if (things == NULL)
+		{
+			return false;
+		}
+		banks->things = things;
+		banks->capacity = capacity;
+	}
+	banks->things[banks->count++] = (bank_thing_t){ x, z, radius };
+	return true;
+}
+
+// A stone of that sort, some 'radius' meters wide from its middle out,
+// leaning with the ground and sunk into it
+static void add_stone(banks_t *banks, rock_sort_t sort, float x, float z, float radius)
+{
+	place_t *place = &banks->river->place;
+	random_t *random = &place->random;
+	objects_t *objects = place->objects;
+	const terrain_t *terrain = place->terrain;
+	const object_model_t *model;
+	object_instance_t *instance;
+	int types[ROCK_KINDS];
+	int count = 0;
+	int type;
+	float scale;
+	float half = SDL_max(radius, 0.5f);
+	float fall_x = (terrain_sample_height_meters(terrain, x - half, z) - terrain_sample_height_meters(terrain, x + half, z)) / (2.0f * half);
+	float fall_z = (terrain_sample_height_meters(terrain, x, z - half) - terrain_sample_height_meters(terrain, x, z + half)) / (2.0f * half);
+	float fall = SDL_sqrtf(fall_x * fall_x + fall_z * fall_z);
+
+	for (int k = 0; k < ROCK_KINDS; k++)
+	{
+		if (rock_kinds[k].sort == sort && place->rock_types[k] >= 0)
+		{
+			types[count++] = place->rock_types[k];
+		}
+	}
+	if (count == 0 || fall > 0.9f)
+	{
+		return;
+	}
+	type = types[SDL_min((int)random_range(random, 0.0f, (float)count), count - 1)];
+	if (!objects_need_type(objects, type))
+	{
+		return;
+	}
+	model = &objects->models[objects->types.types[type].model];
+	scale = SDL_clamp(radius / SDL_max(model->horizontal_radius, 0.05f), 0.2f, 1.8f);
+	if (!take_room(banks, x, z, model->horizontal_radius * scale)
+		|| !objects_add_lifted(objects, terrain, type, x, z, random_range(random, 0.0f, 2.0f * SDL_PI_F), scale, 0,
+			-(random_range(random, 0.15f, 0.4f) + 0.2f * fall) * model->bounds_maximum.y * scale))
+	{
+		return;
+	}
+	instance = &objects->instances[objects->instance_count - 1];
+	instance->flatten = SDL_atanf(fall) / FLATTEN_RADIANS;
+	instance->flatten_yaw = SDL_atan2f(fall_x, fall_z);
+	objects_update_rotation(instance);
+	objects_touch(objects, objects->instance_count - 1);
+	banks->added++;
+}
+
+static void add_plant(banks_t *banks, const int *types, int count, float x, float z)
+{
+	place_t *place = &banks->river->place;
+	random_t *random = &place->random;
+	objects_t *objects = place->objects;
+	const object_type_t *type;
+	int which;
+	float scale;
+
+	if (count == 0)
+	{
+		return;
+	}
+	which = types[SDL_min((int)random_range(random, 0.0f, (float)count), count - 1)];
+	if (!objects_need_type(objects, which))
+	{
+		return;
+	}
+	type = &objects->types.types[which];
+	scale = mix_float(type->scale_minimum, type->scale_maximum, random_range(random, 0.0f, 1.0f)) * random_range(random, 0.85f, 1.15f);
+	// (they grow into one another: half of what they reach)
+	if (take_room(banks, x, z, SDL_clamp(0.5f * objects->models[type->model].horizontal_radius * scale, 0.15f, 1.5f))
+		&& objects_add(objects, place->terrain, which, x, z, random_range(random, 0.0f, 2.0f * SDL_PI_F), scale, 0))
+	{
+		banks->added++;
+	}
+}
+
+static int find_plants(const objects_t *objects, const char *const *names, int count, int *types_out)
+{
+	int found = 0;
+
+	for (int k = 0; k < count; k++)
+	{
+		types_out[found] = object_types_find(&objects->types, names[k]);
+		found += types_out[found] >= 0 ? 1 : 0;
+	}
+	return found;
+}
+
+// How far from its middle the water ends on that side, by the ground as it
+// is now (below 0: it does not within some meters)
+static float find_shore(const river_t *river, const river_point_t *at, float side)
+{
+	for (float out = 0.5f; out < 11.0f; out += 0.25f)
+	{
+		if (terrain_sample_height_meters(river->place.terrain, at->x + at->across_x * side * out, at->z + at->across_z * side * out) > at->bed + WATER_METERS)
+		{
+			return out;
+		}
+	}
+	return -1.0f;
+}
+
+// Stones and plants along the water on both sides: gravel where a bank is
+// shallow, bigger stones at the foot of a steep one, reeds in the water's
+// edge, weeds up the bank, a willow here and there
+static int dress_banks(river_t *river)
+{
+	static const char *const wet_names[] = { "reed", "reed", "cattail", "cattail_patch", "yellow_flag" };
+	static const char *const moist_names[] = { "sedge", "sedge", "horsetail", "marsh_marigold", "yellow_flag", "valerian" };
+	static const char *const weed_names[] = { "tall_grass_1", "tall_grass_2", "tall_grass_3", "tall_grass_4", "burdock", "nettle", "mugwort", "wild_carrot", "fireweed" };
+	static const char *const dry_names[] = { "bunchgrass", "bunchgrass_patch", "tall_grass_1" };
+	static const char *const willow_names[] = { "weeping_willow" };
+	place_t *place = &river->place;
+	random_t *random = &place->random;
+	const terrain_t *terrain = place->terrain;
+	banks_t banks = { .river = river };
+	int wet[SDL_arraysize(wet_names)];
+	int moist[SDL_arraysize(moist_names)];
+	int weeds[SDL_arraysize(weed_names)];
+	int dry[SDL_arraysize(dry_names)];
+	int willow[1];
+	int wet_count = find_plants(place->objects, wet_names, SDL_arraysize(wet_names), wet);
+	int moist_count = find_plants(place->objects, moist_names, SDL_arraysize(moist_names), moist);
+	int weed_count = find_plants(place->objects, weed_names, SDL_arraysize(weed_names), weeds);
+	int dry_count = find_plants(place->objects, dry_names, SDL_arraysize(dry_names), dry);
+	int willow_count = find_plants(place->objects, willow_names, 1, willow);
+
+	for (int i = 2; i < river->count - 2; i++)
+	{
+		const river_point_t *at = &river->points[i];
+
+		// (a river that comes to a lake: no reeds in the middle of that)
+		if (place_any_water(place, at->x, at->z, 2.0f))
+		{
+			continue;
+		}
+		for (int s = 0; s < 2; s++)
+		{
+			float side = s == 0 ? 1.0f : -1.0f;
+			float shore = find_shore(river, at, side);
+			float inside = SDL_clamp(side * at->bend, 0.0f, 1.0f);
+			float outside = SDL_clamp(-side * at->bend, 0.0f, 1.0f);
+			float stones = 0.5f + 0.9f * noise_simplex(&place->noise, (float)i / PATCH_METERS, 31.0f + 40.0f * (float)s);
+			float plants = 0.45f + 0.9f * noise_simplex(&place->noise, (float)i / PATCH_METERS, 211.0f + 40.0f * (float)s);
+			int cell_x;
+			int cell_z;
+			bool barren;
+			int tries;
+
+			if (shore < 0.0f)
+			{
+				continue;
+			}
+			cell_x = SDL_clamp((int)((at->x + at->across_x * side * (shore + 4.0f)) / terrain->cell_size_meters), 0, terrain->size - 1);
+			cell_z = SDL_clamp((int)((at->z + at->across_z * side * (shore + 4.0f)) / terrain->cell_size_meters), 0, terrain->size - 1);
+			barren = terrain->soil_types[cell_z * terrain->size + cell_x] != SOIL_EARTH;
+			tries = (int)(SDL_max(stones, 0.0f) * (2.0f + 4.0f * inside) + random_range(random, 0.0f, 1.0f));
+			for (int n = 0; n < tries; n++)
+			{
+				float small = random_range(random, 0.0f, 1.0f);
+				float out = shore + random_range(random, -0.9f, 0.6f + 2.0f * inside);
+				float along = random_range(random, -0.5f, 0.5f);
+
+				add_stone(&banks, ROCK_RIVER, at->x + at->across_x * side * out - at->across_z * along, at->z + at->across_z * side * out + at->across_x * along,
+					mix_float(0.14f, 0.5f + 0.4f * outside, small * small));
+			}
+			if (random_range(random, 0.0f, 1.0f) < 0.05f + 0.15f * outside)
+			{
+				float out = shore + random_range(random, -0.8f, 0.3f);
+
+				add_stone(&banks, ROCK_WOODS, at->x + at->across_x * side * out, at->z + at->across_z * side * out, random_range(random, 0.5f, 1.0f));
+			}
+			if (s == 0 && random_range(random, 0.0f, 1.0f) < 0.03f)
+			{
+				float out = random_range(random, -1.5f, 1.5f);
+
+				add_stone(&banks, ROCK_WOODS, at->x + at->across_x * out, at->z + at->across_z * out, random_range(random, 0.5f, 0.95f));
+			}
+			if (random_range(random, 0.0f, 1.0f) < 1.3f * plants - 0.2f)
+			{
+				float out = shore + random_range(random, -0.7f, 0.15f);
+
+				add_plant(&banks, wet, wet_count, at->x + at->across_x * side * out, at->z + at->across_z * side * out);
+			}
+			if (random_range(random, 0.0f, 1.0f) < plants + 0.15f)
+			{
+				float out = shore + random_range(random, 0.2f, 1.5f);
+
+				add_plant(&banks, moist, moist_count, at->x + at->across_x * side * out, at->z + at->across_z * side * out);
+			}
+			if (random_range(random, 0.0f, 1.0f) < (barren ? 0.3f : 0.9f))
+			{
+				float out = shore + random_range(random, 0.8f, 3.8f);
+
+				add_plant(&banks, barren ? dry : weeds, barren ? dry_count : weed_count, at->x + at->across_x * side * out, at->z + at->across_z * side * out);
+			}
+			if (!barren && random_range(random, 0.0f, 1.0f) < 1.0f / WILLOW_METERS)
+			{
+				float out = shore + random_range(random, 2.5f, 5.0f);
+				float x = at->x + at->across_x * side * out;
+				float z = at->z + at->across_z * side * out;
+
+				// (none in the crown of a tree that is there: 4)
+				if (!place_any_taken(place, x, z, 5.0f, 4))
+				{
+					add_plant(&banks, willow, willow_count, x, z);
+					place_mark_taken(place, x, z, 5.0f, 4);
+				}
+			}
+		}
+	}
+	SDL_free(banks.things);
+	return banks.added;
+}
+
+// The water, as deep all along over the bed; what was there stays. And a
+// spring at the upper end, so that it goes on
+static void fill_river(const river_t *river, water_t *water, place_river_result_t *result)
+{
+	const terrain_t *terrain = river->place.terrain;
+	float cell_meters = terrain->cell_size_meters;
+	int reach = (int)(11.0f / cell_meters) + 1;
+	int size = terrain->size;
+	int64_t units = 0;
+
+	if (water == NULL || water->baked || water->depth == NULL || water->size != size)
+	{
+		return;
+	}
+	for (int n = 0; n < river->count; n++)
+	{
+		const river_point_t *at = &river->points[n];
+		int level = (int)SDL_lroundf((at->bed + WATER_METERS) * (float)TERRAIN_HEIGHT_UNITS_PER_METER);
+		int middle_x = (int)SDL_floorf(at->x / cell_meters + 0.5f);
+		int middle_z = (int)SDL_floorf(at->z / cell_meters + 0.5f);
+
+		// (a slice across the river, no circle: on a fall the higher bed's
+		// water would lie deep over the lower)
+		for (int j = SDL_max(middle_z - reach, 0); j <= SDL_min(middle_z + reach, size - 1); j++)
+		{
+			for (int i = SDL_max(middle_x - reach, 0); i <= SDL_min(middle_x + reach, size - 1); i++)
+			{
+				float off_x = (float)i * cell_meters - at->x;
+				float off_z = (float)j * cell_meters - at->z;
+				float side = off_x * at->across_x + off_z * at->across_z;
+				float along = off_z * at->across_x - off_x * at->across_z;
+				int more = level - terrain->heights[j * size + i] - water->depth[j * size + i];
+
+				if (SDL_fabsf(along) > 0.75f || more <= 0 || SDL_fabsf(side) > at->bed_half + 5.0f)
+				{
+					continue;
+				}
+				water_add_units(water, i, j, more);
+				units += more;
+			}
+		}
+	}
+	result->water_cubic_meters = (float)((double)units / (double)TERRAIN_HEIGHT_UNITS_PER_METER) * cell_meters * cell_meters;
+	result->spring = water_toggle_spring(water, river->points[SDL_min(3, river->count - 1)].x, river->points[SDL_min(3, river->count - 1)].z);
+}
+
 // The cliffs are no nature: nothing runs through them
 static void mark_cliffs(place_t *place)
 {
@@ -848,7 +1226,23 @@ static void mark_cliffs(place_t *place)
 	}
 }
 
-bool place_river(objects_t *objects, terrain_t *terrain, const water_t *water, float from_x, float from_z, const char *bridge_type,
+// The trees that are left (4): no willow in their crowns
+static void mark_trees(place_t *place)
+{
+	const objects_t *objects = place->objects;
+
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		const object_instance_t *instance = &objects->instances[i];
+
+		if (place->tree_category >= 0 && objects->types.types[instance->type].category == place->tree_category)
+		{
+			place_mark_taken(place, instance->x, instance->z, 3.0f, 4);
+		}
+	}
+}
+
+bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float from_x, float from_z, const char *bridge_type,
 	place_river_result_t *result)
 {
 	river_t river;
@@ -907,6 +1301,10 @@ bool place_river(objects_t *objects, terrain_t *terrain, const water_t *water, f
 			{
 				add_bridge(&river, result);
 			}
+			mark_trees(&river.place);
+			result->dressed = dress_banks(&river);
+			objects_sort(objects);
+			fill_river(&river, water, result);
 		}
 	}
 	SDL_free(cells);

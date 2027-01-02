@@ -34,6 +34,9 @@
 #define PLAIN_METERS 36.0f
 #define PLAIN_MOST 0.2f
 
+// (object_instance_t's flatten 1, objects_update_rotation)
+#define FLATTEN_RADIANS 1.4f
+
 #define CLIFF_KINDS 6
 #define OUTCROP_KINDS 4
 #define KINDS (CLIFF_KINDS + OUTCROP_KINDS)

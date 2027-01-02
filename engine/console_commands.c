@@ -726,8 +726,8 @@ static void populate_command(potop_t *potop, const char *what)
 	}
 }
 
-// A river's bed from where the middle of the screen looks, and its bridge
-static void river_command(potop_t *potop, const char *bridge)
+// A stream's bed from where the middle of the screen looks, and its bridge
+static void stream_command(potop_t *potop, const char *bridge)
 {
 	static const char *const end_names[] = { "water", "the map's edge", "the lowest ground it got to" };
 	const char *type = bridge[0] == '\0' || SDL_strcmp(bridge, "stone") == 0 ? "bridge_stone_10" : SDL_strcmp(bridge, "timber") == 0 ? "bridge_timber_10" : NULL;
@@ -737,44 +737,45 @@ static void river_command(potop_t *potop, const char *bridge)
 
 	if (type == NULL && SDL_strcmp(bridge, "none") != 0)
 	{
-		SDL_Log("river [stone | timber | none] (its bridge; none said: stone)");
+		SDL_Log("stream [stone | timber | none] (its bridge; none said: stone)");
 		return;
 	}
 	if (potop->world.terrain.baked)
 	{
-		SDL_Log("river: not on a baked map");
+		SDL_Log("stream: not on a baked map");
 		return;
 	}
 	if (!looked_at(potop, at))
 	{
-		SDL_Log("river: look at the ground where it should begin");
+		SDL_Log("stream: look at the ground where it should begin");
 		return;
 	}
 	if (!world_place_river(&potop->world, at[0], at[2], type, &river))
 	{
-		SDL_Log("river: out of memory");
+		SDL_Log("stream: out of memory");
 		return;
 	}
 	if (!river.found)
 	{
-		SDL_Log("river: no way down from there (shut in by hills, houses or roads, or too short)");
+		SDL_Log("stream: no way down from there (shut in by hills, houses or roads, or too short)");
 		return;
 	}
-	SDL_Log("river: %.0f m from %.0f %.0f to %s at %.0f %.0f, %.1f m down, cut %.1f m at the deepest, %d plants and stones out of it (%llu ms)",
+	SDL_Log("stream: %.0f m from %.0f %.0f to %s at %.0f %.0f, %.1f m down, cut %.1f m at the deepest, %d plants and stones out of it (%llu ms)",
 		(double)river.length_meters, (double)river.start[0], (double)river.start[1], end_names[river.end], (double)river.finish[0], (double)river.finish[1],
 		(double)river.drop_meters, (double)river.deepest_cut, river.removed, (unsigned long long)(SDL_GetTicks() - start));
-	SDL_Log("river: a spring goes at its upper end, goto %.0f %.0f", (double)river.start[0], (double)river.start[1]);
+	SDL_Log("stream: %d stones and plants along it, %.0f m3 of water in it; %s at its upper end, goto %.0f %.0f", river.dressed,
+		(double)river.water_cubic_meters, river.spring ? "a spring" : "no spring (too many, or one was there)", (double)river.start[0], (double)river.start[1]);
 	if (river.bridge)
 	{
-		SDL_Log("river: the bridge, goto %.0f %.0f", (double)river.bridge_at[0], (double)river.bridge_at[1]);
+		SDL_Log("stream: the bridge, goto %.0f %.0f", (double)river.bridge_at[0], (double)river.bridge_at[1]);
 	}
 	else if (river.bridge_type_missing)
 	{
-		SDL_Log("river: no bridge: no %s in objects.ini, or no model of it", type);
+		SDL_Log("stream: no bridge: no %s in objects.ini, or no model of it", type);
 	}
 	else if (type != NULL)
 	{
-		SDL_Log("river: no bridge: no stretch straight and level enough");
+		SDL_Log("stream: no bridge: no stretch straight and level enough");
 	}
 }
 
@@ -2593,9 +2594,9 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		potop->world.objects.far_shadow_tell = true;
 		SDL_Log("The far shadow map's draws: told when it is next begun (render.far_shadow_draw_seconds above 0)");
 	}
-	else if (SDL_strcmp(command, "river") == 0)
+	else if (SDL_strcmp(command, "stream") == 0)
 	{
-		river_command(potop, has_first ? first : "");
+		stream_command(potop, has_first ? first : "");
 	}
 	else if (SDL_strcmp(command, "road") == 0)
 	{

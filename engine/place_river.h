@@ -3,7 +3,8 @@
 // houses, roads and cliffs; then the ground is cut along it, winding, its
 // outer banks steep and its inner ones shallow, sand on the bed, and a
 // bridge is set across a straight stretch of it. The bed never climbs, so
-// water runs all the way. No water is put in.
+// water runs all the way. Stones and plants along its banks, water in it and
+// a spring at its upper end.
 
 #ifndef PLACE_RIVER_H
 #define PLACE_RIVER_H
@@ -33,12 +34,15 @@ typedef struct
 	float bridge_at[2];            // the bridge's middle
 	float drop_meters;             // from the first of the bed to the last
 	float deepest_cut;             // (meters)
+	int dressed;                   // stones and plants put along its banks
+	float water_cubic_meters;
+	bool spring;                   // one was put at its upper end
 	int removed;                   // plants and stones that were in it
 } place_river_result_t;
 
 // bridge_type: an object type's name (bridge_stone_10), NULL: none. False:
 // no memory
-bool place_river(objects_t *objects, terrain_t *terrain, const water_t *water, float from_x, float from_z, const char *bridge_type,
+bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float from_x, float from_z, const char *bridge_type,
 	place_river_result_t *result);
 
 #endif

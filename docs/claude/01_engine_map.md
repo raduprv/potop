@@ -1613,7 +1613,7 @@ clearings, single trees in the open, willows by the water, palms on sand, a few 
 dead wood in the woods alone. tree_kinds is the table of who grows where: a
 new tree has to be put there (the console names those that are not). place_map.c/.h: what all the pieces share.
 
-Console `river [stone | timber | none]` (world_place_river, place_river.c), a
+Console `stream [stone | timber | none]` (world_place_river, place_river.c), a
 trial, no piece of populate yet: a river's bed from where the screen's middle
 looks. find_way: the cheapest way over the coarse field (Dijkstra) that never
 climbs, cuts at most 11 m, keeps to valleys, round what is built and the
@@ -1621,7 +1621,10 @@ cliffs, to water, the map's edge or the lowest ground; make_line: smoothed,
 winding; make_bed: never climbs (between a line that cuts every rise and one
 that fills every dip); find_bridge: a straight level stretch, the ground
 brought to one level at both ends; carve: outer banks steep, inner shallow,
-sand on the bed. Run after the trees and rocks: it clears what is in its way.
+sand on the bed (smooth_cells rounds the 1 m steps); dress_banks: stones, reeds,
+weeds, willows by where the ground meets the water's level; fill_river: 0.6 m of
+water and a spring. Run after the trees and rocks (it clears what is in its
+way), with --no-erosion, then bake. `river` is kept for a wide one.
 
 Console `populate rocks` (world_place_rocks, place_rocks, same file), after
 both: the other 36 kinds (rock_kinds: name and sort), the old ones away
