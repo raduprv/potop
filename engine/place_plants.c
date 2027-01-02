@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include "place_map.h"
+#include "scatter_test.h"
 
 // --- What may be changed to have it otherwise -----------------------------------
 
@@ -517,6 +518,11 @@ static place_sort_t sort_at(const low_t *low, float x, float z)
 	case SOIL_ARID:
 		return PLACE_ARID;
 	case SOIL_CLAY:
+		// (the dry grass the ground grows there itself: as its border)
+		if (scatter_test_steppe(x, z) > 0.4f)
+		{
+			return PLACE_CLAY_EDGE;
+		}
 		for (int k = 0; k < 8; k++)
 		{
 			float angle = (float)k * SDL_PI_F / 4.0f;

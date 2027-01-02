@@ -20,6 +20,10 @@
 // grass's own (turf) over it (terrain.frag's scatter_soil): where they are is one function of the place
 // (scatter_turf, terrain_materials.glsl's and scatter_test.c's turf_at),
 // read by the ground and by the placing both, so the tufts stand on them.
+//
+// The cracked clay has patches of the dry look's grass, on any map (kinds of
+// their own, KIND_STEPPE_*): where, scatter_steppe tells (scatter_test_steppe
+// here), and the ground under them turns from clay to earth and straw turf.
 
 #ifndef SCATTER_TEST_H
 #define SCATTER_TEST_H
@@ -54,6 +58,10 @@ scatter_look_t scatter_test_look(const char *name);
 // How much turf a look's ground has there (0..1): terrain_materials.glsl's
 // scatter_turf
 float scatter_test_turf(scatter_look_t look, float x, float z);
+
+// How much of dry grass the cracked clay has there (0..1), in patches:
+// terrain_materials.glsl's scatter_steppe
+float scatter_test_steppe(float x, float z);
 
 typedef struct scatter_tile_t scatter_tile_t;
 

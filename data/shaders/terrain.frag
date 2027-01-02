@@ -578,7 +578,7 @@ float meadow_grain(vec2 world_xz, float meters, float pixel_meters)
 // color alone shows. Only one of the two is read where only one shows.
 // Returns color (sRGB) and roughness, as sample_material; earth_out: the
 // bare earth's color, linear
-vec4 scatter_soil(vec3 position, vec3 normal, vec3 projection_weights, float variant_noise, float detail_weight, float wet, float turf, float far,
+vec4 scatter_soil(vec3 position, vec3 normal, vec3 projection_weights, float variant_noise, float detail_weight, float wet, float turf, float far, bool dry,
 	out vec3 earth_out, out vec3 world_normal_out)
 {
 	// (over this the turf covers it, blades there or not)
@@ -605,7 +605,7 @@ vec4 scatter_soil(vec3 position, vec3 normal, vec3 projection_weights, float var
 	float shown = smoothstep(0.22, 0.62, turf * 0.95 + 0.30 * blade * smoothstep(0.0, 0.25, turf));
 
 	// (an arid land's: its blades straw)
-	if (scatter_ground.x > 1.5)
+	if (dry)
 	{
 		grown.rgb *= mix(vec3(1.0), vec3(1.30, 1.06, 1.12), blade);
 	}
@@ -619,17 +619,17 @@ vec4 scatter_soil(vec3 position, vec3 normal, vec3 projection_weights, float var
 // patches smaller and paler, hidden behind the grass before them the more
 // the flatter they are seen; tufts, clumps and stands of them light and
 // dark; lit as the tufts are, mostly from above, not by the slope they
-// stand on, a little uneven. turf: scatter_turf there; earth: the bare
-// ground's color
-void scatter_meadow(vec3 position, float view_distance, vec3 normal, float turf, bool dry, vec3 earth, float pixel_meters, bool plain,
+// stand on, a little uneven. turf: scatter_turf there; dry: 1 straw,
+// 0 green; earth: the bare ground's color
+void scatter_meadow(vec3 position, float view_distance, vec3 normal, float turf, float dry, vec3 earth, float pixel_meters, bool plain,
 	out vec3 color_out, out vec3 normal_out)
 {
-	vec3 blades = dry ? vec3(0.164, 0.149, 0.047) : vec3(0.088, 0.135, 0.023);
-	vec3 pale = dry ? vec3(0.30, 0.25, 0.115) : vec3(0.165, 0.185, 0.05);
+	vec3 blades = mix(vec3(0.088, 0.135, 0.023), vec3(0.164, 0.149, 0.047), dry);
+	vec3 pale = mix(vec3(0.165, 0.185, 0.05), vec3(0.30, 0.25, 0.115), dry);
 	vec3 deep = blades * vec3(0.55, 0.62, 0.6);
 	// How steeply the eye looks onto the ground there (1: straight onto it)
 	float onto = abs(dot(normal, (eye_position - position) / max(view_distance, 1e-3)));
-	float bare = (1.0 - turf) * (dry ? 0.35 + 0.55 * onto : 0.1 + 0.6 * onto);
+	float bare = (1.0 - turf) * mix(0.1 + 0.6 * onto, 0.35 + 0.55 * onto, dry);
 	float tufts = 0.0;
 	float clumps = 0.0;
 	vec2 lean = vec2(0.0);
@@ -967,9 +967,20 @@ void main()
 	float scatter_far = 0.0;
 	vec3 scatter_earth = vec3(0.0);
 
-	if (scatter_ground.x > 0.5 && (chosen[0] == MATERIAL_GRASS || chosen[1] == MATERIAL_GRASS || chosen[2] == MATERIAL_GRASS))
+	// The dry grass on the clay (scatter_test.h's steppe): how much there, its
+	// turf, how much of the ground is that
+	float steppe = 0.0;
+	float steppe_turfed = 0.0;
+	float steppe_shown = 0.0;
+	bool clay_there = chosen[0] == MATERIAL_CLAY || chosen[1] == MATERIAL_CLAY || chosen[2] == MATERIAL_CLAY;
+
+	if (scatter_ground.x > 0.5 && (clay_there || chosen[0] == MATERIAL_GRASS || chosen[1] == MATERIAL_GRASS || chosen[2] == MATERIAL_GRASS))
 	{
-		scatter_turfed = scatter_turf(world_position.xz, scatter_ground.x);
+		float turf_noise = scatter_turf_noise(world_position.xz);
+
+		scatter_turfed = scatter_turf(turf_noise, scatter_ground.x > 1.5);
+		steppe_turfed = scatter_turf(turf_noise, true);
+		steppe = clay_there ? scatter_steppe(world_position.xz) : 0.0;
 		// (where the tufts give out, and the ground alone is the meadow)
 		scatter_far = smoothstep(30.0, 90.0, view_distance);
 	}
@@ -990,15 +1001,37 @@ void main()
 				rock_shift = strata_shift(world_position);
 				rock_amount = contribution;
 			}
-			// (the trial scatter's ground: earth, and turf where its tufts stand)
-			if (scatter_ground.x > 0.5 && chosen[k] == MATERIAL_GRASS)
+			// (the trial scatter's ground: earth, and turf where its tufts
+			// stand; on the clay where its dry grass grows, paler. One call
+			// for both, and one for all the rest: each one more made the
+			// shader's compiling take gigabytes)
+			bool meadow = scatter_ground.x > 0.5 && chosen[k] == MATERIAL_GRASS;
+			bool on_clay = steppe > 0.0 && chosen[k] == MATERIAL_CLAY;
+
+			if (meadow || on_clay)
 			{
-				samples[k] = scatter_soil(world_position, normal, projection_weights, variant_noise, detail_weight, wet_show, scatter_turfed, scatter_far,
-					scatter_earth, sample_normals[k]);
+				vec3 earth;
+
+				samples[k] = scatter_soil(world_position, normal, projection_weights, variant_noise, detail_weight, wet_show,
+					on_clay ? steppe_turfed : scatter_turfed, scatter_far, on_clay || scatter_ground.x > 1.5, earth, sample_normals[k]);
+				if (on_clay)
+				{
+					samples[k].rgb = mix(samples[k].rgb, macro_averages[MATERIAL_CLAY].rgb, 0.35 * (1.0 - 0.7 * steppe_turfed));
+					earth = mix(earth, color_to_light(macro_averages[MATERIAL_CLAY].rgb), 0.35);
+					steppe_shown = steppe * contribution;
+				}
+				// (its color by its share: divided by all of it below)
+				scatter_earth += earth * (on_clay ? steppe_shown : contribution);
 			}
-			else
-			samples[k] = sample_material(chosen[k], world_position, normal, rock ? rock_weights : projection_weights,
-				variant_noise, detail_weight, rock ? rock_shift : 0.0, wet_show, sample_normals[k]);
+			if (!meadow && !(on_clay && steppe > 0.999))
+			{
+				vec3 plain_normal;
+				vec4 plain = sample_material(chosen[k], world_position, normal, rock ? rock_weights : projection_weights,
+					variant_noise, detail_weight, rock ? rock_shift : 0.0, wet_show, plain_normal);
+
+				samples[k] = on_clay ? mix(plain, samples[k], steppe) : plain;
+				sample_normals[k] = on_clay ? normalize(mix(plain_normal, sample_normals[k], steppe)) : plain_normal;
+			}
 		}
 		albedo += color_to_light(samples[k].rgb) * contribution;
 		roughness += samples[k].a * contribution;
@@ -1023,10 +1056,11 @@ void main()
 	}
 
 	// The trial scatter's ground (scatter_soil above): in the shade of its
-	// tufts, and past them the meadow's own color
+	// tufts, and past them the meadow's own color. The clay's dry grass by
+	// its share of the two
 	if (scatter_ground.x > 0.5)
 	{
-		float grassy = 0.0;
+		float grassy = steppe_shown;
 
 		for (int k = 0; k < 3; k++)
 		{
@@ -1035,16 +1069,18 @@ void main()
 		if (grassy > 0.001 && !ground_hidden)
 		{
 			float shown = clamp(grassy / max(total, 1e-4), 0.0, 1.0);
+			float on_clay = steppe_shown / grassy;
+			float turfed = mix(scatter_turfed, steppe_turfed, on_clay);
 			// (they cast none)
-			vec3 near_color = albedo * (1.0 - 0.30 * scatter_turfed);
+			vec3 near_color = albedo * (1.0 - 0.30 * turfed);
 
 			if (scatter_far > 0.0)
 			{
 				vec3 far_color;
 				vec3 far_normal;
 
-				scatter_meadow(world_position, view_distance, normal, scatter_turfed, scatter_ground.x > 1.5, scatter_earth, pixel_meters, in_mirror,
-					far_color, far_normal);
+				scatter_meadow(world_position, view_distance, normal, turfed, scatter_ground.x > 1.5 ? 1.0 : on_clay, scatter_earth / grassy, pixel_meters,
+					in_mirror, far_color, far_normal);
 				near_color = mix(near_color, far_color, scatter_far);
 				shading_normal = normalize(mix(shading_normal, far_normal, scatter_far * shown));
 				// (blades: no sheen as of a smooth ground)

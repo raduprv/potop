@@ -38,7 +38,7 @@ layout(local_size_x = 64) in;
 // A clump's blades wider than its shape has them
 #define CLUMP_WIDER 2.2
 // The shapes of a kind (the arid ground's clumps are the kind after the
-// meadow's)
+// meadow's, the clay's dry grass's the one after that)
 #define SHAPES_PER_KIND 6u
 #define ARID_NEARER 0.4
 
@@ -85,9 +85,8 @@ float value_noise(vec2 position)
 
 // The ground's color under a clump over the blades' own: its stands paler
 // and deeper (terrain.frag's scatter_meadow, its two broadest sizes)
-vec3 clump_tint(vec2 world_xz)
+vec3 clump_tint(vec2 world_xz, bool dry)
 {
-	bool dry = clumps.w > 0.5;
 	float stands = value_noise(world_xz / 7.0 + 7.0 * 7.3) - 0.5;
 	float broad = value_noise(world_xz / 38.0 + 3.7) - 0.5;
 	vec3 color = vec3(1.0 + 0.5 * stands);
@@ -136,7 +135,8 @@ void main()
 	uint shape = tuft.w >> 24u;
 	bool clump = shape >= uint(control.y);
 	// (an arid ground's: not one goes before the reach, so none grows wider)
-	bool arid = shape >= uint(control.w) && (!clump || shape >= uint(control.y) + SHAPES_PER_KIND);
+	bool steppe_clump = shape >= uint(control.y) + 2u * SHAPES_PER_KIND;
+	bool arid = shape >= uint(control.w) && (!clump || (shape >= uint(control.y) + SHAPES_PER_KIND && !steppe_clump));
 	float thinned = clump ? 1.0 : min(eye.w / max(level_away, 0.01), reach.z);
 	float kept = clump ? smoothstep(clumps.x, reach.y, level_away) * (1.0 - smoothstep(clumps.y, clumps.z, level_away))
 		: thinned * (1.0 - smoothstep(reach.x, reach.y, level_away));
@@ -198,5 +198,5 @@ void main()
 	shown[place + 2u] = tuft.z;
 	shown[place + 3u] = packUnorm4x8(vec4(bytes.y, size / (LEAST_SIZE + SIZE_RANGE), clamp(((clump ? CLUMP_WIDER : (arid ? 1.0 : reach.z / thinned)) - 1.0) / (MOST_WIDER - 1.0), 0.0, 1.0), own));
 	shown[place + 4u] = packUnorm4x8(vec4(sun, sky, clamp(rise * 0.25 + 0.5, 0.0, 1.0)));
-	shown[place + 5u] = packUnorm4x8(vec4(clump && !arid ? clump_tint(foot.xz) * 0.5 : vec3(0.5), 0.0));
+	shown[place + 5u] = packUnorm4x8(vec4(clump && !arid ? clump_tint(foot.xz, steppe_clump || clumps.w > 0.5) * 0.5 : vec3(0.5), 0.0));
 }

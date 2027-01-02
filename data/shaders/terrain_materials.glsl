@@ -30,14 +30,30 @@ vec2 soil_warped_position(vec2 grid_position, float blend_cells)
 
 // How much turf the trial scatter's ground has there (0..1): patches over
 // some meters, their sides ragged. The tufts are placed by the same
-// (scatter_test.c's turf_at). look: scatter_ground's x
-float scatter_turf(vec2 world_xz, float look)
+// (scatter_test.c's scatter_test_turf)
+float scatter_turf_noise(vec2 world_xz)
 {
 	float broad = value_noise(world_xz * 0.28 + vec2(31.0, 11.0));
 	float middling = value_noise(world_xz * 0.95 + vec2(5.0, 71.0));
 	float fine = value_noise(world_xz * 3.1 + vec2(0.0, 9.0));
 
-	return smoothstep(look > 1.5 ? 0.36 : 0.24, look > 1.5 ? 0.66 : 0.48, broad * 0.55 + middling * 0.30 + fine * 0.15);
+	return broad * 0.55 + middling * 0.30 + fine * 0.15;
+}
+
+float scatter_turf(float noise, bool dry)
+{
+	return dry ? smoothstep(0.36, 0.66, noise) : smoothstep(0.24, 0.48, noise);
+}
+
+// How much of dry grass the cracked clay has there (0..1), in patches over
+// tens of meters (scatter_test.c's scatter_test_steppe)
+float scatter_steppe(vec2 world_xz)
+{
+	float wide = value_noise(world_xz * 0.021 + vec2(13.0, 47.0));
+	float middling = value_noise(world_xz * 0.105 + vec2(71.0, 3.0));
+	float fine = value_noise(world_xz * 0.52 + vec2(23.0, 37.0));
+
+	return smoothstep(0.38, 0.52, wide * 0.58 + middling * 0.27 + fine * 0.15);
 }
 
 // --- Roads (roads.h) --------------------------------------------------------
