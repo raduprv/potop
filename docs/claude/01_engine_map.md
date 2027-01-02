@@ -1601,7 +1601,8 @@ table, console_commands.c: a new piece is a line there).
 
 Console `populate trees` (world_place_trees, place_trees.c), before the
 rocks: every tree and dead wood of no layout away, then whole woods: a noise
-cut so that half of the map is over it (earth and clay) (lay_out), each coarse cell's land
+cut so that 0.65 of the map, or 0.82 of where trees can
+grow, is over it (earth and clay) (lay_out), each coarse cell's land
 by how high it is among all that is no mountain and how near a mountain's
 foot (level): the lowest 48% of the woods oaks, lindens, chestnuts.., 24%
 beeches, the rest spruces; all well mixed (pick_kind: no two of a

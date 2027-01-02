@@ -10,8 +10,8 @@
 
 // So much of the map is woods (0..1), but no more than so much of where they
 // could be
-#define WOODS_SHARE 0.5f
-#define WOODS_SHARE_MOST 0.75f
+#define WOODS_SHARE 0.65f
+#define WOODS_SHARE_MOST 0.82f
 // How wide the woods and the open land between them go, and the wandering
 // of their edges
 #define WOODS_WIDE_METERS 420.0f
@@ -58,10 +58,15 @@
 #define TRUNK_METERS 0.45f
 // How many tries a coarse cell gets (4 x 4 m)
 #define WOODS_TRIES 3
-// In the open: a cell's chance of a tree alone, of a small group of birches
-#define ALONE_CHANCE 0.0025f
-#define GROUP_CHANCE 0.0005f
-#define ALONE_ROOM_METERS 14.0f
+// In the open, which is not to lie bare (villages and fields come before the
+// trees and take their room from all this): a cell's chance of a tree alone,
+// of a grove of so many, so wide
+#define ALONE_CHANCE 0.007f
+#define GROUP_CHANCE 0.003f
+#define GROUP_LEAST 3
+#define GROUP_MOST 9
+#define GROUP_METERS 14.0f
+#define ALONE_ROOM_METERS 9.0f
 // Palms on the sand, in patches; dwarf pines and junipers under the mountains
 #define PALM_CHANCE 0.03f
 #define BRUSH_CHANCE 0.05f
@@ -615,10 +620,23 @@ static void grow_alone(woods_t *woods, int cell, place_trees_result_t *result)
 		result->alone += add_tree(woods, kind_of_sort(woods, sort, random_range(random, 0.0f, 1.0f)), x, z, random_range(random, 0.75f, 1.0f), 1.0f) ? 1 : 0;
 		return;
 	}
-	for (int n = (int)random_range(random, 3.0f, 7.9f); n > 0; n--)
 	{
-		result->edge += add_tree(woods, kind_of_sort(woods, TREES_EDGE, random_range(random, 0.0f, 0.7f)), x + random_range(random, -9.0f, 9.0f),
-			z + random_range(random, -9.0f, 9.0f), random_range(random, 0.2f, 0.9f), CROWN_ROOM) ? 1 : 0;
+		tree_sort_t sort = woods->level[cell] > woods->spruce_from ? TREES_SPRUCE : TREES_LOW;
+
+		for (int n = (int)random_range(random, (float)GROUP_LEAST, (float)GROUP_MOST + 0.9f); n > 0; n--)
+		{
+			float turn = random_range(random, 0.0f, 2.0f * SDL_PI_F);
+			float out = GROUP_METERS * SDL_sqrtf(random_range(random, 0.0f, 1.0f));
+			float at_x = x + out * SDL_cosf(turn);
+			float at_z = z + out * SDL_sinf(turn);
+
+			// (the smaller the farther out)
+			if (fertile(place, at_x, at_z) && slope_at(place, at_x, at_z) < 0.4f)
+			{
+				result->groves += add_tree(woods, pick_kind(woods, random_range(random, 0.0f, 1.0f) < 0.35f ? TREES_EDGE : sort, at_x, at_z), at_x, at_z,
+					1.0f - 0.8f * out / GROUP_METERS * random_range(random, 0.4f, 1.0f), CROWN_ROOM) ? 1 : 0;
+			}
+		}
 	}
 }
 

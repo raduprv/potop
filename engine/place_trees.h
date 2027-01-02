@@ -1,6 +1,6 @@
 // The woods: the new populator's trees (the console's populate trees). Every
 // tree and piece of dead wood on the map is taken away first; then woods are
-// laid out (half of the map: whole woods with edges and clearings, open
+// laid out (over half of the map: whole woods with edges and clearings, open
 // land between them), well mixed, most of the kinds that belong there:
 // willows and poplars by the water, oaks and hornbeams low, beeches higher,
 // spruces under the mountains, palms on sand. Birches and cherries at the
@@ -26,6 +26,7 @@ typedef struct
 	int spruce;
 	int edge;                      // birches, cherries
 	int alone;
+	int groves;                    // in small groups in the open
 	int palms;
 	int brush;                     // dwarf pines, junipers
 	int dead_wood;
