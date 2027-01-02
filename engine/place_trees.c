@@ -21,7 +21,7 @@
 #define CLEARING_METERS 48.0f
 #define CLEARINGS 0.62f
 // A stand: about so wide, one or two kinds most of it
-#define STAND_METERS 180.0f
+#define STAND_METERS 120.0f
 #define STAND_FIRST 0.62f
 #define STAND_SECOND 0.25f
 // Trees grow in no steeper ground (meters a meter), nor where it falls so
@@ -30,10 +30,12 @@
 #define HEIGHTS_METERS 120.0f
 #define TREE_FALL_MOST 42.0f
 #define SPRUCE_FALL_MOST 60.0f
-// Kinds by how high the land is: 0 the lowest of the map's open land, 1 the
-// highest, more near a mountain's foot
-#define BEECH_FROM 0.58f
-#define SPRUCE_FROM 0.86f
+// Kinds by how high the land is (0 the lowest of the map's open land, 1 the
+// highest, more near a mountain's foot): this share of the woods, the
+// lowest, are oaks, lindens, chestnuts.., the next beeches, the rest
+// spruces, whatever the map is like
+#define LOW_SHARE 0.48f
+#define BEECH_SHARE 0.24f
 #define FOOT_COUNTS 0.35f
 #define FOOT_METERS 200.0f
 // By the water
@@ -47,8 +49,8 @@
 // How many tries a coarse cell gets (4 x 4 m)
 #define WOODS_TRIES 3
 // In the open: a cell's chance of a tree alone, of a small group of birches
-#define ALONE_CHANCE 0.0009f
-#define GROUP_CHANCE 0.0003f
+#define ALONE_CHANCE 0.0025f
+#define GROUP_CHANCE 0.0005f
 #define ALONE_ROOM_METERS 14.0f
 // Palms on the sand, in patches; dwarf pines and junipers under the mountains
 #define PALM_CHANCE 0.03f
@@ -71,22 +73,24 @@ typedef enum
 } tree_sort_t;
 
 // What grows where, and how likely it is to be a stand's own kind there
-#define TREE_KINDS 36
+#define TREE_KINDS 42
 static const struct
 {
 	const char *name;
 	tree_sort_t sort;
 	float weight;
 } tree_kinds[TREE_KINDS] = {
-	{ "weeping_willow", TREES_WATER, 4.0f }, { "poplar", TREES_WATER, 3.0f }, { "bald_cypress", TREES_WATER, 1.0f },
-	{ "oak", TREES_LOW, 4.0f }, { "hornbeam", TREES_LOW, 3.0f }, { "linden", TREES_LOW, 3.0f }, { "maple", TREES_LOW, 2.0f },
-	{ "chestnut", TREES_LOW, 1.0f },
+	{ "weeping_willow", TREES_WATER, 4.0f }, { "poplar", TREES_WATER, 3.0f }, { "bald_cypress", TREES_WATER, 2.5f },
+	{ "oak", TREES_LOW, 3.0f }, { "hornbeam", TREES_LOW, 2.5f }, { "linden", TREES_LOW, 3.0f }, { "maple", TREES_LOW, 2.5f },
+	{ "chestnut", TREES_LOW, 3.0f }, { "poplar", TREES_LOW, 2.0f },
+	{ "chestnut", TREES_BEECH, 1.0f }, { "linden", TREES_BEECH, 1.0f },
 	{ "beech", TREES_BEECH, 5.0f }, { "hornbeam", TREES_BEECH, 1.0f }, { "maple", TREES_BEECH, 1.0f }, { "norway_spruce", TREES_BEECH, 1.0f },
 	{ "spruce_1", TREES_BEECH, 0.5f }, { "birch_silver", TREES_BEECH, 1.0f }, { "thuja_1", TREES_BEECH, 0.5f }, { "thuja_2", TREES_BEECH, 0.5f },
 	{ "spruce_1", TREES_SPRUCE, 3.0f }, { "spruce_2", TREES_SPRUCE, 3.0f }, { "norway_spruce", TREES_SPRUCE, 3.0f },
-	{ "norway_spruce2", TREES_SPRUCE, 3.0f }, { "mountain_pine", TREES_SPRUCE, 1.0f },
+	{ "norway_spruce2", TREES_SPRUCE, 3.0f }, { "mountain_pine", TREES_SPRUCE, 0.3f },
 	{ "thuja_1", TREES_SPRUCE, 1.5f }, { "thuja_2", TREES_SPRUCE, 1.5f }, { "scots_pine", TREES_SPRUCE, 3.0f },
-	{ "birch_silver", TREES_EDGE, 5.0f }, { "cherry_leaves_flower", TREES_EDGE, 1.0f }, { "cherry_tree_flower", TREES_EDGE, 1.0f },
+	{ "birch_silver", TREES_EDGE, 4.0f }, { "poplar", TREES_EDGE, 2.0f }, { "linden", TREES_EDGE, 1.0f }, { "maple", TREES_EDGE, 1.0f },
+	 { "cherry_leaves_flower", TREES_EDGE, 1.0f }, { "cherry_tree_flower", TREES_EDGE, 1.0f },
 	{ "scots_pine", TREES_EDGE, 1.0f },
 	{ "date_palm", TREES_PALMS, 1.0f }, { "date_palm_dry", TREES_PALMS, 1.0f }, { "date_palm_dry2", TREES_PALMS, 1.0f },
 	{ "date_palm_clump", TREES_PALMS, 1.0f }, { "date_palm_young", TREES_PALMS, 1.0f },
@@ -117,6 +121,8 @@ typedef struct
 	float widest_foot;
 	float *woods;                  // per coarse cell: how far into a wood (over 0; its edge 0; below: open land)
 	float *level;                  // per coarse cell: how high the land is, 0..1 and more
+	float beech_from;              // the levels where the kinds change
+	float spruce_from;
 	float *fall;                   // per coarse cell: how far the ground falls round about (meters)
 	bool no_memory;
 } woods_t;
@@ -325,7 +331,7 @@ static bool lay_out(woods_t *woods, place_trees_result_t *result)
 		woods->level[cell] = (float)low / (float)SDL_max(open, 1);
 		woods->woods[cell] = 0.65f * noise_simplex(&place->noise, x / WOODS_WIDE_METERS, z / WOODS_WIDE_METERS)
 			+ 0.22f * noise_simplex(&place->noise, x / WOODS_EDGE_METERS + 50.0f, z / WOODS_EDGE_METERS)
-			+ 0.07f * noise_simplex(&place->noise, x / 30.0f - 20.0f, z / 30.0f) + 0.25f * foot + 0.12f * (woods->level[cell] - 0.5f);
+			+ 0.07f * noise_simplex(&place->noise, x / 30.0f - 20.0f, z / 30.0f) + 0.08f * foot;
 		// (the noise: no border runs along a height's line)
 		woods->level[cell] += FOOT_COUNTS * foot + 0.1f * noise_simplex(&place->noise, x / 90.0f, z / 90.0f + 30.0f);
 	}
@@ -345,10 +351,22 @@ static bool lay_out(woods_t *woods, place_trees_result_t *result)
 	wanted = SDL_min((int)(WOODS_SHARE * (float)cells), (int)(WOODS_SHARE_MOST * (float)open));
 	edge = wanted > 0 ? sorted[open - wanted] : 1e9f;
 	result->share = (float)wanted / (float)cells;
+	open = 0;
 	for (int cell = 0; cell < cells; cell++)
 	{
+		float x = ((float)(cell % size) + 0.5f) * FIELD_CELL_METERS;
+		float z = ((float)(cell / size) + 0.5f) * FIELD_CELL_METERS;
+
 		woods->woods[cell] -= edge;
+		if (woods->woods[cell] > 0.0f && woods->fall[cell] < SPRUCE_FALL_MOST && soil_at(place->terrain, x, z) == SOIL_EARTH
+			&& slope_at(place, x, z) < TREE_SLOPE_MOST)
+		{
+			sorted[open++] = woods->level[cell];
+		}
 	}
+	SDL_qsort(sorted, (size_t)open, sizeof(float), compare_floats);
+	woods->beech_from = open > 0 ? sorted[(int)(LOW_SHARE * (float)(open - 1))] : 1e9f;
+	woods->spruce_from = open > 0 ? sorted[(int)((LOW_SHARE + BEECH_SHARE) * (float)(open - 1))] : 1e9f;
 	SDL_free(away);
 	SDL_free(sorted);
 	return true;
@@ -483,7 +501,7 @@ static void grow_woods(woods_t *woods, int cell, place_trees_result_t *result)
 	// (0 at the edge .. 1 well in)
 	float inside = smooth_between(0.0f, 0.14f, woods->woods[cell]);
 	float level = woods->level[cell];
-	tree_sort_t sort = level > SPRUCE_FROM ? TREES_SPRUCE : (level > BEECH_FROM ? TREES_BEECH : TREES_LOW);
+	tree_sort_t sort = level > woods->spruce_from ? TREES_SPRUCE : (level > woods->beech_from ? TREES_BEECH : TREES_LOW);
 	float size;
 
 	if (woods->woods[cell] <= 0.0f || soil_at(place->terrain, x, z) != SOIL_EARTH || slope_at(place, x, z) > TREE_SLOPE_MOST
@@ -523,7 +541,7 @@ static void grow_alone(woods_t *woods, int cell, place_trees_result_t *result)
 	if (chance < ALONE_CHANCE)
 	{
 		// (with all the light to itself: as big as they get)
-		tree_sort_t sort = woods->level[cell] > SPRUCE_FROM ? TREES_SPRUCE : TREES_LOW;
+		tree_sort_t sort = woods->level[cell] > woods->spruce_from ? TREES_SPRUCE : TREES_LOW;
 
 		result->alone += add_tree(woods, kind_of_sort(woods, sort, random_range(random, 0.0f, 1.0f)), x, z, random_range(random, 0.75f, 1.0f), 1.0f) ? 1 : 0;
 		return;
@@ -558,7 +576,7 @@ static void grow_brush(woods_t *woods, int cell, place_trees_result_t *result)
 	float x = place_random_spot(random, cell % place->field_size);
 	float z = place_random_spot(random, cell / place->field_size);
 
-	if (random_range(random, 0.0f, 1.0f) < BRUSH_CHANCE && woods->level[cell] > SPRUCE_FROM && woods->fall[cell] > 0.5f * SPRUCE_FALL_MOST
+	if (random_range(random, 0.0f, 1.0f) < BRUSH_CHANCE && woods->level[cell] > woods->spruce_from && woods->fall[cell] > 0.5f * SPRUCE_FALL_MOST
 		&& woods->fall[cell] < 1.3f * SPRUCE_FALL_MOST && soil_at(place->terrain, x, z) == SOIL_EARTH && slope_at(place, x, z) < 0.75f
 		&& noise_simplex(&place->noise, x / 35.0f - 70.0f, z / 35.0f) > 0.0f)
 	{
@@ -735,6 +753,32 @@ bool place_trees(objects_t *objects, terrain_t *terrain, const water_t *water, p
 			}
 		}
 		objects_sort(objects);
+		// How many of each: one that hardly grows anywhere is seen here
+		{
+			char line[1024] = "";
+
+			for (int k = 0; k < TREE_KINDS; k++)
+			{
+				int many = 0;
+				bool told = woods.types[k] < 0;
+
+				for (int other = 0; other < k; other++)
+				{
+					told = told || woods.types[other] == woods.types[k];
+				}
+				for (int n = 0; n < woods.count && !told; n++)
+				{
+					many += woods.growths[n].scale > 0.0f && woods.growths[n].type == woods.types[k] ? 1 : 0;
+				}
+				if (!told)
+				{
+					size_t length = SDL_strlen(line);
+
+					SDL_snprintf(line + length, sizeof(line) - length, "%s%s %d", length > 0 ? ", " : "", tree_kinds[k].name, many);
+				}
+			}
+			SDL_Log("populate trees: %s", line);
+		}
 	}
 	ok = ok && !woods.no_memory;
 	SDL_free(cells);
