@@ -49,8 +49,10 @@ wheel, workshops).
   Sails are a separate model (windmill_sails.house, mill 2, origin at the
   hub) spun by the engine; objects.ini type `windmill_` next to `windmill`.
 - `watermill` 1, 2, 3; `watermill_stone_height` 2.7, `wheel_radius` 2.1,
-  `wheel_width` 1.0. Undershot wheel, hub at (3.45, 2.22, 0) in model
-  meters, for now in the air (no river). Wheel model watermill_wheel.house.
+  `wheel_width` 1.0. Undershot wheel, hub at (3.45, 2.22 - wheel_drop, 0) in
+  model meters; `wheel_drop` 1.57: the house on a stream's bank (1.7 m over its
+  bed), wheel, race and sluice down in it, the walls on down as a foundation
+  (console `stream mill` sets it so). Wheel model watermill_wheel.house.
 - `workshop` 1..9: smelter, lumber_yard, carpenter, stonecutter,
   quarry_works, charcoal_burner, palisade, watchtower, palisade_gate.
   Built from yard_* helpers (yard_log, yard_log_pile, yard_plank_stack,
@@ -111,7 +113,7 @@ FULL). Use `--detail 1..3` to see each level.
 
 ## Watermill and the river (later)
 
-Discussed, not done: race depth from the river, rpm driven by the flow, a
+Done: it stands by a stream (wheel_drop). Discussed, not done: rpm driven by the flow, a
 flood breaking the wheel. Wet mossy planks texture for the wheel
 (wet_mossy_planks) and log_bark_full were offered as texture prompts for
 Radu to make.

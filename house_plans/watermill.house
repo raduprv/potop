@@ -11,6 +11,7 @@ floor_height = 2.3
 watermill_stone_height = 2.7
 wheel_radius = 2.1
 wheel_width = 1.0
+wheel_drop = 1.57
 roof_pitch = 50
 overhang = 0.35
 roof_thickness = 0.05

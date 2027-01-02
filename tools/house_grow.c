@@ -12588,6 +12588,7 @@ typedef struct
 	float stone_thickness;
 	float wheel_radius;
 	float wheel_half_width;
+	float drop;                                  // how much lower the wheel and its race are than on level ground
 	vec_t hub;                                   // the wheel's middle, on its axle
 	float pier_x0;                               // the pier, out past the wheel
 	float pier_x1;
@@ -12612,8 +12613,9 @@ static watermill_t watermill_of(const house_t *house)
 	mill.wheel_radius = maximum_of(recipe->wheel_radius, 1.0f);
 	mill.wheel_half_width = maximum_of(recipe->wheel_width, 0.4f) * 0.5f;
 	// (the wheel a hand off the wall, its paddles a hand off the ground:
-	// it stands in the air till it has its river)
-	mill.hub = vec(body->half_width + 0.35f + mill.wheel_half_width, mill.wheel_radius + 0.12f, 0.0f);
+	// drop: and so much lower, in a stream beside the house)
+	mill.drop = clamp_float(recipe->wheel_drop, 0.0f, 1.8f);
+	mill.hub = vec(body->half_width + 0.35f + mill.wheel_half_width, mill.wheel_radius + 0.12f - mill.drop, 0.0f);
 	mill.pier_x0 = mill.hub.x + mill.wheel_half_width + 0.3f;
 	mill.pier_x1 = mill.pier_x0 + 0.75f;
 	mill.pier_half_depth = 0.75f;
@@ -13031,6 +13033,15 @@ static void watermill_house(house_t *house, const watermill_t *mill)
 			box(house->builder, HOUSE_MATERIAL_IRON, LEVEL_FULL, &hook, 0.0f, 0, 0.5f, 0.0f, 0.0f);
 		}
 	}
+	// Its walls on down where the bank falls away under them, a little
+	// proud of them: the side on the stream stands in its bed
+	if (mill->drop > 0.0f)
+	{
+		float foot = -mill->drop - 0.7f;
+		frame_t foundation = frame_upright(vec(0.0f, foot * 0.5f, 0.0f), hw + 0.06f, -foot * 0.5f, hd + 0.06f);
+
+		box(house->builder, HOUSE_MATERIAL_BASE, LEVEL_ALL, &foundation, 0.03f, 0, house->base_repeat, 0.21f, 0.4f);
+	}
 	// An old millstone leaning by the door, worn out
 	{
 		vec_t foot = vec(-hw + 0.9f, 0.0f, hd + 0.3f);
@@ -13052,7 +13063,9 @@ static void watermill_pier(house_t *house, const watermill_t *mill)
 	builder_t *builder = house->builder;
 	float top = mill->hub.y - 0.22f;
 	vec_t up = vec(0.0f, 1.0f, 0.0f);
-	frame_t pier = frame_upright(vec((mill->pier_x0 + mill->pier_x1) * 0.5f, (top - 0.25f) * 0.5f, 0.0f), (mill->pier_x1 - mill->pier_x0) * 0.5f, (top + 0.25f) * 0.5f,
+	// (in a stream: on down into its bed)
+	float foot = mill->drop > 0.0f ? -mill->drop - 0.7f : -0.25f;
+	frame_t pier = frame_upright(vec((mill->pier_x0 + mill->pier_x1) * 0.5f, (top + foot) * 0.5f, 0.0f), (mill->pier_x1 - mill->pier_x0) * 0.5f, (top - foot) * 0.5f,
 		mill->pier_half_depth);
 	frame_t cap = frame_upright(vec((mill->pier_x0 + mill->pier_x1) * 0.5f, top - 0.06f, 0.0f), (mill->pier_x1 - mill->pier_x0) * 0.5f + 0.06f, 0.07f,
 		mill->pier_half_depth + 0.06f);
@@ -13085,8 +13098,12 @@ static void watermill_pier(house_t *house, const watermill_t *mill)
 		float z1 = mill->wheel_radius + 1.1f;
 		float x0 = mill->body.half_width;
 		float x1 = mill->pier_x0 - 0.02f;
-		frame_t wall0 = frame_upright(vec(x1 + 0.2f, 0.18f, (z0 - mill->pier_half_depth) * 0.5f - 0.0f), 0.2f, 0.4f, (-mill->pier_half_depth - z0) * 0.5f);
-		frame_t wall1 = frame_upright(vec(x1 + 0.2f, 0.18f, (z1 + mill->pier_half_depth) * 0.5f), 0.2f, 0.4f, (z1 - mill->pier_half_depth) * 0.5f);
+		// (in a stream its walls stand in the bed, their tops a hand over the
+		// water)
+		float wall_middle = mill->drop > 0.0f ? 0.3f - mill->drop : 0.18f;
+		float wall_half = mill->drop > 0.0f ? 0.75f : 0.4f;
+		frame_t wall0 = frame_upright(vec(x1 + 0.2f, wall_middle, (z0 - mill->pier_half_depth) * 0.5f - 0.0f), 0.2f, wall_half, (-mill->pier_half_depth - z0) * 0.5f);
+		frame_t wall1 = frame_upright(vec(x1 + 0.2f, wall_middle, (z1 + mill->pier_half_depth) * 0.5f), 0.2f, wall_half, (z1 - mill->pier_half_depth) * 0.5f);
 
 		box(builder, HOUSE_MATERIAL_BASE, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, &wall0, 0.02f, 0, house->base_repeat, 0.13f, 0.7f);
 		box(builder, HOUSE_MATERIAL_BASE, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, &wall1, 0.02f, 0, house->base_repeat, 0.53f, 0.2f);
@@ -13094,7 +13111,7 @@ static void watermill_pier(house_t *house, const watermill_t *mill)
 		for (int k = 0; k < (int)((z1 - z0) / 0.3f); k++)
 		{
 			float z = z0 + 0.15f + 0.3f * (float)k;
-			frame_t plank = frame_upright(vec((x0 + x1) * 0.5f, 0.02f, z), (x1 - x0) * 0.5f, 0.03f, 0.14f);
+			frame_t plank = frame_upright(vec((x0 + x1) * 0.5f, 0.02f - mill->drop, z), (x1 - x0) * 0.5f, 0.03f, 0.14f);
 
 			timber(house, LEVEL_FULL | LEVEL_MEDIUM, &plank, 0);
 		}
@@ -13106,20 +13123,22 @@ static void watermill_pier(house_t *house, const watermill_t *mill)
 		float z = -mill->wheel_radius - 0.7f;
 		float x0 = mill->hub.x - mill->wheel_half_width - 0.15f;
 		float x1 = mill->hub.x + mill->wheel_half_width + 0.15f;
-		float height = 1.7f;
+		// (in a stream: its top still over the bank, its feet in the bed)
+		float floor = -mill->drop;
+		float height = mill->drop > 0.0f ? 2.3f : 1.7f;
 
 		for (int s = 0; s < 2; s++)
 		{
 			float x = s == 0 ? x0 : x1;
-			frame_t post = frame_upright(vec(x, height * 0.5f - 0.2f, z), 0.09f, height * 0.5f + 0.2f, 0.09f);
+			frame_t post = frame_upright(vec(x, floor + height * 0.5f - 0.2f, z), 0.09f, height * 0.5f + 0.2f, 0.09f);
 
 			timber(house, LEVEL_FULL | LEVEL_MEDIUM | LEVEL_LOW, &post, 1);
 		}
 		{
-			frame_t head = frame_upright(vec((x0 + x1) * 0.5f, height + 0.08f, z), (x1 - x0) * 0.5f + 0.18f, 0.08f, 0.1f);
-			frame_t sill = frame_upright(vec((x0 + x1) * 0.5f, 0.06f, z), (x1 - x0) * 0.5f + 0.1f, 0.08f, 0.12f);
-			frame_t gate = frame_upright(vec((x0 + x1) * 0.5f, 0.75f, z), (x1 - x0) * 0.5f - 0.09f, 0.45f, 0.03f);
-			frame_t rack = frame_upright(vec((x0 + x1) * 0.5f, 1.25f + 0.4f, z), 0.04f, 0.6f, 0.03f);
+			frame_t head = frame_upright(vec((x0 + x1) * 0.5f, floor + height + 0.08f, z), (x1 - x0) * 0.5f + 0.18f, 0.08f, 0.1f);
+			frame_t sill = frame_upright(vec((x0 + x1) * 0.5f, floor + 0.06f, z), (x1 - x0) * 0.5f + 0.1f, 0.08f, 0.12f);
+			frame_t gate = frame_upright(vec((x0 + x1) * 0.5f, floor + 0.95f, z), (x1 - x0) * 0.5f - 0.09f, 0.45f, 0.03f);
+			frame_t rack = frame_upright(vec((x0 + x1) * 0.5f, floor + 1.25f + 0.4f + (height - 1.7f) * 0.8f, z), 0.04f, 0.6f, 0.03f);
 
 			timber(house, LEVEL_FULL | LEVEL_MEDIUM, &head, 0);
 			timber(house, LEVEL_FULL | LEVEL_MEDIUM, &sill, 0);
@@ -13169,8 +13188,17 @@ static void watermill_collision(house_t *house)
 		return;
 	}
 	pieces[count++] = frame_upright(vec(0.0f, mill.body.eaves * 0.5f, 0.0f), mill.body.half_width, mill.body.eaves * 0.5f, mill.body.half_depth);
-	pieces[count++] = frame_upright(vec((mill.pier_x0 + mill.pier_x1) * 0.5f, mill.hub.y * 0.5f, 0.0f), (mill.pier_x1 - mill.pier_x0) * 0.5f, mill.hub.y * 0.5f,
-		mill.pier_half_depth);
+	// (down into the bed)
+	{
+		float foot = mill.drop > 0.0f ? -mill.drop - 0.7f : 0.0f;
+
+		pieces[count++] = frame_upright(vec((mill.pier_x0 + mill.pier_x1) * 0.5f, (mill.hub.y + foot) * 0.5f, 0.0f), (mill.pier_x1 - mill.pier_x0) * 0.5f,
+			(mill.hub.y - foot) * 0.5f, mill.pier_half_depth);
+		if (mill.drop > 0.0f)
+		{
+			pieces[count++] = frame_upright(vec(0.0f, foot * 0.5f, 0.0f), mill.body.half_width, -foot * 0.5f, mill.body.half_depth);
+		}
+	}
 	// (the wheel: a slab where it turns)
 	pieces[count++] = frame_upright(mill.hub, mill.wheel_half_width, mill.wheel_radius, mill.wheel_radius);
 	for (int k = 0; k < count; k++)
@@ -24173,6 +24201,7 @@ void house_recipe_defaults(house_recipe_t *recipe)
 	recipe->watermill_stone_height = 2.7f;
 	recipe->wheel_radius = 2.1f;
 	recipe->wheel_width = 1.0f;
+	recipe->wheel_drop = 0.0f;
 	recipe->balcony = 0;
 	recipe->balcony_depth = 1.1f;
 	recipe->annex = 0;
@@ -24699,6 +24728,7 @@ static const setting_t settings[] =
 	{ "workshop", SETTING_INT, offsetof(house_recipe_t, workshop), "a trade's yard, not a house: an open shed and what the trade leaves round it: 1 a smelter (a bloomery, its bellows, charcoal, ore, slag), 2 a lumber yard (a sawing trestle, log piles, planks seasoning), 3 a carpenter's (benches, a timber rack, sawhorses, a cart wheel in the making), 4 a stonecutter's (bankers, a grindstone, blocks, shear legs), 5 a quarry's works (scaffolds, a treadwheel crane, blocks, a sledge); walls the sheds' boards, base the stone, floor the heaps' (charcoal, slag), log the logs' bark" },
 	{ "watermill", SETTING_INT, offsetof(house_recipe_t, watermill), "a water mill, not a house: 1 its house (a stone ground floor, a weatherboarded floor over it, a shingled roof, the sack hoist; the wheel's pier and bearing and the sluice gate out on its +X side), 2 its undershot wheel alone, a model of its own, its origin its middle (objects.ini spin round X through the watermill_hub anchor), 3 both standing still (to look at); width and depth the house's, floors and floor_height its timber floor's" },
 	{ "watermill_stone_height", SETTING_FLOAT, offsetof(house_recipe_t, watermill_stone_height), "a water mill's stone ground floor's height (meters)" },
+	{ "wheel_drop", SETTING_FLOAT, offsetof(house_recipe_t, wheel_drop), "how much lower a water mill's wheel, its race and its sluice are than on level ground (m, 0 to 1.8; 0: on it): the house stands on the bank, the wheel hangs in the stream, the walls go on down as a foundation" },
 	{ "wheel_radius", SETTING_FLOAT, offsetof(house_recipe_t, wheel_radius), "a water mill's wheel, its middle to its paddles' tips (meters)" },
 	{ "wheel_width", SETTING_FLOAT, offsetof(house_recipe_t, wheel_width), "a water mill's wheel across, rim to rim (meters)" },
 	{ "weatherboard_lip", SETTING_FLOAT, offsetof(house_recipe_t, weatherboard_lip), "a mill's weatherboards: each board's foot out over the one under it (meters; 0: the wall flat, the walls' picture has the boards drawn in, running on up it)" },

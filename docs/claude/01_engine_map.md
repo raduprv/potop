@@ -1614,7 +1614,7 @@ dead wood in the woods alone. A tree on a slope is sunk till its foot's whole
 rim is in the ground (place_foot_radius, place_sink). tree_kinds is the table of who grows where: a
 new tree has to be put there (the console names those that are not). place_map.c/.h: what all the pieces share.
 
-Console `stream [stone | timber | none]` (world_place_river, place_river.c), a
+Console `stream [stone | timber | none] [mill]` (world_place_river, place_river.c), a
 trial, no piece of populate yet: a river's bed from where the screen's middle
 looks. find_way: the cheapest way over the coarse field (Dijkstra) that never
 climbs, cuts at most 11 m, keeps to valleys, round what is built and the
@@ -1623,9 +1623,9 @@ winding; make_bed: never climbs (between a line that cuts every rise and one
 that fills every dip); find_bridge: a straight level stretch, the ground
 brought to one level at both ends; carve: outer banks steep, inner shallow,
 sand on the bed, the clay some 3 to 9 m past the banks made earth (grass) (smooth_cells rounds the 1 m steps); dress_banks: stones, reeds,
-weeds, willows by where the ground meets the water's level; lay_roads: two dirt roads,
-one out from either end of the bridge (make_road: round trees and slopes, to a
-road within 40 m); fill_river: 0.6 m of
+weeds, willows by where the ground meets the water's level; with `mill` a watermill on the right bank
+(find_mill, add_mill: 4.7 m from the river's middle, the land level round it);
+fill_river: 0.6 m of
 water and a spring. Run after the trees and rocks (it clears what is in its
 way); it turns the erosion off (console `erosion on | off`, world.no_erosion;
 the --no-erosion option is the editor's alone); then bake. `river` is kept for a wide one.

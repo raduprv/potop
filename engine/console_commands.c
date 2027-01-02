@@ -726,19 +726,37 @@ static void populate_command(potop_t *potop, const char *what)
 	}
 }
 
-// A stream's bed from where the middle of the screen looks, and its bridge
-static void stream_command(potop_t *potop, const char *bridge)
+// A stream's bed from where the middle of the screen looks, its bridge and
+// its mill: words in any order
+static void stream_command(potop_t *potop, const char *first, const char *second)
 {
 	static const char *const end_names[] = { "water", "the map's edge", "the lowest ground it got to" };
-	const char *type = bridge[0] == '\0' || SDL_strcmp(bridge, "stone") == 0 ? "bridge_stone_10" : SDL_strcmp(bridge, "timber") == 0 ? "bridge_timber_10" : NULL;
+	const char *words[2] = { first, second };
+	const char *type = "bridge_stone_10";
+	bool with_mill = false;
 	uint64_t start = SDL_GetTicks();
 	place_river_result_t river;
 	float at[3];
 
-	if (type == NULL && SDL_strcmp(bridge, "none") != 0)
+	for (int i = 0; i < 2; i++)
 	{
-		SDL_Log("stream [stone | timber | none] (its bridge; none said: stone)");
-		return;
+		if (SDL_strcmp(words[i], "timber") == 0)
+		{
+			type = "bridge_timber_10";
+		}
+		else if (SDL_strcmp(words[i], "none") == 0)
+		{
+			type = NULL;
+		}
+		else if (SDL_strcmp(words[i], "mill") == 0)
+		{
+			with_mill = true;
+		}
+		else if (words[i][0] != '\0' && SDL_strcmp(words[i], "stone") != 0)
+		{
+			SDL_Log("stream [stone | timber | none] [mill] (its bridge, none said: stone; mill: a water mill by it)");
+			return;
+		}
 	}
 	if (potop->world.terrain.baked)
 	{
@@ -756,7 +774,7 @@ static void stream_command(potop_t *potop, const char *bridge)
 		potop->world.no_erosion = true;
 		SDL_Log("stream: the erosion is off now, till 'erosion on' or the next start");
 	}
-	if (!world_place_river(&potop->world, at[0], at[2], type, &river))
+	if (!world_place_river(&potop->world, at[0], at[2], type, with_mill, &river))
 	{
 		SDL_Log("stream: out of memory");
 		return;
@@ -773,7 +791,7 @@ static void stream_command(potop_t *potop, const char *bridge)
 		(double)river.water_cubic_meters, river.spring ? "a spring" : "no spring (too many, or one was there)", (double)river.start[0], (double)river.start[1]);
 	if (river.bridge)
 	{
-		SDL_Log("stream: the bridge, goto %.0f %.0f; %.0f m of road over it", (double)river.bridge_at[0], (double)river.bridge_at[1], (double)river.road_meters);
+		SDL_Log("stream: the bridge, goto %.0f %.0f", (double)river.bridge_at[0], (double)river.bridge_at[1]);
 	}
 	else if (river.bridge_type_missing)
 	{
@@ -782,6 +800,14 @@ static void stream_command(potop_t *potop, const char *bridge)
 	else if (type != NULL)
 	{
 		SDL_Log("stream: no bridge: no stretch straight and level enough");
+	}
+	if (river.mill)
+	{
+		SDL_Log("stream: the mill, goto %.0f %.0f", (double)river.mill_at[0], (double)river.mill_at[1]);
+	}
+	else if (with_mill)
+	{
+		SDL_Log(river.mill_type_missing ? "stream: no mill: no watermill in objects.ini, or no model of it" : "stream: no mill: no stretch straight and level enough");
 	}
 }
 
@@ -2615,7 +2641,7 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 	}
 	else if (SDL_strcmp(command, "stream") == 0)
 	{
-		stream_command(potop, has_first ? first : "");
+		stream_command(potop, has_first ? first : "", has_second ? second : "");
 	}
 	else if (SDL_strcmp(command, "road") == 0)
 	{

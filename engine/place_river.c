@@ -6,8 +6,6 @@
 #include "place_river.h"
 
 #include "place_map.h"
-#include "road_lay.h"
-#include "roads.h"
 
 // The bed: so wide at its bottom from the middle out (times 0.85 to 1.5),
 // its banks so high
@@ -37,15 +35,17 @@
 // Stones and plants in patches so long, one or the other more
 #define PATCH_METERS 17.0f
 #define WILLOW_METERS 45.0f
+// A water mill (tools/house_grow.c's watermill, wheel_drop 1.57: the house on
+// the right bank, its wheel's side to the stream, its front downstream): its
+// middle so far from the river's, what of the land about it is made level
+// (from its middle out, across and along), how far from the bridge at least
+#define MILL_OUT_METERS 4.7f
+#define MILL_ACROSS_METERS 5.0f
+#define MILL_ALONG_METERS 7.5f
+#define MILL_FROM_BRIDGE 55
 // The cracked clay beside it is earth, grass on it: so far out past the
 // banks, give or take (meters)
 #define GREEN_METERS 5.5f
-// The cart road over the bridge: so far on from either end, or to a road
-// that is no farther than that from it
-#define ROAD_METERS 55
-#define ROAD_JOINS_METERS 40.0f
-// It keeps so far from the river's middle once it has left it
-#define ROAD_AWAY_METERS 11.0f
 #define GREEN_MORE_OR_LESS 2.5f
 
 typedef struct
@@ -70,6 +70,8 @@ typedef struct
 	float bridge_length;
 	float bridge_half_width;
 	int bridge_type;
+	int mill;                      // the point the mill's wheel is at, -1: none
+	float mill_level;              // the ground's there
 } river_t;
 
 // The way's queue: the cheapest first
@@ -567,22 +569,23 @@ static bool make_bed(river_t *river)
 	return true;
 }
 
-// The river runs straight under it, its banks alike
-static void straighten_at_bridge(river_t *river)
+// The river runs straight there, its banks alike (under the bridge, by the
+// mill)
+static void straighten(river_t *river, int at)
 {
 	river_point_t *points = river->points;
-	river_point_t middle = points[river->bridge_first];
+	river_point_t middle = points[at];
 	float way_x = -middle.across_z;
 	float way_z = middle.across_x;
 
-	for (int i = SDL_max(river->bridge_first - 26, 1); i < SDL_min(river->bridge_first + 27, river->count - 1); i++)
+	for (int i = SDL_max(at - 26, 1); i < SDL_min(at + 27, river->count - 1); i++)
 	{
-		float along = (float)(i - river->bridge_first);
+		float along = (float)(i - at);
 		float share = 1.0f - smooth_between(9.0f, 26.0f, SDL_fabsf(along));
 
 		points[i].x = mix_float(points[i].x, middle.x + way_x * along, share);
 		points[i].z = mix_float(points[i].z, middle.z + way_z * along, share);
-		points[i].calm = share;
+		points[i].calm = SDL_max(points[i].calm, share);
 	}
 	point_ways(river);
 	for (int i = 0; i < river->count; i++)
@@ -590,6 +593,58 @@ static void straighten_at_bridge(river_t *river)
 		points[i].bend *= 1.0f - points[i].calm;
 		points[i].bed_half = mix_float(points[i].bed_half, BED_HALF_METERS, points[i].calm);
 	}
+}
+
+// Where the mill goes: a straight stretch with hardly any fall, level land
+// on its right, away from the bridge and the river's ends. -1: nowhere
+static int find_mill(river_t *river)
+{
+	const place_t *place = &river->place;
+	const terrain_t *terrain = place->terrain;
+	float best_score = -1000.0f;
+	int best = -1;
+
+	for (int i = 40; i < river->count - 40; i += 2)
+	{
+		const river_point_t *at = &river->points[i];
+		const river_point_t *a = &river->points[i - 12];
+		const river_point_t *b = &river->points[i + 12];
+		float way_x = -at->across_z;
+		float way_z = at->across_x;
+		float middle_x = at->x - at->across_x * MILL_OUT_METERS;
+		float middle_z = at->z - at->across_z * MILL_OUT_METERS;
+		float turn = 1.0f - (a->across_x * b->across_x + a->across_z * b->across_z);
+		float fall = (a->bed - b->bed) / 24.0f;
+		float level = at->bed + DEPTH_METERS;
+		float score;
+		float uneven = 0.0f;
+
+		if (turn > 0.15f || fall > 0.04f || (river->bridge_first >= 0 && SDL_abs(i - river->bridge_first) < MILL_FROM_BRIDGE)
+			|| middle_x < 40.0f || middle_z < 40.0f || middle_x > place->map_meters - 40.0f || middle_z > place->map_meters - 40.0f
+			|| place_any_taken(place, middle_x, middle_z, 11.0f, 3) || place_any_water(place, middle_x, middle_z, 11.0f))
+		{
+			continue;
+		}
+		for (int k = 0; k < 9; k++)
+		{
+			float out = MILL_OUT_METERS + (float)(k % 3) * 4.0f;
+			float along = (float)(k / 3 - 1) * 6.0f;
+
+			uneven = SDL_max(uneven, SDL_fabsf(terrain_sample_height_meters(terrain, at->x - at->across_x * out + way_x * along, at->z - at->across_z * out + way_z * along) - level));
+		}
+		if (uneven > 2.2f)
+		{
+			continue;
+		}
+		score = -12.0f * turn - 40.0f * fall - 1.5f * uneven;
+		if (score > best_score)
+		{
+			best_score = score;
+			best = i;
+			river->mill_level = level;
+		}
+	}
+	return best;
 }
 
 // The lower of both, rounded where they meet
@@ -636,6 +691,24 @@ static void smooth_cells(terrain_t *terrain, const uint8_t *changed, float *mean
 			}
 		}
 	}
+}
+
+// Whether a spot is the mill's: its house, the race, the yard before its
+// door; 'more' meters besides
+static bool at_mill(const river_t *river, float x, float z, float more)
+{
+	const river_point_t *wheel;
+	float across;
+	float along;
+
+	if (river->mill < 0)
+	{
+		return false;
+	}
+	wheel = &river->points[river->mill];
+	across = (x - wheel->x) * wheel->across_x + (z - wheel->z) * wheel->across_z;
+	along = (x - wheel->x) * -wheel->across_z + (z - wheel->z) * wheel->across_x;
+	return across > -MILL_OUT_METERS - 2.8f - more && across < 0.5f + more && along > -3.8f - more && along < 7.0f + more;
 }
 
 // The ground along it; in_way: the objects that are in it
@@ -770,6 +843,19 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 					then = mix_float(river->bridge_level - 0.02f, then, smooth_between(0.0f, SDL_clamp(4.0f * SDL_fabsf(now - river->bridge_level), 6.0f, 14.0f), off));
 				}
 			}
+			if (river->mill >= 0)
+			{
+				// Level land under the mill and round it, to the river's bank
+				const river_point_t *wheel = &river->points[river->mill];
+				float across = (x - wheel->x) * wheel->across_x + (z - wheel->z) * wheel->across_z;
+				float along = SDL_fabsf((x - wheel->x) * -wheel->across_z + (z - wheel->z) * wheel->across_x);
+				float off = SDL_max(SDL_max(-across - MILL_OUT_METERS - MILL_ACROSS_METERS, along - MILL_ALONG_METERS), 0.0f);
+
+				if (across < -BED_HALF_METERS - DEPTH_METERS / BANK_SLOPE)
+				{
+					then = mix_float(river->mill_level, then, smooth_between(0.0f, SDL_clamp(4.0f * SDL_fabsf(now - river->mill_level), 5.0f, 12.0f), off));
+				}
+			}
 			if (SDL_fabsf(then - now) > 0.002f)
 			{
 				terrain->heights[index] = (int32_t)SDL_lround((double)then * (double)TERRAIN_HEIGHT_UNITS_PER_METER);
@@ -814,6 +900,10 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 				in_way[n] = 1;
 			}
 		}
+		if (at_mill(river, instance->x, instance->z, 1.5f))
+		{
+			in_way[n] = 1;
+		}
 	}
 	SDL_free(nearest);
 	SDL_free(distances);
@@ -849,113 +939,6 @@ static void add_bridge(river_t *river, place_river_result_t *result)
 		middle->z - middle->across_z * half, SDL_atan2f(-middle->across_z, middle->across_x), 1.0f, 0);
 	result->bridge_at[0] = middle->x;
 	result->bridge_at[1] = middle->z;
-}
-
-// How bad a spot is for the road (below 0: it may not go there)
-static float road_cost(const river_t *river, float x, float z, int step)
-{
-	const place_t *place = &river->place;
-	float cost;
-
-	if (x < 12.0f || z < 12.0f || x > place->map_meters - 12.0f || z > place->map_meters - 12.0f || place_any_taken(place, x, z, 3.0f, 3)
-		|| place_any_water(place, x, z, 3.0f))
-	{
-		return -1.0f;
-	}
-	cost = place_any_taken(place, x, z, 1.5f, 4) ? 1.0f : 0.0f;
-	if (step > 12)
-	{
-		for (int i = SDL_max(river->bridge_first - 110, 0); i < SDL_min(river->bridge_first + 110, river->count); i += 3)
-		{
-			float off_x = river->points[i].x - x;
-			float off_z = river->points[i].z - z;
-
-			if (off_x * off_x + off_z * off_z < ROAD_AWAY_METERS * ROAD_AWAY_METERS)
-			{
-				return -1.0f;
-			}
-		}
-	}
-	return cost;
-}
-
-// The road from one end of the bridge (side: 1 or -1) out into the land:
-// straight off it, then where it is level and free, a little winding, on to
-// a road if there is one near. How many points
-static int make_road(const river_t *river, float side, road_line_point_t *line, int most)
-{
-	const place_t *place = &river->place;
-	const river_point_t *middle = &river->points[river->bridge_first];
-	float out_x = middle->across_x * side;
-	float out_z = middle->across_z * side;
-	float straight = SDL_atan2f(out_x, out_z);
-	float heading = straight;
-	float x = middle->x + out_x * (0.5f * river->bridge_length - 0.3f);
-	float z = middle->z + out_z * (0.5f * river->bridge_length - 0.3f);
-	int count = 0;
-
-	while (count < most)
-	{
-		float best_cost = 1e9f;
-		float best = heading;
-		float wanted = straight + 0.45f * noise_simplex(&place->noise, (float)count / 38.0f, 400.0f + 50.0f * side);
-		float joins[2];
-		bool near_road = count > 8 && roads_nearest(place->terrain, x, z, ROAD_JOINS_METERS, joins) >= 0;
-
-		line[count++] = (road_line_point_t){ x, z };
-		if (near_road)
-		{
-			float off = SDL_sqrtf((joins[0] - x) * (joins[0] - x) + (joins[1] - z) * (joins[1] - z));
-
-			// (road_lay runs it into that one from there)
-			if (off < 3.0f)
-			{
-				break;
-			}
-			wanted = SDL_atan2f(joins[0] - x, joins[1] - z);
-		}
-		if (count > 8)
-		{
-			for (int k = -3; k <= 3; k++)
-			{
-				float try = heading + 0.035f * (float)k;
-				float off = SDL_atan2f(SDL_sinf(try - wanted), SDL_cosf(try - wanted));
-				float cost = 1.2f * off * off + 2.0f * (float)(k * k) * 0.01f;
-				float last = terrain_sample_height_meters(place->terrain, x, z);
-
-				for (int ahead = 4; ahead <= 16; ahead += 4)
-				{
-					float at_x = x + SDL_sinf(try) * (float)ahead;
-					float at_z = z + SDL_cosf(try) * (float)ahead;
-					float here = terrain_sample_height_meters(place->terrain, at_x, at_z);
-					float bad = road_cost(river, at_x, at_z, count + ahead);
-					float climb = SDL_fabsf(here - last) / 4.0f;
-
-					cost += (bad < 0.0f ? 20.0f / (float)ahead : 0.5f * bad) + 8.0f * climb * climb;
-					last = here;
-				}
-				if (cost < best_cost)
-				{
-					best_cost = cost;
-					best = try;
-				}
-			}
-			heading = best;
-		}
-		x += SDL_sinf(heading);
-		z += SDL_cosf(heading);
-		// (it ends before what it cannot go round; a road there is none)
-		if (count > 4 && !near_road && road_cost(river, x, z, count) < 0.0f)
-		{
-			break;
-		}
-		if (count > 4 && SDL_fabsf(terrain_sample_height_meters(place->terrain, x + SDL_sinf(heading) * 2.0f, z + SDL_cosf(heading) * 2.0f)
-			- terrain_sample_height_meters(place->terrain, x, z)) > (count < 20 ? 1.7f : 1.1f))
-		{
-			break;
-		}
-	}
-	return count;
 }
 
 // The best spot for the bridge: a straight stretch, both its banks level
@@ -994,19 +977,6 @@ static int find_bridge(river_t *river)
 		}
 		score = -12.0f * turn - 20.0f * fall - SDL_fabsf(heights[0] - heights[1]) - SDL_fabsf(high - 2.0f) - 0.4f * SDL_fabsf(heights[2] - heights[0])
 			- 0.4f * SDL_fabsf(heights[3] - heights[1]) - 1.5f * SDL_fabsf((float)i / (float)river->count - 0.5f);
-		if (score < best_score - 7.0f)
-		{
-			continue;
-		}
-		// (a road goes on from it: how far it gets on either side)
-		river->bridge_first = i;
-		for (int k = 0; k < 2; k++)
-		{
-			road_line_point_t line[ROAD_METERS];
-			int meters = make_road(river, k == 0 ? 1.0f : -1.0f, line, ROAD_METERS);
-
-			score += 7.0f * (float)meters / (float)(ROAD_METERS * 2) - (meters < 20 ? 6.0f : 0.0f);
-		}
 		if (score > best_score)
 		{
 			best_score = score;
@@ -1017,65 +987,17 @@ static int find_bridge(river_t *river)
 	return best;
 }
 
-// A cart road over the bridge: a piece out from either end, nothing between
-// them (what smooths the ground under a road leaves its very ends, so the
-// bed stays). What grows or lies on it goes
-static void lay_roads(river_t *river, place_river_result_t *result)
+// The mill on the right bank: its +x to the river, its front (+z) the way
+// the water goes, so its wheel turns with it
+static void add_mill(river_t *river, int type, place_river_result_t *result)
 {
-	place_t *place = &river->place;
-	objects_t *objects = place->objects;
-	road_line_point_t *lines = SDL_malloc(sizeof(road_line_point_t) * ROAD_METERS * 2);
-	uint8_t *remove = SDL_calloc((size_t)SDL_max(objects->instance_count, 1), 1);
-	int counts[2];
+	const river_point_t *wheel = &river->points[river->mill];
+	float x = wheel->x - wheel->across_x * MILL_OUT_METERS;
+	float z = wheel->z - wheel->across_z * MILL_OUT_METERS;
 
-	if (lines == NULL || remove == NULL)
-	{
-		SDL_free(lines);
-		SDL_free(remove);
-		return;
-	}
-	// (both lines before either is laid: the second must not run into the
-	// first)
-	for (int s = 0; s < 2; s++)
-	{
-		counts[s] = make_road(river, s == 0 ? 1.0f : -1.0f, lines + s * ROAD_METERS, ROAD_METERS);
-	}
-	for (int s = 0; s < 2; s++)
-	{
-		const road_line_point_t *line = lines + s * ROAD_METERS;
-
-		if (counts[s] < 10 || !road_lay(place->terrain, objects, ROAD_DIRT, line, counts[s], place->terrain->seed + (uint32_t)s, NULL))
-		{
-			continue;
-		}
-		result->road_meters += (float)(counts[s] - 1);
-		for (int n = 0; n < objects->instance_count; n++)
-		{
-			const object_instance_t *instance = &objects->instances[n];
-			bool tree = place->tree_category >= 0 && objects->types.types[instance->type].category == place->tree_category;
-			float clear = roads_bed_half_meters(ROAD_DIRT) + (tree ? 1.3f : 0.5f);
-
-			if (remove[n] || SDL_fabsf(instance->x - line[0].x) > (float)ROAD_METERS + 4.0f || SDL_fabsf(instance->z - line[0].z) > (float)ROAD_METERS + 4.0f
-				|| !place_is_nature(place, instance))
-			{
-				continue;
-			}
-			for (int i = 0; i < counts[s] && !remove[n]; i++)
-			{
-				float off_x = instance->x - line[i].x;
-				float off_z = instance->z - line[i].z;
-
-				remove[n] = off_x * off_x + off_z * off_z < clear * clear ? 1 : 0;
-			}
-		}
-		for (int i = 0; i < counts[s]; i++)
-		{
-			place_mark_taken(place, line[i].x, line[i].z, 1.5f, 1);
-		}
-	}
-	result->removed += objects_remove_flagged(objects, remove);
-	SDL_free(lines);
-	SDL_free(remove);
+	result->mill = objects_add(river->place.objects, river->place.terrain, type, x, z, SDL_atan2f(-wheel->across_z, wheel->across_x), 1.0f, 0);
+	result->mill_at[0] = x;
+	result->mill_at[1] = z;
 }
 
 // What stands on its banks already, for the room the next one wants
@@ -1116,6 +1038,10 @@ static bool take_room(banks_t *banks, float x, float z, float radius)
 		{
 			return false;
 		}
+	}
+	if (at_mill(river, x, z, 0.3f + radius))
+	{
+		return false;
 	}
 	for (int n = SDL_max(banks->count - 160, 0); n < banks->count; n++)
 	{
@@ -1443,9 +1369,10 @@ static void mark_trees(place_t *place)
 }
 
 bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float from_x, float from_z, const char *bridge_type,
-	place_river_result_t *result)
+	bool with_mill, place_river_result_t *result)
 {
 	river_t river;
+	int mill_type = with_mill ? object_types_find(&objects->types, "watermill") : -1;
 	int *cells = NULL;
 	int cell_count = 0;
 	uint8_t *in_way = NULL;
@@ -1454,6 +1381,12 @@ bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float f
 	SDL_zerop(result);
 	SDL_zero(river);
 	river.bridge_first = -1;
+	river.mill = -1;
+	if (with_mill && (mill_type < 0 || !objects_need_type(objects, mill_type)))
+	{
+		mill_type = -1;
+		result->mill_type_missing = true;
+	}
 	river.bridge_type = bridge_type != NULL ? object_types_find(&objects->types, bridge_type) : -1;
 	if (bridge_type != NULL && (river.bridge_type < 0 || !objects_need_type(objects, river.bridge_type)))
 	{
@@ -1484,7 +1417,15 @@ bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float f
 			river.bridge_first = find_bridge(&river);
 			if (river.bridge_first >= 0)
 			{
-				straighten_at_bridge(&river);
+				straighten(&river, river.bridge_first);
+			}
+		}
+		if (ok && mill_type >= 0)
+		{
+			river.mill = find_mill(&river);
+			if (river.mill >= 0)
+			{
+				straighten(&river, river.mill);
 			}
 		}
 		ok = ok && carve(&river, in_way, result);
@@ -1501,11 +1442,11 @@ bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float f
 			{
 				add_bridge(&river, result);
 			}
-			mark_trees(&river.place);
-			if (result->bridge)
+			if (river.mill >= 0)
 			{
-				lay_roads(&river, result);
+				add_mill(&river, mill_type, result);
 			}
+			mark_trees(&river.place);
 			result->dressed = dress_banks(&river);
 			objects_sort(objects);
 			fill_river(&river, water, result);

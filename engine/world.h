@@ -569,7 +569,7 @@ bool world_place_trees(world_t *world, place_trees_result_t *result);
 bool world_place_rocks(world_t *world, place_rocks_result_t *result);
 
 // A river's bed down from there and a bridge over it (place_river)
-bool world_place_river(world_t *world, float from_x, float from_z, const char *bridge_type, place_river_result_t *result);
+bool world_place_river(world_t *world, float from_x, float from_z, const char *bridge_type, bool with_mill, place_river_result_t *result);
 
 void world_touch_water(world_t *world);
 

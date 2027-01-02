@@ -279,6 +279,7 @@ typedef struct
 	int crib_size;                         // a corn crib (workshop 12): 1 a household's (4.8 m), 2 a village's (12 by 4 m, a landing, hatches)
 	float bridge_length;                   // a bridge's (workshop 19 stone, 20 timber), bank to bank (meters; 0: 10)
 	float watermill_stone_height;          // its stone ground floor (meters)
+	float wheel_drop;                      // how much lower its wheel hangs than on level ground: down a bank into a stream (meters)
 	float wheel_radius;                    // its wheel's (meters)
 	float wheel_width;                     // its wheel across (meters)
 	int smithy;                            // a smithy, not a house: 0 none, 1 a village smith's (a gable roof on posts, a board wall along the back, a plastered hood and a chimney; the forge and the tools are objects of their own); the tiers to come: 2, 3
