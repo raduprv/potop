@@ -659,12 +659,20 @@ static bool populate_rocks(potop_t *potop)
 		SDL_Log("populate rocks: out of memory");
 		return false;
 	}
-	SDL_Log("populate rocks: %d old ones away; by the water %d, in the woods %d, out from the mountains %d, crags %d, standing %d, tors %d, arches %d; "
-		"%d plants and stones out of their way (%llu ms)", rocks.removed, rocks.river, rocks.woods, rocks.loose, rocks.crags, rocks.standing,
+	SDL_Log("populate rocks: %d old ones away; by the water and rolled %d, small %d, boulders %d, outcrops %d, standing %d, tors %d, arches %d; "
+		"%d plants and stones out of their way (%llu ms)", rocks.removed, rocks.river, rocks.woods, rocks.loose, rocks.outcrops, rocks.standing,
 		rocks.tors, rocks.arches, rocks.cleared, (unsigned long long)(SDL_GetTicks() - start));
+	if (rocks.hoodoos_x >= 0.0f)
+	{
+		SDL_Log("populate rocks: %d hoodoos, goto %.0f %.0f", rocks.hoodoos, (double)rocks.hoodoos_x, (double)rocks.hoodoos_z);
+	}
+	if (rocks.crags_x >= 0.0f)
+	{
+		SDL_Log("populate rocks: %d crags, goto %.0f %.0f", rocks.crags, (double)rocks.crags_x, (double)rocks.crags_z);
+	}
 	if (rocks.no_models > 0)
 	{
-		SDL_Log("populate rocks: %d of the 30 kinds have no model here", rocks.no_models);
+		SDL_Log("populate rocks: %d of the 36 kinds have no model here", rocks.no_models);
 	}
 	return true;
 }

@@ -114,13 +114,24 @@
 #define LOOSE_NEAR_METERS 16.0f
 #define LOOSE_FAR_METERS 150.0f
 #define LOOSE_ROOM_METERS 34.0f
-// On the hills' ridges, in the land of the pink quartzite, away from the
-// gray cliffs
-#define CRAG_LAND_METERS 700.0f
-#define CRAG_LAND 0.1f
-#define CRAG_FROM_FOOT_METERS 90.0f
-#define CRAG_ROOM_METERS 45.0f
-#define CRAG_RIDGE_METERS 0.7f
+// Small ones all over the plain: in patches, a coarse cell's chance in and
+// out of one, how many more lie by it at the most and how near
+#define PLAIN_NOISE_METERS 55.0f
+#define PLAIN_CHANCE_MOST 0.06f
+#define PLAIN_CHANCE_LEAST 0.006f
+#define PLAIN_MORE 4
+#define PLAIN_REACH_METERS 4.0f
+// The hill's own rock coming through the grass: from one to the next, and
+// from a cliff (those nearer are place_cliffs' own)
+#define OUTCROP_ROOM_METERS 110.0f
+#define OUTCROP_FROM_CLIFF_METERS 45.0f
+// The two places with many of a kind, one of each on a map: how far they
+// reach, how many tries to fill them, and for a place to have them
+#define HOODOOS_METERS 95.0f
+#define HOODOOS_TRIES 420
+#define CRAGS_METERS 70.0f
+#define CRAGS_TRIES 320
+#define FIELD_TRIES 3000
 // Standing ones, in the open; the tors on hilltops; the arches: the best
 // place of so many tries
 #define STANDING_ROOM_METERS 260.0f
@@ -161,14 +172,17 @@ typedef enum
 	ROCK_RIVER,                    // rolled smooth: in shallow water, on the banks
 	ROCK_WOODS,                    // among the trees
 	ROCK_LOOSE,                    // on the plain, out from the mountains' feet
-	ROCK_CRAG,                     // the bedrock coming through on a hill's ridge
+	ROCK_PLAIN,                    // small, all over the plain
+	ROCK_OUTCROP,                  // the bedrock coming through the grass
+	ROCK_CRAG,                     // all in one place
+	ROCK_HOODOO,                   // all in another
 	ROCK_STANDING,
 	ROCK_TOR,
 	ROCK_ARCH,
 	ROCK_SORTS
 } rock_sort_t;
 
-#define ROCK_KINDS 30
+#define ROCK_KINDS 36
 static const struct
 {
 	const char *name;
@@ -178,6 +192,8 @@ static const struct
 	{ "boulder_small_1", ROCK_WOODS }, { "boulder_small_2", ROCK_WOODS }, { "river_rock_1", ROCK_WOODS }, { "river_rock_2", ROCK_WOODS },
 	{ "boulder_holes_1", ROCK_WOODS },
 	{ "boulder_1", ROCK_LOOSE }, { "boulder_2", ROCK_LOOSE }, { "boulder_3", ROCK_LOOSE }, { "boulder_4", ROCK_LOOSE },
+	{ "outcrop_1", ROCK_OUTCROP }, { "outcrop_2", ROCK_OUTCROP }, { "outcrop_3", ROCK_OUTCROP },
+	{ "hoodoo1", ROCK_HOODOO }, { "hoodoo2", ROCK_HOODOO }, { "hoodoo3", ROCK_HOODOO },
 	{ "crag_1", ROCK_CRAG }, { "crag_3", ROCK_CRAG }, { "crag_4", ROCK_CRAG }, { "crag_7", ROCK_CRAG }, { "crag_2", ROCK_CRAG },
 	{ "crag_5", ROCK_CRAG }, { "crag_6", ROCK_CRAG }, { "crag_8", ROCK_CRAG },
 	{ "standing_1", ROCK_STANDING }, { "standing_2", ROCK_STANDING }, { "standing_3", ROCK_STANDING },
@@ -1459,7 +1475,10 @@ static const rock_lie_t sort_lies[ROCK_SORTS] = {
 	{ 0.5f, 0.15f, true, 0.1f, 0.4f, 0.7f, false, true, true },    // river
 	{ 0.6f, 0.2f, true, 0.1f, 0.35f, 0.6f, false, false, true },   // woods
 	{ 0.45f, 0.2f, true, 0.05f, 0.2f, 0.45f, false, false, false }, // loose
+	{ 0.6f, 0.25f, true, 0.08f, 0.35f, 0.6f, false, false, true }, // plain
+	{ 0.35f, 0.04f, true, 0.02f, 0.12f, 0.45f, false, false, false }, // outcrop
 	{ 0.5f, 0.06f, false, 0.05f, 0.25f, 0.5f, false, false, false }, // crag
+	{ 0.5f, 0.04f, false, 0.01f, 0.08f, 0.35f, false, false, false }, // hoodoo
 	{ 0.35f, 0.07f, false, 0.03f, 0.1f, 0.35f, false, false, false }, // standing
 	{ 0.35f, 0.0f, false, 0.01f, 0.02f, 0.25f, true, false, false }, // tor
 	{ 0.3f, 0.0f, false, 0.01f, 0.02f, 0.16f, true, false, false }  // arch
@@ -1481,6 +1500,8 @@ typedef struct
 } boulder_t;
 
 #define BIG_ROCKS_MOST 512
+// (wider than this: a tor or an arch, kept out of by its box)
+#define WIDE_ROCK_METERS 12.0f
 
 // A cliff on the map (or a tor, an arch), as a box seen from above
 typedef struct
@@ -1504,6 +1525,7 @@ typedef struct
 	int count;
 	int capacity;
 	int *first;                    // per coarse cell: its first boulder, -1: none
+	float widest;                  // the widest of them (its radius)
 	int *first_tree;               // per coarse cell its first tree (an instance), -1: none; NULL: not asked
 	int *next_tree;                // per instance: the next one of its cell
 } falls_t;
@@ -1584,11 +1606,11 @@ static int boulder_at(const falls_t *falls, float x, float z, float radius)
 	const place_t *place = &falls->place;
 	int i = (int)(x / FIELD_CELL_METERS);
 	int j = (int)(z / FIELD_CELL_METERS);
+	int reach_cells = (int)SDL_ceilf((falls->widest + radius) / FIELD_CELL_METERS);
 
-	// (none is wider than two of these cells)
-	for (int row = SDL_max(j - 3, 0); row <= SDL_min(j + 3, place->field_size - 1); row++)
+	for (int row = SDL_max(j - reach_cells, 0); row <= SDL_min(j + reach_cells, place->field_size - 1); row++)
 	{
-		for (int column = SDL_max(i - 3, 0); column <= SDL_min(i + 3, place->field_size - 1); column++)
+		for (int column = SDL_max(i - reach_cells, 0); column <= SDL_min(i + reach_cells, place->field_size - 1); column++)
 		{
 			for (int n = falls->first[row * place->field_size + column]; n >= 0; n = falls->boulders[n].next)
 			{
@@ -1681,6 +1703,7 @@ static bool keep_boulder(falls_t *falls, boulder_t boulder)
 	}
 	boulder.next = falls->first[cell];
 	falls->first[cell] = falls->count;
+	falls->widest = SDL_max(falls->widest, SDL_min(boulder.radius, WIDE_ROCK_METERS));
 	falls->boulders[falls->count++] = boulder;
 	return true;
 }
@@ -2274,25 +2297,137 @@ static void find_loose_rocks(falls_t *falls, int cell, float away)
 	}
 }
 
-static void find_crags(falls_t *falls, int cell, float away)
+// Small ones over the plain: the old small ones, a few rolled by a river
+// that is gone, a few broken
+static void find_plain_rocks(falls_t *falls, int cell)
 {
 	place_t *place = &falls->place;
 	random_t *random = &place->random;
 	int size = place->field_size;
 	float x = random_spot(random, cell % size);
 	float z = random_spot(random, cell / size);
-	float lowest;
+	float patch = smooth_between(-0.3f, 0.6f, noise_simplex(&place->noise, x / PLAIN_NOISE_METERS, z / PLAIN_NOISE_METERS + 70.0f));
+	int more;
 
-	if (away < CRAG_FROM_FOOT_METERS || noise_simplex(&place->noise, x / CRAG_LAND_METERS - 9.0f, z / CRAG_LAND_METERS) < CRAG_LAND
-		|| field_at(place, x, z) - ring_about(place, x, z, 20.0f, &lowest) < CRAG_RIDGE_METERS || on_heights(place, x, z)
-		|| any_taken(place, x, z, CRAG_ROOM_METERS * random_range(random, 0.6f, 1.8f), 16))
+	if (random_range(random, 0.0f, 1.0f) > mix_float(PLAIN_CHANCE_LEAST, PLAIN_CHANCE_MOST, patch) || on_heights(place, x, z))
 	{
 		return;
 	}
-	if (add_group(falls, ROCK_CRAG, 4, x, z, random_range(random, 0.8f, 1.3f), (int)random_range(random, 0.0f, 3.9f), 0.4f, 0.9f, 7.0f))
+	more = (int)(random_range(random, 0.0f, 1.0f) * random_range(random, 0.0f, 1.0f) * ((float)PLAIN_MORE + 1.0f) + patch);
+	for (int n = 0; n <= more; n++)
 	{
-		mark_taken(place, x, z, 0.1f, 16);
+		float which = random_range(random, 0.0f, 1.0f);
+		float share = random_range(random, 0.0f, 1.0f);
+		rock_sort_t sort = which < 0.55f ? ROCK_WOODS : (which < 0.8f ? ROCK_RIVER : ROCK_LOOSE);
+		float scale = sort == ROCK_WOODS ? 0.5f + 1.5f * share * share : (sort == ROCK_RIVER ? 0.4f + 0.8f * share * share : 0.25f + 0.5f * share * share);
+		float off_x = n == 0 ? 0.0f : random_range(random, -PLAIN_REACH_METERS, PLAIN_REACH_METERS);
+		float off_z = n == 0 ? 0.0f : random_range(random, -PLAIN_REACH_METERS, PLAIN_REACH_METERS);
+
+		add_boulder(falls, random_type(place, sort, 0), x + off_x, z + off_z, scale, &sort_lies[ROCK_PLAIN]);
 	}
+}
+
+static void find_outcrops(falls_t *falls, int cell)
+{
+	place_t *place = &falls->place;
+	random_t *random = &place->random;
+	int size = place->field_size;
+	float x = random_spot(random, cell % size);
+	float z = random_spot(random, cell / size);
+
+	if (any_taken(place, x, z, OUTCROP_ROOM_METERS * random_range(random, 0.6f, 1.7f), 32) || any_taken(place, x, z, OUTCROP_FROM_CLIFF_METERS, 2)
+		|| on_heights(place, x, z) || !add_boulder(falls, random_type(place, ROCK_OUTCROP, 0), x, z, random_range(random, 0.6f, 1.2f), &sort_lies[ROCK_OUTCROP]))
+	{
+		return;
+	}
+	mark_taken(place, x, z, 0.1f, 32);
+	// What came off it, close by
+	for (int n = (int)random_range(random, 1.0f, 6.9f); n > 0; n--)
+	{
+		float turn = random_range(random, 0.0f, 2.0f * SDL_PI_F);
+		float out = falls->boulders[falls->first[clamp_int((int)(z / FIELD_CELL_METERS), 0, size - 1) * size
+			+ clamp_int((int)(x / FIELD_CELL_METERS), 0, size - 1)]].radius * random_range(random, 1.1f, 2.2f);
+
+		add_boulder(falls, random_type(place, ROCK_LOOSE, 0), x + out * SDL_cosf(turn), z + out * SDL_sinf(turn), random_range(random, 0.25f, 0.7f),
+			&sort_lies[ROCK_LOOSE]);
+	}
+}
+
+// The best place for many of a kind together: open, nothing built, no water
+// nor cliffs, level enough, few trees in the way. False: there is none
+static bool find_area(falls_t *falls, float reach, float *x_out, float *z_out)
+{
+	place_t *place = &falls->place;
+	random_t *random = &place->random;
+	float best = -1e9f;
+
+	for (int tries = 0; tries < FIELD_TRIES; tries++)
+	{
+		float x = random_range(random, reach, place->map_meters - reach);
+		float z = random_range(random, reach, place->map_meters - reach);
+		float score = 0.0f;
+
+		if (on_heights(place, x, z) || any_taken(place, x, z, 2.0f * reach, 64))
+		{
+			continue;
+		}
+		for (int k = 0; k < 24; k++)
+		{
+			float angle = (float)k * SDL_PI_F / 4.0f + (float)(k / 8);
+			float out = reach * (float)(1 + k / 8) / 3.0f;
+			float at_x = x + out * SDL_cosf(angle);
+			float at_z = z + out * SDL_sinf(angle);
+			float climb = SDL_fabsf(field_at(place, at_x + 6.0f, at_z) - field_at(place, at_x - 6.0f, at_z))
+				+ SDL_fabsf(field_at(place, at_x, at_z + 6.0f) - field_at(place, at_x, at_z - 6.0f));
+
+			score -= SDL_max(climb / 12.0f - 0.15f, 0.0f) * 4.0f;
+			score -= any_taken(place, at_x, at_z, 10.0f, 1 | 2) ? 1.0f : 0.0f;
+			score -= any_water(place, at_x, at_z, 8.0f) ? 1.0f : 0.0f;
+			score -= 0.1f * (float)trees_about(falls, clamp_int((int)(at_z / FIELD_CELL_METERS), 0, place->field_size - 1) * place->field_size
+				+ clamp_int((int)(at_x / FIELD_CELL_METERS), 0, place->field_size - 1));
+		}
+		if (score > best)
+		{
+			best = score;
+			*x_out = x;
+			*z_out = z;
+		}
+	}
+	return best > -1e9f;
+}
+
+// Many of one sort in one place: close together in its middle, the biggest
+// there, thinning out to its uneven edge
+static bool fill_area(falls_t *falls, rock_sort_t sort, float reach, int tries, float scale_least, float scale_most, float *x_out, float *z_out)
+{
+	place_t *place = &falls->place;
+	random_t *random = &place->random;
+	int before = falls->count;
+
+	if (random_type(place, sort, 0) < 0 || !find_area(falls, reach, x_out, z_out))
+	{
+		return false;
+	}
+	for (int n = 0; n < tries; n++)
+	{
+		float turn = random_range(random, 0.0f, 2.0f * SDL_PI_F);
+		// (its edge wanders in and out)
+		float edge = reach * (0.75f + 0.35f * noise_simplex(&place->noise, 1.4f * SDL_cosf(turn) + 300.0f, 1.4f * SDL_sinf(turn)));
+		float share = SDL_sqrtf(random_range(random, 0.0f, 1.0f));
+		float x = *x_out + edge * share * SDL_cosf(turn);
+		float z = *z_out + edge * share * SDL_sinf(turn);
+		float middle = 1.0f - share;
+		// (and gaps to walk through)
+		float there = noise_simplex(&place->noise, x / 18.0f, z / 18.0f) + 0.9f * middle;
+
+		if (there > -0.15f)
+		{
+			add_boulder(falls, random_type(place, sort, 0), x, z, mix_float(scale_least, scale_most, SDL_clamp(0.75f * middle
+				+ 0.5f * random_range(random, 0.0f, 1.0f), 0.0f, 1.0f)), &sort_lies[sort]);
+		}
+	}
+	mark_taken(place, *x_out, *z_out, reach * 0.8f, 64 | 32);
+	return falls->count > before;
 }
 
 static void find_standing(falls_t *falls, int cell, float away)
@@ -2419,7 +2554,7 @@ static void find_arches(falls_t *falls)
 	}
 }
 
-static bool find_rocks(falls_t *falls)
+static bool find_rocks(falls_t *falls, place_rocks_result_t *result)
 {
 	place_t *place = &falls->place;
 	int count = place->field_size * place->field_size;
@@ -2444,22 +2579,31 @@ static bool find_rocks(falls_t *falls)
 		}
 		// The big and rare first, the rest round them
 		find_arches(falls);
-		for (rock_sort_t sort = ROCK_RIVER; sort < ROCK_SORTS; sort++)
+		if (!fill_area(falls, ROCK_HOODOO, HOODOOS_METERS, HOODOOS_TRIES, 0.35f, 1.5f, &result->hoodoos_x, &result->hoodoos_z))
 		{
-			static const rock_sort_t order[ROCK_SORTS] = { ROCK_TOR, ROCK_STANDING, ROCK_CRAG, ROCK_LOOSE, ROCK_RIVER, ROCK_WOODS, ROCK_ARCH };
+			result->hoodoos_x = -1.0f;
+		}
+		if (!fill_area(falls, ROCK_CRAG, CRAGS_METERS, CRAGS_TRIES, 0.35f, 1.5f, &result->crags_x, &result->crags_z))
+		{
+			result->crags_x = -1.0f;
+		}
+		for (int pass = 0; pass < 7; pass++)
+		{
+			static const rock_sort_t order[7] = { ROCK_TOR, ROCK_STANDING, ROCK_OUTCROP, ROCK_LOOSE, ROCK_RIVER, ROCK_WOODS, ROCK_PLAIN };
 
 			for (int n = 0; n < count; n++)
 			{
 				int cell = cells[n];
 
-				switch (order[sort])
+				switch (order[pass])
 				{
 					case ROCK_TOR: find_tors(falls, cell, away[cell]); break;
 					case ROCK_STANDING: find_standing(falls, cell, away[cell]); break;
-					case ROCK_CRAG: find_crags(falls, cell, away[cell]); break;
+					case ROCK_OUTCROP: find_outcrops(falls, cell); break;
 					case ROCK_LOOSE: find_loose_rocks(falls, cell, away[cell]); break;
 					case ROCK_RIVER: find_river_rocks(falls, cell); break;
 					case ROCK_WOODS: find_woods_rocks(falls, cell); break;
+					case ROCK_PLAIN: find_plain_rocks(falls, cell); break;
 					default: break;
 				}
 			}
@@ -2468,6 +2612,56 @@ static bool find_rocks(falls_t *falls)
 	SDL_free(cells);
 	SDL_free(away);
 	return ok;
+}
+
+// The outcrops out on the plain, this one's own: no cliff near them
+static int remove_outcrops(place_t *place)
+{
+	objects_t *objects = place->objects;
+	uint8_t *remove = SDL_calloc((size_t)SDL_max(objects->instance_count, 1), 1);
+	int *cliffs = SDL_malloc((size_t)SDL_max(objects->instance_count, 1) * sizeof(int));
+	int cliff_count = 0;
+	int removed;
+
+	if (remove == NULL || cliffs == NULL)
+	{
+		SDL_free(remove);
+		SDL_free(cliffs);
+		return 0;
+	}
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		int kind = kind_of_type(place, objects->instances[i].type);
+
+		if (kind >= 0 && kind < CLIFF_KINDS)
+		{
+			cliffs[cliff_count++] = i;
+		}
+	}
+	for (int i = 0; i < objects->instance_count; i++)
+	{
+		const object_instance_t *outcrop = &objects->instances[i];
+
+		if (kind_of_type(place, outcrop->type) < CLIFF_KINDS)
+		{
+			continue;
+		}
+		remove[i] = 1;
+		for (int n = 0; n < cliff_count && remove[i]; n++)
+		{
+			const object_instance_t *cliff = &objects->instances[cliffs[n]];
+
+			if (SDL_fabsf(cliff->x - outcrop->x) < 0.7f * OUTCROP_FROM_CLIFF_METERS
+				&& SDL_fabsf(cliff->z - outcrop->z) < 0.7f * OUTCROP_FROM_CLIFF_METERS)
+			{
+				remove[i] = 0;
+			}
+		}
+	}
+	removed = objects_remove_flagged(objects, remove);
+	SDL_free(remove);
+	SDL_free(cliffs);
+	return removed;
 }
 
 bool place_rocks(objects_t *objects, terrain_t *terrain, const water_t *water, place_rocks_result_t *result)
@@ -2480,11 +2674,11 @@ bool place_rocks(objects_t *objects, terrain_t *terrain, const water_t *water, p
 	SDL_zerop(result);
 	SDL_zero(falls);
 	place_start(place, objects, terrain, water, 0x40C5ull);
-	result->removed = clear_boulders(&falls, place->rock_types, ROCK_KINDS, 0);
+	result->removed = remove_outcrops(place) + clear_boulders(&falls, place->rock_types, ROCK_KINDS, 0);
 	result->no_models = need_types(objects, place->rock_types, ROCK_KINDS);
 	ok = falls_start(&falls);
 	boxes = falls.cliff_count;
-	ok = ok && find_fallen(&falls) && find_trees(&falls) && find_rocks(&falls);
+	ok = ok && find_fallen(&falls) && find_trees(&falls) && find_rocks(&falls, result);
 	if (ok)
 	{
 		for (int n = 0; n < falls.count; n++)
@@ -2493,8 +2687,8 @@ bool place_rocks(objects_t *objects, terrain_t *terrain, const water_t *water, p
 			{
 				if (place->rock_types[k] == falls.boulders[n].type)
 				{
-					int *counts[ROCK_SORTS] = { &result->river, &result->woods, &result->loose, &result->crags, &result->standing, &result->tors,
-						&result->arches };
+					int *counts[ROCK_SORTS] = { &result->river, &result->woods, &result->loose, NULL, &result->outcrops, &result->crags, &result->hoodoos,
+						&result->standing, &result->tors, &result->arches };
 
 					(*counts[rock_kinds[k].sort])++;
 				}

@@ -1600,13 +1600,15 @@ Console `populate` alone runs every piece in its order (populate_command's
 table, console_commands.c: a new piece is a line there).
 
 Console `populate rocks` (world_place_rocks, place_rocks, same file), after
-both: the other 30 kinds (rock_kinds: name and sort), the old ones away
+both: the other 36 kinds (rock_kinds: name and sort), the old ones away
 first. River stones within 2.5 m of water and no deeper than 0.45 m; the old
 small props (boulder_small, boulder_holes, river_rock) among trees, never
 where one stands; boulder_1..4 out to 150 m from the mountains' feet, thinner
-the farther; crags on hills' ridges, only in the stretches a noise makes the
-quartzite's and 90 m from any foot (no pink by the gray cliffs); standing
-stones 1 to 3 together in the open; a tor on a hilltop; two of each arch, at
+the farther; small ones of those three over the whole plain, in patches
+(find_plain_rocks); outcrop_1..3 in the meadows, 45 m from any cliff (by that
+the next run tells them from place_cliffs' own); all the hoodoos in one place
+of the map and all the crags in another (find_area, fill_area; the console
+tells where); standing stones 1 to 3 together in the open; a tor on a hilltop; two of each arch, at
 the best of 4000 places (level under it, high round about). None of them on
 ground that falls over 35 m within 120 m but the woods' and the rivers'. How
 each sort lies: sort_lies. The ground is not changed. After villages or woods

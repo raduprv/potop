@@ -54,7 +54,13 @@ typedef struct
 	int river;
 	int woods;
 	int loose;
-	int crags;
+	int outcrops;
+	int crags;                     // all round crags_x, crags_z (below 0: there are none)
+	int hoodoos;                   // the same
+	float crags_x;
+	float crags_z;
+	float hoodoos_x;
+	float hoodoos_z;
 	int standing;
 	int tors;
 	int arches;
@@ -63,10 +69,12 @@ typedef struct
 } place_rocks_result_t;
 
 // All the other rocks (populate rocks), each where it belongs: river stones
-// in the shallows and on the banks, the old small ones in the woods,
-// boulder_1..4 out from the mountains' feet, crags on the hills' ridges, a
-// tor on a hilltop, standing stones in the open, two of each arch. The old
-// ones away first; cliffs and fallen boulders stay, the ground too
+// in the shallows and on the banks, small ones in the woods and, with a few
+// of the river's, all over the plain, boulder_1..4 out from the mountains'
+// feet, outcrops in the meadows, a tor on a hilltop, standing stones in the
+// open, two of each arch; the hoodoos all in one place, the crags in
+// another. The old ones away first; cliffs and fallen boulders stay, the
+// ground too
 bool place_rocks(objects_t *objects, terrain_t *terrain, const water_t *water, place_rocks_result_t *result);
 
 #endif
