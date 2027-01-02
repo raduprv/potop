@@ -1618,7 +1618,8 @@ Console `stream [stone | timber | none] [mill]` (world_place_river, place_river.
 trial, no piece of populate yet: a river's bed from where the screen's middle
 looks. find_way: the cheapest way over the coarse field (Dijkstra) that never
 climbs, cuts at most 11 m, keeps to valleys, round what is built and the
-cliffs, to water, the map's edge or the lowest ground; make_line: smoothed,
+cliffs, to water, the map's edge or the lowest ground; find_lakes: begun in or by
+a lake it comes out of it, and it never goes to a lake that stands higher; make_line: smoothed,
 winding; make_bed: never climbs (between a line that cuts every rise and one
 that fills every dip); find_bridge: a straight level stretch, the ground
 brought to one level at both ends; carve: outer banks steep, inner shallow,

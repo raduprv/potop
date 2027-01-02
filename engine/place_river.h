@@ -27,6 +27,7 @@ typedef struct
 	bool found;                    // a way down from there
 	bool bridge_type_missing;      // objects.ini has none of that name, or no model
 	bool bridge;
+	bool from_lake;                // it comes out of a lake
 	river_end_t end;
 	float length_meters;
 	float start[2];                // the upper end (x, z): where a spring goes

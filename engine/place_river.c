@@ -32,6 +32,11 @@
 #define BORDER_METERS 12.0f
 // How deep the water is put in
 #define WATER_METERS 0.6f
+// Out of a lake (one of so many coarse cells at least, this near where it
+// is to begin), its bed is as deep as elsewhere only so far on
+#define LAKE_CELLS_LEAST 12
+#define LAKE_NEAR_CELLS 6
+#define LAKE_DEEPENS_METERS 60.0f
 // Stones and plants in patches so long, one or the other more
 #define PATCH_METERS 17.0f
 #define WILLOW_METERS 45.0f
@@ -61,6 +66,8 @@ typedef struct
 	float bed;                     // meters
 	float bed_half;
 	float calm;                    // 1 at the bridge: straight banks, one width
+	float depth;                   // its banks over its bed: shallow where it leaves a lake, or that would run dry
+	bool lake;                     // still in the lake it comes from
 } river_point_t;
 
 typedef struct
@@ -187,11 +194,126 @@ static float *make_broad(const place_t *place)
 	return broad;
 }
 
+// The lakes, for the way: the field is brought to the water's level where
+// there is any (to a river a lake is no hollow), and where it begins in a
+// lake or by one, that lake's cells are marked (1) and it begins in it.
+// near: the highest water of other lakes within four cells (its winding and
+// its banks have room; far down: none).
+// False: no memory
+static bool find_lakes(place_t *place, float *from_x, float *from_z, uint8_t *own, float *near)
+{
+	const water_t *water = place->water;
+	const terrain_t *terrain = place->terrain;
+	int size = place->field_size;
+	int cells = (int)(FIELD_CELL_METERS / terrain->cell_size_meters + 0.5f);
+	size_t cell_count = (size_t)size * (size_t)size;
+	float *levels = SDL_malloc(sizeof(float) * cell_count);
+	int *queue = SDL_malloc(sizeof(int) * cell_count);
+	int start_i = SDL_clamp((int)(*from_x / FIELD_CELL_METERS), 1, size - 2);
+	int start_j = SDL_clamp((int)(*from_z / FIELD_CELL_METERS), 1, size - 2);
+	int start = -1;
+	int nearest = LAKE_NEAR_CELLS * LAKE_NEAR_CELLS + 1;
+	int count = 0;
+
+	if (levels == NULL || queue == NULL)
+	{
+		SDL_free(levels);
+		SDL_free(queue);
+		return false;
+	}
+	for (int j = 0; j < size; j++)
+	{
+		for (int i = 0; i < size; i++)
+		{
+			float *level = &levels[j * size + i];
+
+			*level = -1e9f;
+			near[j * size + i] = -1e9f;
+			if (water == NULL || water->depth == NULL || water->size != terrain->size)
+			{
+				continue;
+			}
+			for (int y = j * cells; y < SDL_min((j + 1) * cells, terrain->size); y++)
+			{
+				for (int x = i * cells; x < SDL_min((i + 1) * cells, terrain->size); x++)
+				{
+					if (water->depth[y * terrain->size + x] > TERRAIN_HEIGHT_UNITS_PER_METER / 8)
+					{
+						*level = SDL_max(*level, (float)((double)terrain->heights[y * terrain->size + x] + water->depth[y * terrain->size + x]) * TERRAIN_METERS_PER_HEIGHT_UNIT);
+					}
+				}
+			}
+			if (*level > -1e8f)
+			{
+				int off = (i - start_i) * (i - start_i) + (j - start_j) * (j - start_j);
+
+				place->field[j * size + i] = SDL_max(place->field[j * size + i], *level);
+				if (off < nearest)
+				{
+					nearest = off;
+					start = j * size + i;
+				}
+			}
+		}
+	}
+	if (start >= 0)
+	{
+		queue[count++] = start;
+		own[start] = 1;
+		for (int n = 0; n < count; n++)
+		{
+			for (int k = 0; k < 9; k++)
+			{
+				int i = queue[n] % size + k % 3 - 1;
+				int j = queue[n] / size + k / 3 - 1;
+				int next = j * size + i;
+
+				// (one lake: one level; a stream that runs into it is none of it)
+				if (i >= 0 && j >= 0 && i < size && j < size && !own[next] && levels[next] > -1e8f && SDL_fabsf(levels[next] - levels[start]) < 0.15f)
+				{
+					own[next] = 1;
+					queue[count++] = next;
+				}
+			}
+		}
+		if (count < LAKE_CELLS_LEAST)
+		{
+			SDL_memset(own, 0, cell_count);
+		}
+		else
+		{
+			*from_x = ((float)(start % size) + 0.5f) * FIELD_CELL_METERS;
+			*from_z = ((float)(start / size) + 0.5f) * FIELD_CELL_METERS;
+		}
+	}
+	for (int cell = 0; cell < (int)cell_count; cell++)
+	{
+		if (levels[cell] < -1e8f || own[cell])
+		{
+			continue;
+		}
+		for (int k = 0; k < 81; k++)
+		{
+			int i = cell % size + k % 9 - 4;
+			int j = cell / size + k / 9 - 4;
+
+			if (i >= 0 && j >= 0 && i < size && j < size)
+			{
+				near[j * size + i] = SDL_max(near[j * size + i], levels[cell]);
+			}
+		}
+	}
+	SDL_free(levels);
+	SDL_free(queue);
+	return true;
+}
+
 // The cheapest way (coarse cells) from there to an end: along valleys, with
-// as little cut and as little aslant of a hill as can be. Each cell knows how
+// as little cut and as little aslant of a hill as can be, never near a lake that stands higher
+// (it would run out into it). Each cell knows how
 // high the river is once it got there: never higher than before. Out: the
 // cells from the end back to the start, their count (0: no way), -1: no memory
-static int find_way(const place_t *place, float from_x, float from_z, int **cells_out, river_end_t *end_out)
+static int find_way(const place_t *place, float from_x, float from_z, const uint8_t *own, const float *near, int **cells_out, river_end_t *end_out)
 {
 	int size = place->field_size;
 	size_t cell_count = (size_t)size * (size_t)size;
@@ -274,6 +396,11 @@ static int find_way(const place_t *place, float from_x, float from_z, int **cell
 				continue;
 			}
 			level = SDL_min(levels[step.cell], place->field[next]);
+			// (not back into its own lake, nor to one that stands higher)
+			if ((own[next] && !own[step.cell]) || near[next] > level + 0.2f)
+			{
+				continue;
+			}
 			cut = place->field[next] - level;
 			if (cut > CUT_MOST)
 			{
@@ -297,7 +424,7 @@ static int find_way(const place_t *place, float from_x, float from_z, int **cell
 			{
 				costs[next] = cost;
 				levels[next] = level;
-				lengths[next] = lengths[step.cell] + meters;
+				lengths[next] = own[next] ? 0.0f : lengths[step.cell] + meters;
 				before[next] = step.cell;
 				ok = queue_add(&queue, cost, next);
 			}
@@ -524,13 +651,14 @@ static bool make_line(river_t *river, const int *cells, int cell_count, river_en
 // How high the bed is: between a line that is cut through whatever stands
 // higher than what came before, and one that fills every dip, but never far
 // over the first; neither climbs
-static bool make_bed(river_t *river)
+static bool make_bed(river_t *river, const uint8_t *own)
 {
 	const terrain_t *terrain = river->place.terrain;
 	int count = river->count;
 	float *ground = SDL_malloc(sizeof(float) * (size_t)count * 3u);
 	float *cut = ground + count;
 	float *fill = ground + count * 2;
+	int shore = -1;                // the last point still in the lake it comes from
 
 	if (ground == NULL)
 	{
@@ -543,7 +671,20 @@ static bool make_bed(river_t *river)
 		float right = terrain_sample_height_meters(terrain, at->x - at->across_x * 5.0f, at->z - at->across_z * 5.0f);
 		float middle = terrain_sample_height_meters(terrain, at->x, at->z);
 
+		int cell = SDL_clamp((int)(at->z / FIELD_CELL_METERS), 0, river->place.field_size - 1) * river->place.field_size
+			+ SDL_clamp((int)(at->x / FIELD_CELL_METERS), 0, river->place.field_size - 1);
+
 		ground[i] = SDL_min(SDL_min(left, right), middle + 0.5f);
+		// (the field stands at a lake's level, not at its floor)
+		river->points[i].lake = own[cell] != 0;
+		if (own[cell] || place_any_water(&river->place, at->x, at->z, 1.0f))
+		{
+			ground[i] = SDL_max(ground[i], river->place.field[cell]);
+		}
+		if (own[cell])
+		{
+			shore = i;
+		}
 	}
 	for (int i = 0; i < count; i++)
 	{
@@ -566,8 +707,19 @@ static bool make_bed(river_t *river)
 	}
 	for (int i = 0; i < count; i++)
 	{
-		river->points[i].bed = 0.5f * (cut[i] + SDL_min(fill[i], cut[i] + 2.0f)) - DEPTH_METERS;
+		river->points[i].lake = i <= shore;
+		river->points[i].depth = shore < 0 ? DEPTH_METERS
+			: mix_float(WATER_METERS, DEPTH_METERS, smooth_between(0.0f, LAKE_DEEPENS_METERS, (float)(i - shore)));
+		// (near the lake it comes from no dip is filled: that would be a sill
+		// over the water)
+		river->points[i].bed = mix_float(cut[i], SDL_min(fill[i], cut[i] + 2.0f),
+			shore < 0 ? 0.5f : 0.5f * smooth_between(0.0f, LAKE_DEEPENS_METERS, (float)(i - shore))) - river->points[i].depth;
 		river->points[i].bed_half = BED_HALF_METERS * (1.15f + 0.35f * noise_simplex(&river->place.noise, (float)i / 37.0f, 5.1f));
+	}
+	// (a bed that grows deeper falls the faster; still it never climbs)
+	for (int i = 1; i < count; i++)
+	{
+		river->points[i].bed = SDL_min(river->points[i].bed, river->points[i - 1].bed);
 	}
 	SDL_free(ground);
 	return true;
@@ -623,7 +775,7 @@ static int find_mill(river_t *river)
 		float score;
 		float uneven = 0.0f;
 
-		if (turn > 0.35f || fall > 0.1f || at->bed + WATER_METERS < river->lake_level + 0.05f || (river->bridge_first >= 0 && SDL_abs(i - river->bridge_first) < MILL_FROM_BRIDGE)
+		if (turn > 0.35f || fall > 0.1f || at->depth < DEPTH_METERS - 0.05f || at->bed + WATER_METERS < river->lake_level + 0.05f || (river->bridge_first >= 0 && SDL_abs(i - river->bridge_first) < MILL_FROM_BRIDGE)
 			|| middle_x < 25.0f || middle_z < 25.0f || middle_x > place->map_meters - 25.0f || middle_z > place->map_meters - 25.0f
 			|| place_any_taken(place, middle_x, middle_z, 9.0f, 3) || place_any_water(place, middle_x, middle_z, 8.0f))
 		{
@@ -820,16 +972,14 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 			float slope;
 			float channel;
 			float rough;
+			bool wet;
 
 			if (nearest[index] < 0 || place_any_taken(place, x, z, 0.0f, 1))
 			{
 				continue;
 			}
-			// (what is under water already stays)
-			if (place->water != NULL && place->water->depth != NULL && place->water->depth[index] > TERRAIN_HEIGHT_UNITS_PER_METER / 5)
-			{
-				continue;
-			}
+			// (a lake's floor is cut where it is too shallow, never raised)
+			wet = place->water != NULL && place->water->depth != NULL && place->water->depth[index] > TERRAIN_HEIGHT_UNITS_PER_METER / 8;
 			at = &river->points[nearest[index]];
 			side = (x - at->x) * at->across_x + (z - at->z) * at->across_z >= 0.0f ? 1.0f : -1.0f;
 			// (in long waves: short ones are teeth on cells of a meter)
@@ -845,16 +995,16 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 				float high = slope * past;
 
 				// (an inner bank that goes on up is a hill's, not the river's)
-				if (high > DEPTH_METERS - 0.25f)
+				if (high > at->depth - 0.25f)
 				{
-					float from = (DEPTH_METERS - 0.25f) / slope;
+					float from = (at->depth - 0.25f) / slope;
 
-					high = DEPTH_METERS - 0.25f + SDL_min(slope, 0.6f) * (past - from) + 0.02f * (past - from) * (past - from);
+					high = at->depth - 0.25f + SDL_min(slope, 0.6f) * (past - from) + 0.02f * (past - from) * (past - from);
 				}
 				channel += high;
 			}
 			// Where a dip was not cut down to, its banks are raised first
-			then = SDL_max(now, at->bed + DEPTH_METERS - 0.15f - 0.25f * SDL_max(past - 4.0f, 0.0f));
+			then = wet ? now : SDL_max(now, at->bed + at->depth - 0.15f - 0.25f * SDL_max(past - 4.0f, 0.0f));
 			// (and a mountain beside it is not eaten into)
 			then = mix_float(round_lower(then, channel, 0.5f), then, smooth_between(11.0f, REACH_METERS, out));
 			if (channel < at->bed + 0.7f + 0.3f * rough && terrain->soil_types[index] != SOIL_ROCK)
@@ -928,7 +1078,7 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 			continue;
 		}
 		at = &river->points[nearest[index]];
-		if (terrain_sample_height_meters(terrain, instance->x, instance->z) < at->bed + 0.8f * DEPTH_METERS
+		if (terrain_sample_height_meters(terrain, instance->x, instance->z) < at->bed + 0.8f * at->depth && !at->lake
 			&& (instance->x - at->x) * (instance->x - at->x) + (instance->z - at->z) * (instance->z - at->z) < 64.0f)
 		{
 			in_way[n] = 1;
@@ -1351,7 +1501,7 @@ static void fill_river(const river_t *river, water_t *water, place_river_result_
 	{
 		const river_point_t *at = &river->points[n];
 		// (as high as the lake it ends in, or that would run back up into it)
-		float stands = SDL_max(at->bed + WATER_METERS, SDL_min(river->lake_level, at->bed + DEPTH_METERS - 0.1f));
+		float stands = SDL_max(at->bed + WATER_METERS, SDL_min(river->lake_level, at->bed + at->depth - 0.1f));
 		int level = (int)SDL_lroundf(stands * (float)TERRAIN_HEIGHT_UNITS_PER_METER);
 		int middle_x = (int)SDL_floorf(at->x / cell_meters + 0.5f);
 		int middle_z = (int)SDL_floorf(at->z / cell_meters + 0.5f);
@@ -1422,6 +1572,8 @@ bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float f
 	int *cells = NULL;
 	int cell_count = 0;
 	uint8_t *in_way = NULL;
+	uint8_t *own = NULL;
+	float *near = NULL;
 	bool ok;
 
 	SDL_zerop(result);
@@ -1446,14 +1598,19 @@ bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float f
 	{
 		place_mark_built(&river.place);
 		mark_cliffs(&river.place);
-		cell_count = find_way(&river.place, from_x, from_z, &cells, &result->end);
+		own = SDL_calloc((size_t)river.place.field_size * (size_t)river.place.field_size, 1);
+		near = SDL_malloc(sizeof(float) * (size_t)river.place.field_size * (size_t)river.place.field_size);
+		ok = own != NULL && near != NULL && find_lakes(&river.place, &from_x, &from_z, own, near);
+		cell_count = ok ? find_way(&river.place, from_x, from_z, own, near, &cells, &result->end) : -1;
 		ok = cell_count >= 0;
+		result->from_lake = ok && own[SDL_clamp((int)(from_z / FIELD_CELL_METERS), 1, river.place.field_size - 2) * river.place.field_size
+			+ SDL_clamp((int)(from_x / FIELD_CELL_METERS), 1, river.place.field_size - 2)] != 0;
 		result->found = cell_count >= 2;
 	}
 	if (ok && result->found)
 	{
 		in_way = SDL_calloc((size_t)SDL_max(objects->instance_count, 1), 1);
-		ok = in_way != NULL && make_line(&river, cells, cell_count, result->end) && make_bed(&river);
+		ok = in_way != NULL && make_line(&river, cells, cell_count, result->end) && make_bed(&river, own);
 		if (ok && river.bridge_type >= 0)
 		{
 			const object_model_t *model = &objects->models[objects->types.types[river.bridge_type].model];
@@ -1504,6 +1661,8 @@ bool place_river(objects_t *objects, terrain_t *terrain, water_t *water, float f
 		}
 	}
 	SDL_free(cells);
+	SDL_free(own);
+	SDL_free(near);
 	SDL_free(in_way);
 	SDL_free(river.points);
 	SDL_free(river.place.field);

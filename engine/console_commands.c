@@ -787,6 +787,10 @@ static void stream_command(potop_t *potop, const char *first, const char *second
 	SDL_Log("stream: %.0f m from %.0f %.0f to %s at %.0f %.0f, %.1f m down, cut %.1f m at the deepest, %d plants and stones out of it (%llu ms)",
 		(double)river.length_meters, (double)river.start[0], (double)river.start[1], end_names[river.end], (double)river.finish[0], (double)river.finish[1],
 		(double)river.drop_meters, (double)river.deepest_cut, river.removed, (unsigned long long)(SDL_GetTicks() - start));
+	if (river.from_lake)
+	{
+		SDL_Log("stream: it comes out of the lake there");
+	}
 	SDL_Log("stream: %d stones and plants along it, %.0f m3 of water in it; %s at its upper end, goto %.0f %.0f", river.dressed,
 		(double)river.water_cubic_meters, river.spring ? "a spring" : "no spring (too many, or one was there)", (double)river.start[0], (double)river.start[1]);
 	if (river.bridge)
