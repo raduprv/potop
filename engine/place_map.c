@@ -194,7 +194,7 @@ bool place_is_nature(const place_t *place, const object_instance_t *instance)
 	{
 		int category = place->objects->types.types[instance->type].category;
 
-		if (category >= 0 && (category == place->tree_category || category == place->wood_category))
+		if (category >= 0 && (category == place->tree_category || category == place->wood_category || category == place->bush_category))
 		{
 			return true;
 		}
@@ -322,6 +322,7 @@ void place_start(place_t *place, objects_t *objects, terrain_t *terrain, const w
 	}
 	place->tree_category = object_types_find_category(&objects->types, "trees");
 	place->wood_category = object_types_find_category(&objects->types, "dead wood");
+	place->bush_category = object_types_find_category(&objects->types, "bushes");
 }
 
 // How far every coarse cell is from a mountain's foot (meters): the feet

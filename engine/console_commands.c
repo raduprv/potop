@@ -698,6 +698,27 @@ static bool populate_rocks(potop_t *potop)
 	return true;
 }
 
+static bool populate_shrubs(potop_t *potop)
+{
+	uint64_t start = SDL_GetTicks();
+	place_shrubs_result_t shrubs;
+
+	physics_wait(&potop->world.physics);
+	if (!world_place_shrubs(&potop->world, &shrubs))
+	{
+		SDL_Log("populate shrubs: out of memory");
+		return false;
+	}
+	SDL_Log("populate shrubs: %d old ones away; %d along the woods, %d in %d thickets (%llu ms)", shrubs.removed, shrubs.belts, shrubs.in_thickets,
+		shrubs.thickets, (unsigned long long)(SDL_GetTicks() - start));
+	if (shrubs.no_models > 0)
+	{
+		SDL_Log("populate shrubs: %d of the 5 kinds (hazel, hawthorn, hawthorn_flowers, dog_rose, juniper) are not in objects.ini or have no model",
+			shrubs.no_models);
+	}
+	return true;
+}
+
 static bool populate_wood(potop_t *potop)
 {
 	uint64_t start = SDL_GetTicks();
@@ -746,7 +767,7 @@ static void populate_command(potop_t *potop, const char *what)
 		const char *name;
 		bool (*run)(potop_t *potop);
 	} pieces[] = { { "cliffs", populate_cliffs }, { "boulders", populate_boulders }, { "trees", populate_trees }, { "rocks", populate_rocks },
-		{ "wood", populate_wood }, { "plants", populate_plants } };
+		{ "shrubs", populate_shrubs }, { "wood", populate_wood }, { "plants", populate_plants } };
 	bool any = false;
 
 	for (int i = 0; i < (int)SDL_arraysize(pieces); i++)
@@ -762,7 +783,7 @@ static void populate_command(potop_t *potop, const char *what)
 	}
 	if (!any)
 	{
-		SDL_Log("populate [cliffs|boulders|trees|rocks|wood|plants] (none named: all, in this order)");
+		SDL_Log("populate [cliffs|boulders|trees|rocks|shrubs|wood|plants] (none named: all, in this order)");
 	}
 }
 

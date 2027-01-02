@@ -1631,6 +1631,11 @@ water and a spring. Run after the trees and rocks (it clears what is in its
 way); it turns the erosion off (console `erosion on | off`, world.no_erosion;
 the --no-erosion option is the editor's alone); then bake. `river` is kept for a wide one.
 
+Console `populate shrubs` (place_shrubs, in place_plants.c), after the rocks,
+before those below: shrub_kinds (hazel, hawthorn, hawthorn_flowers, dog_rose,
+juniper: objects.ini's bushes), grow_belt along the woods' edges, grow_thicket
+in the open, on the dry grass of the clay, junipers high up.
+
 Console `populate wood`, `populate plants` (place_plants.c), after the rocks.
 sort_at says what sort of place a spot is (place_sort_t: under broadleaved
 crowns or conifers, woods' edge, meadow, clay, its border, sand, arid, heights);

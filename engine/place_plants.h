@@ -57,4 +57,18 @@ bool place_wood(objects_t *objects, terrain_t *terrain, const water_t *water, pl
 // garden's own, a layout's, stay)
 bool place_plants(objects_t *objects, terrain_t *terrain, const water_t *water, place_plants_result_t *result);
 
+typedef struct
+{
+	int removed;
+	int belts;                     // along the woods' edges
+	int in_thickets;
+	int thickets;
+	int no_models;                 // kinds objects.ini has not, or without a model
+} place_shrubs_result_t;
+
+// The shrubs (hazel, hawthorn, dog rose, juniper): a belt with gaps along the
+// woods' edges, thickets in the open. After place_trees and place_rocks,
+// before the two above. Every one of those kinds away first
+bool place_shrubs(objects_t *objects, terrain_t *terrain, const water_t *water, place_shrubs_result_t *result);
+
 #endif

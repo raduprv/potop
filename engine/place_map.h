@@ -111,6 +111,7 @@ typedef struct
 	int rock_types[ROCK_KINDS];    // (and here)
 	int tree_category;             // objects.ini's: trees, dead wood (-1: not there)
 	int wood_category;
+	int bush_category;
 	int field_size;
 	float *field;                  // the coarse heights (meters)
 	uint8_t *taken;                // per coarse cell: what was built or laid out is there (1), a cliff (2), room round a run that is done (4)

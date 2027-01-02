@@ -162,6 +162,55 @@ static const struct
 	{ "lotus", { 0.0f }, 1, 1, 1.0f }
 };
 
+// --- The shrubs, what may be changed --------------------------------------------
+
+// Along the woods, out of the crowns but so near one: a belt with gaps (the
+// noise over this, so wide, has it), a coarse cell's chance of a shrub
+#define BELT_METERS 9.0f
+#define BELT_GAP_METERS 42.0f
+#define BELT_FROM -0.12f
+#define BELT_CHANCE 0.5f
+// (with more of the land about under crowns it is a gap within the woods)
+#define BELT_WOODS_MOST 0.36f
+// In the open: a cell's chance of a thicket's middle where they are
+// thickest; a third or so of the open land has none (the noise, so wide)
+#define THICKET_CHANCE 0.022f
+#define THICKET_LAND_METERS 190.0f
+#define THICKET_FROM -0.30f
+#define THICKET_TO 0.25f
+// How wide one is from its middle out, the long way up to so many times
+// that; one shrub to so many square meters
+#define THICKET_LEAST_METERS 2.5f
+#define THICKET_MOST_METERS 7.0f
+#define THICKET_LONGEST 2.4f
+#define THICKET_SHRUB_AREA 6.5f
+// On the clay, where it has dry grass, and high up, as a share of that
+#define THICKET_CLAY_SHARE 0.45f
+#define THICKET_HEIGHTS_SHARE 1.3f
+// So much of one is of its own kind
+#define THICKET_OWN_SHARE 0.6f
+// A shrub's room, of its reach: they grow into one another
+#define SHRUB_ROOM_SHARE 0.42f
+#define SHRUB_ROOM_MOST 2.4f
+#define SHRUB_SLOPE_MOST 0.7f
+// Nothing small grows under one so far out, of its reach
+#define SHRUB_SOLID_SHARE 0.35f
+
+#define SHRUB_KINDS 5
+static const struct
+{
+	const char *name;
+	float weights[PLACE_SORTS];    // (PLACE_EDGE: along the woods)
+} shrub_kinds[SHRUB_KINDS] = {
+	{ "hazel", { [PLACE_EDGE] = 3.0f, [PLACE_MEADOW] = 1.2f } },
+	{ "hawthorn", { [PLACE_EDGE] = 2.0f, [PLACE_MEADOW] = 2.5f, [PLACE_CLAY_EDGE] = 1.2f } },
+	{ "hawthorn_flowers", { [PLACE_EDGE] = 0.8f, [PLACE_MEADOW] = 1.0f, [PLACE_CLAY_EDGE] = 0.4f } },
+	{ "dog_rose", { [PLACE_EDGE] = 1.6f, [PLACE_MEADOW] = 1.8f, [PLACE_CLAY_EDGE] = 1.8f } },
+	{ "juniper", { [PLACE_MEADOW] = 0.15f, [PLACE_CLAY_EDGE] = 0.6f, [PLACE_HEIGHTS] = 3.0f } }
+};
+
+// --------------------------------------------------------------------------------
+
 // A fine map of what nothing grows in: rocks, logs, trunks (a bit each)
 #define SOLID_CELL_METERS 0.5f
 // A model's outline from above, filled, this many cells along its longer side
@@ -457,6 +506,13 @@ static bool look_at_map(low_t *low)
 
 		if (type->model < 0 || (!tree && !rock))
 		{
+			for (int k = 0; k < SHRUB_KINDS && type->model >= 0 && place->bush_category >= 0 && type->category == place->bush_category; k++)
+			{
+				if (SDL_strcmp(type->name, shrub_kinds[k].name) == 0)
+				{
+					mark_disc(low, instance->x, instance->z, SHRUB_SOLID_SHARE * objects->models[type->model].horizontal_radius * instance->scale);
+				}
+			}
 			continue;
 		}
 		mark_instance(low, instance, tree);
@@ -1151,6 +1207,239 @@ bool place_wood(objects_t *objects, terrain_t *terrain, const water_t *water, pl
 	{
 		SDL_free(types[k]);
 	}
+	SDL_free(cells);
+	SDL_free(remove);
+	low_free(&low);
+	return ok;
+}
+
+// --- The shrubs -------------------------------------------------------------------
+
+// Their own types, how far they reach, how wide their wood is at its foot
+typedef struct
+{
+	int types[SHRUB_KINDS];        // -1: not there
+	float reach[SHRUB_KINDS];
+	float foot[SHRUB_KINDS];
+} shrubs_t;
+
+static int pick_shrub(random_t *random, const shrubs_t *shrubs, place_sort_t sort)
+{
+	float all = 0.0f;
+	float pick;
+	int last = -1;
+
+	for (int k = 0; k < SHRUB_KINDS; k++)
+	{
+		all += shrubs->types[k] >= 0 ? shrub_kinds[k].weights[sort] : 0.0f;
+	}
+	pick = random_range(random, 0.0f, all);
+	for (int k = 0; k < SHRUB_KINDS; k++)
+	{
+		if (shrubs->types[k] >= 0 && shrub_kinds[k].weights[sort] > 0.0f)
+		{
+			last = k;
+			pick -= shrub_kinds[k].weights[sort];
+			if (pick <= 0.0f)
+			{
+				break;
+			}
+		}
+	}
+	return last;
+}
+
+// How near the next crown is, looked for so far round (coarse cells)
+static float crown_away(const low_t *low, float x, float z, float most)
+{
+	const place_t *place = &low->place;
+	int middle_i = (int)(x / FIELD_CELL_METERS);
+	int middle_j = (int)(z / FIELD_CELL_METERS);
+	int reach = (int)(most / FIELD_CELL_METERS) + 1;
+	float nearest = 1e9f;
+
+	for (int j = SDL_max(middle_j - reach, 0); j <= SDL_min(middle_j + reach, place->field_size - 1); j++)
+	{
+		for (int i = SDL_max(middle_i - reach, 0); i <= SDL_min(middle_i + reach, place->field_size - 1); i++)
+		{
+			if (low->crowns[j * place->field_size + i] != 0)
+			{
+				float off_x = ((float)i + 0.5f) * FIELD_CELL_METERS - x;
+				float off_z = ((float)j + 0.5f) * FIELD_CELL_METERS - z;
+
+				nearest = SDL_min(nearest, off_x * off_x + off_z * off_z);
+			}
+		}
+	}
+	return SDL_sqrtf(nearest);
+}
+
+// size: 0 the smallest of its kind .. 1 the biggest
+static bool add_shrub(low_t *low, const shrubs_t *shrubs, int kind, float x, float z, float size)
+{
+	place_t *place = &low->place;
+	random_t *random = &place->random;
+	const object_type_t *type;
+	float scale;
+	float room;
+	uint8_t soil;
+
+	if (kind < 0 || !on_map(place, x, z))
+	{
+		return false;
+	}
+	type = &place->objects->types.types[shrubs->types[kind]];
+	scale = mix_float(type->scale_minimum, type->scale_maximum, SDL_clamp(size, 0.0f, 1.0f)) * random_range(random, 1.0f - SIZE_MORE, 1.0f + SIZE_MORE);
+	room = SDL_clamp(SHRUB_ROOM_SHARE * shrubs->reach[kind] * scale, 0.3f, SHRUB_ROOM_MOST);
+	soil = soil_at(place->terrain, x, z);
+	return (soil == SOIL_EARTH || soil == SOIL_CLAY) && slope_at(place, x, z) < SHRUB_SLOPE_MOST && !place_any_water(place, x, z, 1.5f)
+		&& is_free(low, x, z, room) && has_room(low, x, z, room) && take_room(low, x, z, room)
+		&& objects_add_lifted(place->objects, place->terrain, shrubs->types[kind], x, z, random_range(random, 0.0f, 2.0f * SDL_PI_F), scale, 0,
+			place_sink(place->terrain, x, z, shrubs->foot[kind] * scale));
+}
+
+static void grow_belt(low_t *low, const shrubs_t *shrubs, int cell, place_shrubs_result_t *result)
+{
+	place_t *place = &low->place;
+	random_t *random = &place->random;
+	float x = place_random_spot(random, cell % place->field_size);
+	float z = place_random_spot(random, cell / place->field_size);
+	float away;
+
+	if (random_range(random, 0.0f, 1.0f) > BELT_CHANCE || low->crowns[cell] != 0 || low->woods[cell] < BY_WOODS || low->woods[cell] > BELT_WOODS_MOST
+		|| soil_at(place->terrain, x, z) != SOIL_EARTH
+		|| noise_simplex(&place->noise, x / BELT_GAP_METERS + 11.0f, z / BELT_GAP_METERS - 43.0f) < BELT_FROM)
+	{
+		return;
+	}
+	away = crown_away(low, x, z, BELT_METERS);
+	if (away > BELT_METERS)
+	{
+		return;
+	}
+	// (the smaller the farther out: the wood comes down to the grass)
+	result->belts += add_shrub(low, shrubs, pick_shrub(random, shrubs, PLACE_EDGE), x, z,
+		1.0f - 0.9f * smooth_between(2.5f, BELT_METERS, away) * random_range(random, 0.6f, 1.0f)) ? 1 : 0;
+}
+
+static void grow_thicket(low_t *low, const shrubs_t *shrubs, int cell, place_shrubs_result_t *result)
+{
+	place_t *place = &low->place;
+	random_t *random = &place->random;
+	float x = place_random_spot(random, cell % place->field_size);
+	float z = place_random_spot(random, cell / place->field_size);
+	float drawn = random_range(random, 0.0f, 1.0f);
+	float chance = THICKET_CHANCE;
+	place_sort_t sort;
+	float lowest;
+	float wide;
+	float longer;
+	float turn;
+	int own;
+	int many;
+	int grown = 0;
+
+	// (the cheap questions first)
+	if (drawn > THICKET_CHANCE * THICKET_HEIGHTS_SHARE || !on_map(place, x, z))
+	{
+		return;
+	}
+	sort = sort_at(low, x, z);
+	if (sort != PLACE_MEADOW && sort != PLACE_CLAY_EDGE)
+	{
+		return;
+	}
+	chance *= smooth_between(THICKET_FROM, THICKET_TO, noise_simplex(&place->noise, x / THICKET_LAND_METERS - 80.0f, z / THICKET_LAND_METERS + 25.0f));
+	place_ring_about(place, x, z, HEIGHTS_METERS, &lowest);
+	if (place_field_at(place, x, z) - lowest > HEIGHTS_FALL)
+	{
+		sort = PLACE_HEIGHTS;
+	}
+	chance *= sort == PLACE_CLAY_EDGE ? THICKET_CLAY_SHARE : (sort == PLACE_HEIGHTS ? THICKET_HEIGHTS_SHARE : 1.0f);
+	own = drawn < chance ? pick_shrub(random, shrubs, sort) : -1;
+	if (own < 0)
+	{
+		return;
+	}
+	// (most of them small)
+	wide = random_range(random, 0.0f, 1.0f);
+	wide = mix_float(THICKET_LEAST_METERS, THICKET_MOST_METERS, wide * wide);
+	longer = random_range(random, 1.0f, THICKET_LONGEST);
+	turn = random_range(random, 0.0f, 2.0f * SDL_PI_F);
+	many = SDL_max((int)(SDL_PI_F * wide * wide * longer / THICKET_SHRUB_AREA), 2);
+	// (tries: those without room or off their ground are lost)
+	for (int n = 0; n < many * 3 && grown < many; n++)
+	{
+		float angle = random_range(random, 0.0f, 2.0f * SDL_PI_F);
+		float out = n == 0 ? 0.0f : SDL_sqrtf(random_range(random, 0.0f, 1.0f));
+		float along = SDL_cosf(angle) * out * wide * longer;
+		float across = SDL_sinf(angle) * out * wide;
+		float at_x = x + along * SDL_cosf(turn) - across * SDL_sinf(turn);
+		float at_z = z + along * SDL_sinf(turn) + across * SDL_cosf(turn);
+		int kind = random_range(random, 0.0f, 1.0f) < THICKET_OWN_SHARE ? own : pick_shrub(random, shrubs, sort);
+
+		grown += add_shrub(low, shrubs, kind, at_x, at_z, 1.0f - 0.95f * out * random_range(random, 0.5f, 1.0f)) ? 1 : 0;
+	}
+	result->in_thickets += grown;
+	result->thickets += grown > 0 ? 1 : 0;
+}
+
+bool place_shrubs(objects_t *objects, terrain_t *terrain, const water_t *water, place_shrubs_result_t *result)
+{
+	low_t low;
+	shrubs_t shrubs;
+	uint8_t *remove = SDL_calloc((size_t)SDL_max(objects->instance_count, 1), 1);
+	int *cells = NULL;
+	bool ok = remove != NULL;
+
+	SDL_zerop(result);
+	SDL_zero(low);
+	SDL_zero(shrubs);
+	place_start(&low.place, objects, terrain, water, 0x54B0Bull);
+	for (int k = 0; k < SHRUB_KINDS; k++)
+	{
+		shrubs.types[k] = object_types_find(&objects->types, shrub_kinds[k].name);
+		for (int n = 0; n < objects->instance_count && ok && shrubs.types[k] >= 0; n++)
+		{
+			if (objects->instances[n].type == shrubs.types[k] && objects->instances[n].group == 0)
+			{
+				remove[n] = 1;
+			}
+		}
+		if (shrubs.types[k] < 0 || !objects_need_type(objects, shrubs.types[k]))
+		{
+			shrubs.types[k] = -1;
+			result->no_models++;
+			continue;
+		}
+		shrubs.reach[k] = objects->models[objects->types.types[shrubs.types[k]].model].horizontal_radius;
+		shrubs.foot[k] = place_foot_radius(objects, shrubs.types[k]);
+	}
+	if (ok)
+	{
+		result->removed = objects_remove_flagged(objects, remove);
+	}
+	ok = ok && place_make_field(&low.place);
+	if (ok)
+	{
+		place_mark_built(&low.place);
+		ok = look_at_map(&low) && shuffled_cells(&low.place, &cells);
+	}
+	if (ok && result->no_models < SHRUB_KINDS)
+	{
+		int count = low.place.field_size * low.place.field_size;
+
+		for (int n = 0; n < count; n++)
+		{
+			grow_thicket(&low, &shrubs, cells[n], result);
+		}
+		for (int n = 0; n < count; n++)
+		{
+			grow_belt(&low, &shrubs, cells[n], result);
+		}
+		objects_sort(objects);
+	}
+	ok = ok && !low.no_memory;
 	SDL_free(cells);
 	SDL_free(remove);
 	low_free(&low);

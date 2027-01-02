@@ -224,6 +224,19 @@ bool world_place_river(world_t *world, float from_x, float from_z, const char *b
 	return placed;
 }
 
+bool world_place_shrubs(world_t *world, place_shrubs_result_t *result)
+{
+	bool placed;
+
+	world_refresh_settings(world);
+	water_gpu_sync(&world->water, &world->terrain);
+	placed = place_shrubs(&world->objects, &world->terrain, &world->water, result);
+	material_map_restamp(&world->terrain, &world->objects);
+	world->ray_scene.made = false;
+	world->sky_window.stale = true;
+	return placed;
+}
+
 bool world_place_wood(world_t *world, place_wood_result_t *result)
 {
 	bool placed;

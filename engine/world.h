@@ -569,7 +569,8 @@ bool world_place_trees(world_t *world, place_trees_result_t *result);
 // The other rocks (place_rocks)
 bool world_place_rocks(world_t *world, place_rocks_result_t *result);
 
-// The dead wood, and the small plants (place_wood, place_plants)
+// The shrubs, the dead wood, the small plants (place_shrubs, place_wood, place_plants)
+bool world_place_shrubs(world_t *world, place_shrubs_result_t *result);
 bool world_place_wood(world_t *world, place_wood_result_t *result);
 bool world_place_plants(world_t *world, place_plants_result_t *result);
 
