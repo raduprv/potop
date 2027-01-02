@@ -1,11 +1,10 @@
 // The woods: the new populator's trees (the console's populate trees). Every
-// tree and piece of dead wood on the map is taken away first; then woods are
+// tree on the map is taken away first (the dead wood is place_plants.h's); then woods are
 // laid out (some 0.4 of the map: whole woods with edges and clearings, open
 // land between them), well mixed, most of the kinds that belong there:
 // willows and poplars by the water, oaks and hornbeams low, beeches higher,
 // spruces under the mountains, palms on sand. Birches and cherries at the
-// edges, a big tree alone here and there in the open, logs and stumps only
-// in the woods. On the mountains only a few dwarf pines, junipers and small
+// edges, a big tree alone here and there in the open. On the mountains only a few dwarf pines, junipers and small
 // spruces, where they have earth. None in a rock, a road, a house, the
 // water or another's crown.
 
@@ -30,7 +29,6 @@ typedef struct
 	int groves;                    // in small groups in the open
 	int palms;
 	int brush;                     // dwarf pines, junipers, a few spruces up the mountains
-	int dead_wood;
 	float share;                   // of the map under woods (0..1)
 	int no_models;
 } place_trees_result_t;

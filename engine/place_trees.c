@@ -82,8 +82,6 @@
 #define BRUSH_HEIGHT_MOST 0.8f
 #define BRUSH_SLOPE_MOST 0.95f
 #define BRUSH_EARTH_METERS 1.5f
-// Dead wood: a cell's chance in the woods
-#define WOOD_CHANCE 0.03f
 
 // --------------------------------------------------------------------------------
 
@@ -236,7 +234,7 @@ static void find_rocks_there(woods_t *woods)
 		const object_instance_t *instance = &objects->instances[i];
 		const object_type_t *type = &objects->types.types[instance->type];
 
-		if (type->category == rocks && type->model >= 0)
+		if ((type->category == rocks || (type->category >= 0 && type->category == woods->place.wood_category)) && type->model >= 0)
 		{
 			const object_model_t *model = &objects->models[type->model];
 			growth_t rock;
@@ -701,33 +699,6 @@ static void grow_brush(woods_t *woods, int cell, place_trees_result_t *result)
 		random_range(random, 0.0f, spruce ? 0.5f : 1.0f), CROWN_ROOM) ? 1 : 0;
 }
 
-static void lay_dead_wood(woods_t *woods, int cell, const int *wood_types, int wood_count, place_trees_result_t *result)
-{
-	place_t *place = &woods->place;
-	random_t *random = &place->random;
-	float x = place_random_spot(random, cell % place->field_size);
-	float z = place_random_spot(random, cell / place->field_size);
-	const object_type_t *type;
-	growth_t wood;
-
-	if (wood_count == 0 || random_range(random, 0.0f, 1.0f) > WOOD_CHANCE || woods->woods[cell] < 0.02f || !fertile(place, x, z)
-		|| slope_at(place, x, z) > 0.4f || woods->fall[cell] > SPRUCE_FALL_MOST || place_any_water(place, x, z, 2.0f) || place_any_taken(place, x, z, 2.0f, 1))
-	{
-		return;
-	}
-	SDL_zero(wood);
-	wood.type = wood_types[SDL_min((int)random_range(random, 0.0f, (float)wood_count), wood_count - 1)];
-	type = &place->objects->types.types[wood.type];
-	wood.x = x;
-	wood.z = z;
-	wood.scale = mix_float(type->scale_minimum, type->scale_maximum, random_range(random, 0.0f, 1.0f));
-	wood.foot = 0.6f * reach_of(place->objects, wood.type) * wood.scale;
-	if (room_for(woods, x, z, 0.0f, wood.foot, 1.0f) && keep_growth(woods, wood))
-	{
-		result->dead_wood++;
-	}
-}
-
 static int remove_trees(place_t *place)
 {
 	objects_t *objects = place->objects;
@@ -743,7 +714,7 @@ static int remove_trees(place_t *place)
 		int category = objects->types.types[objects->instances[i].type].category;
 
 		// (a yard's own trees stay: they are a layout's)
-		remove[i] = objects->instances[i].group == 0 && category >= 0 && (category == place->tree_category || category == place->wood_category) ? 1 : 0;
+		remove[i] = objects->instances[i].group == 0 && category >= 0 && category == place->tree_category ? 1 : 0;
 	}
 	removed = objects_remove_flagged(objects, remove);
 	SDL_free(remove);
@@ -765,8 +736,6 @@ bool place_trees(objects_t *objects, terrain_t *terrain, const water_t *water, p
 {
 	woods_t woods;
 	place_t *place = &woods.place;
-	int *wood_types = SDL_malloc((size_t)SDL_max(objects->types.type_count, 1) * sizeof(int));
-	int wood_count = 0;
 	int *cells = NULL;
 	int count = 0;
 	bool ok;
@@ -802,16 +771,7 @@ bool place_trees(objects_t *objects, terrain_t *terrain, const water_t *water, p
 			SDL_Log("populate trees: %s is in none of the woods (tree_kinds, place_trees.c)", objects->types.types[t].name);
 		}
 	}
-	for (int t = 0; t < objects->types.type_count && wood_types != NULL; t++)
-	{
-		const object_type_t *type = &objects->types.types[t];
-
-		if (type->category >= 0 && type->category == place->wood_category && !type->procedural && type->module_type < 0 && objects_need_type(objects, t))
-		{
-			wood_types[wood_count++] = t;
-		}
-	}
-	ok = wood_types != NULL && place_make_field(place);
+	ok = place_make_field(place);
 	if (ok)
 	{
 		count = place->field_size * place->field_size;
@@ -857,7 +817,6 @@ bool place_trees(objects_t *objects, terrain_t *terrain, const water_t *water, p
 			grow_palms(&woods, cells[n], result);
 			grow_brush(&woods, cells[n], result);
 			grow_alone(&woods, cells[n], result);
-			lay_dead_wood(&woods, cells[n], wood_types, wood_count, result);
 		}
 		{
 			// Each type's foot, worked out when the first of it comes
@@ -919,7 +878,6 @@ bool place_trees(objects_t *objects, terrain_t *terrain, const water_t *water, p
 	}
 	ok = ok && !woods.no_memory;
 	SDL_free(cells);
-	SDL_free(wood_types);
 	woods_free(&woods);
 	return ok;
 }

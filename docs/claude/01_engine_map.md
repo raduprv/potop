@@ -1631,6 +1631,15 @@ water and a spring. Run after the trees and rocks (it clears what is in its
 way); it turns the erosion off (console `erosion on | off`, world.no_erosion;
 the --no-erosion option is the editor's alone); then bake. `river` is kept for a wide one.
 
+Console `populate wood`, `populate plants` (place_plants.c), after the rocks.
+sort_at says what sort of place a spot is (place_sort_t: under broadleaved
+crowns or conifers, woods' edge, meadow, clay, its border, sand, arid, heights);
+plant_kinds is the table of what grows where, in patches of one kind;
+patch_chances how thick each place is. look_at_map marks what is solid in half
+meters (rocks and logs by their outline from above, trunks) and the crowns.
+grow_by_water, grow_at_rocks: the banks and lakes, the rocks' feet. The trees'
+piece leaves the dead wood alone.
+
 Console `populate rocks` (world_place_rocks, place_rocks, same file), after
 both: the other 36 kinds (rock_kinds: name and sort), the old ones away
 first. River stones within 2.5 m of water and no deeper than 0.45 m; the old

@@ -660,8 +660,8 @@ static bool populate_trees(potop_t *potop)
 		return false;
 	}
 	SDL_Log("populate trees: %d old ones away; woods over %.0f%% of the map: %d in oak woods, %d in beech, %d in spruce, %d at the edges; %d by the water, "
-		"%d alone, %d in groves, %d palms, %d up the mountains, %d dead wood (%llu ms)", trees.removed, (double)(trees.share * 100.0f), trees.low, trees.beech,
-		trees.spruce, trees.edge, trees.by_water, trees.alone, trees.groves, trees.palms, trees.brush, trees.dead_wood, (unsigned long long)(SDL_GetTicks() - start));
+		"%d alone, %d in groves, %d palms, %d up the mountains (%llu ms)", trees.removed, (double)(trees.share * 100.0f), trees.low, trees.beech,
+		trees.spruce, trees.edge, trees.by_water, trees.alone, trees.groves, trees.palms, trees.brush, (unsigned long long)(SDL_GetTicks() - start));
 	if (trees.no_models > 0)
 	{
 		SDL_Log("populate trees: %d kinds' models do not load", trees.no_models);
@@ -698,6 +698,45 @@ static bool populate_rocks(potop_t *potop)
 	return true;
 }
 
+static bool populate_wood(potop_t *potop)
+{
+	uint64_t start = SDL_GetTicks();
+	place_wood_result_t wood;
+
+	physics_wait(&potop->world.physics);
+	if (!world_place_wood(&potop->world, &wood))
+	{
+		SDL_Log("populate wood: out of memory");
+		return false;
+	}
+	SDL_Log("populate wood: %d old pieces away; %d logs, %d stumps, %d branches, %d washed up (%llu ms)", wood.removed, wood.logs, wood.stumps,
+		wood.branches, wood.by_water, (unsigned long long)(SDL_GetTicks() - start));
+	return true;
+}
+
+static bool populate_plants(potop_t *potop)
+{
+	uint64_t start = SDL_GetTicks();
+	place_plants_result_t plants;
+
+	physics_wait(&potop->world.physics);
+	if (!world_place_plants(&potop->world, &plants))
+	{
+		SDL_Log("populate plants: out of memory");
+		return false;
+	}
+	SDL_Log("populate plants: %d old ones away; under broadleaved trees %d, under conifers %d, at the woods' edges %d, meadows %d, clay %d and its borders %d, "
+		"sand %d, arid ground %d, high up %d, by the water %d, water lilies %d, at rocks' feet %d (%llu ms)", plants.removed, plants.added[PLACE_LEAFY],
+		plants.added[PLACE_NEEDLES], plants.added[PLACE_EDGE], plants.added[PLACE_MEADOW], plants.added[PLACE_CLAY], plants.added[PLACE_CLAY_EDGE],
+		plants.added[PLACE_SAND], plants.added[PLACE_ARID], plants.added[PLACE_HEIGHTS], plants.shore, plants.lilies, plants.feet,
+		(unsigned long long)(SDL_GetTicks() - start));
+	if (plants.no_models > 0)
+	{
+		SDL_Log("populate plants: %d kinds' models do not load", plants.no_models);
+	}
+	return true;
+}
+
 // The new populator, a piece at a time (what), or (NULL) every piece in its
 // order: each goes by what the ones before it set
 static void populate_command(potop_t *potop, const char *what)
@@ -706,7 +745,8 @@ static void populate_command(potop_t *potop, const char *what)
 	{
 		const char *name;
 		bool (*run)(potop_t *potop);
-	} pieces[] = { { "cliffs", populate_cliffs }, { "boulders", populate_boulders }, { "trees", populate_trees }, { "rocks", populate_rocks } };
+	} pieces[] = { { "cliffs", populate_cliffs }, { "boulders", populate_boulders }, { "trees", populate_trees }, { "rocks", populate_rocks },
+		{ "wood", populate_wood }, { "plants", populate_plants } };
 	bool any = false;
 
 	for (int i = 0; i < (int)SDL_arraysize(pieces); i++)
@@ -722,7 +762,7 @@ static void populate_command(potop_t *potop, const char *what)
 	}
 	if (!any)
 	{
-		SDL_Log("populate [cliffs|boulders|trees|rocks] (none named: all, in this order)");
+		SDL_Log("populate [cliffs|boulders|trees|rocks|wood|plants] (none named: all, in this order)");
 	}
 }
 
