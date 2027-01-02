@@ -1,7 +1,7 @@
 // The woods: the new populator's trees (the console's populate trees). Every
 // tree and piece of dead wood on the map is taken away first; then woods are
-// laid out (a third of the map: whole woods with edges and clearings, open
-// land between them), each of one or two kinds that belong where it stands:
+// laid out (half of the map: whole woods with edges and clearings, open
+// land between them), well mixed, most of the kinds that belong there:
 // willows and poplars by the water, oaks and hornbeams low, beeches higher,
 // spruces under the mountains, palms on sand. Birches and cherries at the
 // edges, a big tree alone here and there in the open, logs and stumps only

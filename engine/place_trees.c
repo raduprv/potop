@@ -10,8 +10,8 @@
 
 // So much of the map is woods (0..1), but no more than so much of where they
 // could be
-#define WOODS_SHARE 0.33f
-#define WOODS_SHARE_MOST 0.6f
+#define WOODS_SHARE 0.5f
+#define WOODS_SHARE_MOST 0.75f
 // How wide the woods and the open land between them go, and the wandering
 // of their edges
 #define WOODS_WIDE_METERS 420.0f
@@ -20,10 +20,20 @@
 // more)
 #define CLEARING_METERS 48.0f
 #define CLEARINGS 0.62f
-// A stand: about so wide, one or two kinds most of it
+// A stand: about so wide, one or two kinds a little more of it than the
+// others. Mixed well: there is one model of a kind, and many of the same
+// side by side show it
 #define STAND_METERS 120.0f
-#define STAND_FIRST 0.62f
-#define STAND_SECOND 0.25f
+#define STAND_FIRST 0.22f
+#define STAND_SECOND 0.14f
+// So many trees are of the kinds of another height's woods
+#define STRAYS 0.25f
+// No two of a kind so near each other, if another is to be had in so many
+// picks
+#define ALIKE_METERS 16.0f
+#define ALIKE_PICKS 5
+// Their sizes differ so much more than objects.ini's scale says
+#define SIZE_MORE 0.18f
 // Trees grow in no steeper ground (meters a meter), nor where it falls so
 // much within HEIGHTS_METERS: those are mountains (spruces go up higher)
 #define TREE_SLOPE_MOST 0.6f
@@ -250,6 +260,14 @@ static soil_type_t soil_at(const terrain_t *terrain, float x, float z)
 	return (soil_type_t)terrain->soil_types[terrain_index(terrain, cell_x, cell_y)];
 }
 
+// (the cracked clay too: with the woods only on the earth, the plains were bare)
+static bool fertile(const place_t *place, float x, float z)
+{
+	soil_type_t soil = soil_at(place->terrain, x, z);
+
+	return soil == SOIL_EARTH || soil == SOIL_CLAY;
+}
+
 static float slope_at(const place_t *place, float x, float z)
 {
 	float slope_x = (place_field_at(place, x + 4.0f, z) - place_field_at(place, x - 4.0f, z)) / 8.0f;
@@ -342,7 +360,7 @@ static bool lay_out(woods_t *woods, place_trees_result_t *result)
 		float x = ((float)(cell % size) + 0.5f) * FIELD_CELL_METERS;
 		float z = ((float)(cell / size) + 0.5f) * FIELD_CELL_METERS;
 
-		if (woods->fall[cell] < SPRUCE_FALL_MOST && soil_at(place->terrain, x, z) == SOIL_EARTH && slope_at(place, x, z) < TREE_SLOPE_MOST)
+		if (woods->fall[cell] < SPRUCE_FALL_MOST && fertile(place, x, z) && slope_at(place, x, z) < TREE_SLOPE_MOST)
 		{
 			sorted[open++] = woods->woods[cell];
 		}
@@ -358,7 +376,7 @@ static bool lay_out(woods_t *woods, place_trees_result_t *result)
 		float z = ((float)(cell / size) + 0.5f) * FIELD_CELL_METERS;
 
 		woods->woods[cell] -= edge;
-		if (woods->woods[cell] > 0.0f && woods->fall[cell] < SPRUCE_FALL_MOST && soil_at(place->terrain, x, z) == SOIL_EARTH
+		if (woods->woods[cell] > 0.0f && woods->fall[cell] < SPRUCE_FALL_MOST && fertile(place, x, z)
 			&& slope_at(place, x, z) < TREE_SLOPE_MOST)
 		{
 			sorted[open++] = woods->level[cell];
@@ -438,6 +456,57 @@ static int stand_kind(woods_t *woods, tree_sort_t sort, float x, float z)
 		: random_range(&woods->place.random, 0.0f, 1.0f)));
 }
 
+// Whether one of a type stands near there
+static bool alike_near(const woods_t *woods, int type, float x, float z)
+{
+	const place_t *place = &woods->place;
+	int reach = (int)SDL_ceilf(ALIKE_METERS / FIELD_CELL_METERS);
+	int column = (int)(x / FIELD_CELL_METERS);
+	int row = (int)(z / FIELD_CELL_METERS);
+
+	for (int j = SDL_max(row - reach, 0); j <= SDL_min(row + reach, place->field_size - 1); j++)
+	{
+		for (int i = SDL_max(column - reach, 0); i <= SDL_min(column + reach, place->field_size - 1); i++)
+		{
+			for (int n = woods->first[j * place->field_size + i]; n >= 0; n = woods->growths[n].next)
+			{
+				const growth_t *other = &woods->growths[n];
+
+				if (other->type == type && other->scale > 0.0f
+					&& (other->x - x) * (other->x - x) + (other->z - z) * (other->z - z) < ALIKE_METERS * ALIKE_METERS)
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+// The kind for a spot in the woods
+static int pick_kind(woods_t *woods, tree_sort_t sort, float x, float z)
+{
+	static const tree_sort_t heights[3] = { TREES_LOW, TREES_BEECH, TREES_SPRUCE };
+	random_t *random = &woods->place.random;
+	int kind = -1;
+
+	for (int pick = 0; pick < ALIKE_PICKS; pick++)
+	{
+		tree_sort_t of = sort;
+
+		if (sort != TREES_EDGE && random_range(random, 0.0f, 1.0f) < STRAYS)
+		{
+			of = heights[SDL_min((int)random_range(random, 0.0f, 3.0f), 2)];
+		}
+		kind = of == TREES_EDGE ? kind_of_sort(woods, of, random_range(random, 0.0f, 1.0f)) : stand_kind(woods, of, x, z);
+		if (kind < 0 || !alike_near(woods, woods->types[kind], x, z))
+		{
+			break;
+		}
+	}
+	return kind;
+}
+
 // One tree, if it has room. size: 0 the smallest of its kind .. 1 the biggest
 static bool add_tree(woods_t *woods, int kind, float x, float z, float size, float crown_room)
 {
@@ -454,7 +523,8 @@ static bool add_tree(woods_t *woods, int kind, float x, float z, float size, flo
 	tree.type = woods->types[kind];
 	tree.x = x;
 	tree.z = z;
-	tree.scale = mix_float(type->scale_minimum, type->scale_maximum, SDL_clamp(size, 0.0f, 1.0f));
+	tree.scale = mix_float(type->scale_minimum, type->scale_maximum, SDL_clamp(size, 0.0f, 1.0f))
+		* random_range(&place->random, 1.0f - SIZE_MORE, 1.0f + SIZE_MORE);
 	tree.crown = CROWN_SHARE * reach_of(place->objects, tree.type) * tree.scale;
 	tree.foot = SDL_max(TRUNK_METERS, type->footprint_meters) * tree.scale;
 	if (place_any_taken(place, x, z, 1.0f, 1) || !room_for(woods, x, z, tree.crown, tree.foot, crown_room)
@@ -504,7 +574,7 @@ static void grow_woods(woods_t *woods, int cell, place_trees_result_t *result)
 	tree_sort_t sort = level > woods->spruce_from ? TREES_SPRUCE : (level > woods->beech_from ? TREES_BEECH : TREES_LOW);
 	float size;
 
-	if (woods->woods[cell] <= 0.0f || soil_at(place->terrain, x, z) != SOIL_EARTH || slope_at(place, x, z) > TREE_SLOPE_MOST
+	if (woods->woods[cell] <= 0.0f || !fertile(place, x, z) || slope_at(place, x, z) > TREE_SLOPE_MOST
 		|| woods->fall[cell] > (sort == TREES_SPRUCE ? SPRUCE_FALL_MOST : TREE_FALL_MOST)
 		|| noise_simplex(&place->noise, x / CLEARING_METERS, z / CLEARING_METERS - 60.0f) > CLEARINGS)
 	{
@@ -515,8 +585,7 @@ static void grow_woods(woods_t *woods, int cell, place_trees_result_t *result)
 		sort = TREES_EDGE;
 	}
 	size = mix_float(random_range(random, 0.0f, 0.5f), random_range(random, 0.35f, 1.0f), inside);
-	if (add_tree(woods, sort == TREES_EDGE ? kind_of_sort(woods, sort, random_range(random, 0.0f, 1.0f)) : stand_kind(woods, sort, x, z), x, z, size,
-		CROWN_ROOM))
+	if (add_tree(woods, pick_kind(woods, sort, x, z), x, z, size, CROWN_ROOM))
 	{
 		result->low += sort == TREES_LOW ? 1 : 0;
 		result->beech += sort == TREES_BEECH ? 1 : 0;
@@ -534,7 +603,7 @@ static void grow_alone(woods_t *woods, int cell, place_trees_result_t *result)
 	float chance = random_range(random, 0.0f, 1.0f);
 
 	if (chance > ALONE_CHANCE + GROUP_CHANCE || woods->woods[cell] > -0.02f || woods->fall[cell] > TREE_FALL_MOST
-		|| soil_at(place->terrain, x, z) != SOIL_EARTH || slope_at(place, x, z) > 0.4f || !room_for(woods, x, z, 0.0f, ALONE_ROOM_METERS, 1.0f))
+		|| !fertile(place, x, z) || slope_at(place, x, z) > 0.4f || !room_for(woods, x, z, 0.0f, ALONE_ROOM_METERS, 1.0f))
 	{
 		return;
 	}
@@ -577,7 +646,7 @@ static void grow_brush(woods_t *woods, int cell, place_trees_result_t *result)
 	float z = place_random_spot(random, cell / place->field_size);
 
 	if (random_range(random, 0.0f, 1.0f) < BRUSH_CHANCE && woods->level[cell] > woods->spruce_from && woods->fall[cell] > 0.5f * SPRUCE_FALL_MOST
-		&& woods->fall[cell] < 1.3f * SPRUCE_FALL_MOST && soil_at(place->terrain, x, z) == SOIL_EARTH && slope_at(place, x, z) < 0.75f
+		&& woods->fall[cell] < 1.3f * SPRUCE_FALL_MOST && fertile(place, x, z) && slope_at(place, x, z) < 0.75f
 		&& noise_simplex(&place->noise, x / 35.0f - 70.0f, z / 35.0f) > 0.0f)
 	{
 		result->brush += add_tree(woods, kind_of_sort(woods, TREES_BRUSH, random_range(random, 0.0f, 1.0f)), x, z, random_range(random, 0.0f, 1.0f),
@@ -594,7 +663,7 @@ static void lay_dead_wood(woods_t *woods, int cell, const int *wood_types, int w
 	const object_type_t *type;
 	growth_t wood;
 
-	if (wood_count == 0 || random_range(random, 0.0f, 1.0f) > WOOD_CHANCE || woods->woods[cell] < 0.02f || soil_at(place->terrain, x, z) != SOIL_EARTH
+	if (wood_count == 0 || random_range(random, 0.0f, 1.0f) > WOOD_CHANCE || woods->woods[cell] < 0.02f || !fertile(place, x, z)
 		|| slope_at(place, x, z) > 0.4f || woods->fall[cell] > SPRUCE_FALL_MOST || place_any_water(place, x, z, 2.0f) || place_any_taken(place, x, z, 2.0f, 1))
 	{
 		return;
