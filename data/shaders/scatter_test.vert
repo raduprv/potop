@@ -65,7 +65,8 @@ void main()
 	float gust_sheen = 0.0;
 
 	along = vertex_color.a;
-	if (wind.z > 0.0 && point.y > 0.0)
+	// (a twig, along 0 all over: the wind leaves it lying)
+	if (wind.z > 0.0 && point.y > 0.0 && along > 0.0)
 	{
 		float travel = dot(foot.xz, wind.xy) * gusts.x - wind.w * gusts.x * gusts.y;
 		float gust = clamp(0.5 + 0.35 * sin(travel) + 0.15 * sin(travel * 2.7 + 1.3), 0.0, 1.0);

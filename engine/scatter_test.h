@@ -28,6 +28,8 @@
 // The woods' floor (fallen leaves; hardly the needles) has thin dark grass in
 // patches (KIND_SHADE_*), where the sky is seen: under thick crowns the card
 // leaves them out. The ground there is greened by the same (scatter_shade).
+// Fallen twigs lie on it too (KIND_TWIG_*), on the needles as well: tubes of
+// triangles, no texture, gone some 30 to 40 m off.
 
 #ifndef SCATTER_TEST_H
 #define SCATTER_TEST_H

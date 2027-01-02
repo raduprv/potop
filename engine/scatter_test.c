@@ -12,7 +12,7 @@
 #include "scatter_ground.h"
 #include "scatter_stones.h"
 
-#define KIND_COUNT 19
+#define KIND_COUNT 21
 #define SHAPES_PER_KIND 6
 #define LEVEL_COUNT 3
 #define SHAPE_COUNT (KIND_COUNT * SHAPES_PER_KIND)
@@ -144,6 +144,10 @@ typedef enum
 	KIND_STEPPE_BROAD,
 	KIND_STEPPE_LAID,
 	KIND_STEPPE_SHORT,
+	// Twigs fallen in the woods, lying on the leaves and the needles: thin
+	// forked ones, longer sticks (add_twig, no blades)
+	KIND_TWIG_SMALL,
+	KIND_TWIG_STICK,
 	// The woods' floor's, whatever the map's look: thin dark blades, arching
 	// over (scatter_test.comp thins them by the sky they see)
 	KIND_SHADE_TALL,
@@ -171,6 +175,8 @@ static const tuft_kind_t kinds[KIND_COUNT] =
 	{ 8, 5, 0.030f, 0.12f, 0.18f, 0.0187f, 8.0f, 34.0f, 0.95f, 0.14f, 0.08f, true, 0 },
 	{ 10, 7, 0.050f, 0.08f, 0.18f, 0.0103f, 48.0f, 36.0f, 0.50f, 0.88f, 0.25f, false, 0 },
 	{ 13, 8, 0.040f, 0.05f, 0.07f, 0.0086f, 4.0f, 32.0f, 0.55f, 0.22f, 0.0f, false, 0 },
+	{ 0 },                                 // (the twigs: twig_kinds)
+	{ 0 },
 	{ 17, 9, 0.035f, 0.17f, 0.19f, 0.0064f, 6.0f, 40.0f, 1.25f, 0.08f, 0.04f, false, 0 },
 	{ 11, 6, 0.035f, 0.09f, 0.10f, 0.0068f, 10.0f, 46.0f, 1.10f, 0.12f, 0.04f, false, 0 },
 	{ 44, 14, 0.075f, 0.09f, 0.08f, 0.0060f, 3.0f, 44.0f, 0.50f, 1.0f, 0.08f, false, 0 },
@@ -274,6 +280,19 @@ static const look_t shade_look =
 // Of its clumps' chance; and how much of it all there is on needles
 #define SHADE_CLUMP_CHANCE 0.8f
 #define SHADE_ON_NEEDLES 0.15f
+// Its near tufts are few: thinned out with the distance as the meadow's
+// (from FULL_METERS on) the ground was seen to fill up before the walker.
+// Their thresholds are all under this: every one of them stands to some
+// three times as far, near where the clumps come in
+#define SHADE_MOST_THRESHOLD 0.333f
+// Twigs: a spot's chance (some 90 a square meter) between their heaps, how
+// much more in them; they go between these distances, by their thresholds
+// (scatter_test.comp: FULL_METERS over 0.87 of it)
+#define TWIG_CHANCE 0.014f
+#define TWIG_HEAP_CHANCE 0.063f
+#define TWIG_STICKS 0.22f
+#define TWIG_THRESHOLD_LEAST 0.60f
+#define TWIG_THRESHOLD_MOST 0.85f
 
 // What grows on arid ground, on any map: as straw as it gets
 static const look_t arid_look =
@@ -575,9 +594,10 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 	// (together they cover as much at every level)
 	static const float blade_shares[2][LEVEL_COUNT] = { { 1.0f, 0.55f, 0.30f }, { 1.0f, 0.70f, 0.42f } };
 	static const float widths[2][LEVEL_COUNT] = { { 1.0f, 1.8f, 3.3f }, { 1.0f, 1.4f, 2.3f } };
-	// (an arid ground's stand alone, each change is seen: smaller ones)
-	const float *blade_share = blade_shares[look == &arid_look ? 1 : 0];
-	const float *wider = widths[look == &arid_look ? 1 : 0];
+	// (an arid ground's and the woods' stand alone, each change is seen:
+	// smaller ones)
+	const float *blade_share = blade_shares[look == &arid_look || look == &shade_look ? 1 : 0];
+	const float *wider = widths[look == &arid_look || look == &shade_look ? 1 : 0];
 	const tuft_kind_t *kind = &kinds[kind_index];
 	const vec3_t earth = color_of(look->earth[0], look->earth[1], look->earth[2]);
 	const vec3_t green = color_of(look->dark[0], look->dark[1], look->dark[2]);
@@ -650,6 +670,168 @@ static void add_tuft(tuft_mesh_t *mesh, const look_t *look, int kind_index, int 
 		stalk.break_at = 2.0f;
 		stalk.seeds = true;
 		add_blade(mesh, shape_first, &stalk);
+	}
+}
+
+// --- The twigs ------------------------------------------------------------
+
+#define TWIG_STEPS 6                       // along a piece, at the nearest level
+#define TWIG_FORKS_MOST 4
+
+typedef struct
+{
+	float length_meters;
+	float length_more;
+	float radius_meters;
+	float radius_more;
+	float bend;                            // from side to side, of its length
+	float lift_meters;                     // how high it may arch off the ground
+	int forks;
+	int forks_more;
+} twig_kind_t;
+
+static const twig_kind_t twig_kinds[2] =
+{
+	{ 0.20f, 0.28f, 0.0036f, 0.0028f, 0.15f, 0.030f, 2, 2 },
+	{ 0.55f, 0.70f, 0.0090f, 0.0100f, 0.14f, 0.050f, 1, 3 },
+};
+
+// A piece of one: where it goes, how thick it is there
+typedef struct
+{
+	vec3_t points[TWIG_STEPS + 1];
+	float radii[TWIG_STEPS + 1];
+} twig_piece_t;
+
+// From foot towards (on the ground's plane), crooked, its ends near the
+// ground, its middle off it
+static void grow_twig_piece(twig_piece_t *piece, vec3_t foot, float heading, float length, float radius_foot, float radius_tip, float bend, float lift, float end_height)
+{
+	vec3_t point = foot;
+	float way = heading;
+	float turn = random_between(-bend, bend) * 2.0f;
+
+	for (int i = 0; i <= TWIG_STEPS; i++)
+	{
+		float along = (float)i / (float)TWIG_STEPS;
+
+		// (knots)
+		piece->radii[i] = (radius_foot + (radius_tip - radius_foot) * along) * random_between(0.84f, 1.16f);
+		piece->points[i] = point;
+		piece->points[i].y = SDL_max(foot.y + (end_height - foot.y) * along + lift * SDL_sinf(SDL_PI_F * along), 0.6f * piece->radii[i]);
+		// (a knee now and then, not an even bow)
+		way += turn / (float)TWIG_STEPS + random_between(-bend, bend);
+		point.x += SDL_cosf(way) * length / (float)TWIG_STEPS;
+		point.z += SDL_sinf(way) * length / (float)TWIG_STEPS;
+	}
+}
+
+// Its skin: so many sides round it (2: a flat strip, for far off), a ring
+// every so many steps; its belly dark, as in its own shade on the leaves;
+// capped: pale wood where it broke off at its foot
+static void add_twig_piece(tuft_mesh_t *mesh, uint32_t shape_first, const twig_piece_t *piece, int sides, int step, vec3_t bark, bool capped)
+{
+	uint32_t before = 0u;
+
+	for (int i = 0; i <= TWIG_STEPS; i += step)
+	{
+		vec3_t ahead = vec3_subtract(piece->points[SDL_min(i + 1, TWIG_STEPS)], piece->points[SDL_max(i - 1, 0)]);
+		vec3_t direction = vec3_normalize(ahead);
+		vec3_t side = vec3_normalize(vec3_make(-direction.z, 0.0f, direction.x));
+		vec3_t up = vec3_cross(side, direction);
+		vec3_t ring_color = vec3_scale(bark, random_between(0.82f, 1.18f));
+		uint32_t ring = 0u;
+
+		if (up.y < 0.0f)
+		{
+			up = vec3_scale(up, -1.0f);
+		}
+		for (int k = 0; k < sides; k++)
+		{
+			// (the strip's two edges level; else from straight up round)
+			float angle = sides == 2 ? SDL_PI_F * ((float)k + 0.5f) : 2.0f * SDL_PI_F * (float)k / (float)sides;
+			vec3_t out = vec3_add(vec3_scale(up, SDL_cosf(angle)), vec3_scale(side, SDL_sinf(angle)));
+			float shade = sides == 2 ? 0.85f : 0.30f + 0.70f * (0.5f + 0.5f * out.y);
+			uint32_t vertex = add_vertex(mesh, shape_first, piece->points[i], vec3_scale(out, piece->radii[i]), sides == 2 ? up : out, vec3_scale(ring_color, shade), 0.0f);
+
+			ring = k == 0 ? vertex : ring;
+		}
+		for (int k = 0; i > 0 && k < (sides == 2 ? 1 : sides); k++)
+		{
+			uint32_t next = (uint32_t)((k + 1) % sides);
+
+			add_triangle(mesh, before + (uint32_t)k, before + next, ring + (uint32_t)k);
+			add_triangle(mesh, before + next, ring + next, ring + (uint32_t)k);
+		}
+		if (i == 0 && capped && sides > 2)
+		{
+			vec3_t wood = color_of(0.66f, 0.54f, 0.37f);
+			vec3_t back = vec3_scale(direction, -1.0f);
+			uint32_t middle = add_vertex(mesh, shape_first, vec3_add(piece->points[0], vec3_scale(back, 0.5f * piece->radii[0])), vec3_make(0.0f, 0.0f, 0.0f), back, wood, 0.0f);
+
+			for (int k = 0; k < sides; k++)
+			{
+				float angle = 2.0f * SDL_PI_F * (float)k / (float)sides;
+				float angle_next = 2.0f * SDL_PI_F * (float)(k + 1) / (float)sides;
+				uint32_t a = add_vertex(mesh, shape_first, piece->points[0], vec3_scale(vec3_add(vec3_scale(up, SDL_cosf(angle)), vec3_scale(side, SDL_sinf(angle))), piece->radii[0]), back, wood, 0.0f);
+				uint32_t b = add_vertex(mesh, shape_first, piece->points[0], vec3_scale(vec3_add(vec3_scale(up, SDL_cosf(angle_next)), vec3_scale(side, SDL_sinf(angle_next))), piece->radii[0]), back, wood, 0.0f);
+
+				add_triangle(mesh, middle, a, b);
+			}
+		}
+		before = ring;
+	}
+}
+
+// A twig lying there: a crooked piece and a few forks off it, most broken
+// short; the same one at every level, of fewer sides and rings
+static void add_twig(tuft_mesh_t *mesh, int kind_index, int shape, int level)
+{
+	static const float barks[6][3] = { { 0.48f, 0.42f, 0.35f }, { 0.40f, 0.33f, 0.26f }, { 0.53f, 0.50f, 0.44f }, { 0.45f, 0.37f, 0.28f }, { 0.45f, 0.45f, 0.35f }, { 0.37f, 0.31f, 0.26f } };
+	static const int sides[LEVEL_COUNT] = { 5, 3, 2 };
+	static const int steps[LEVEL_COUNT] = { 1, 2, 3 };
+	const twig_kind_t *kind = &twig_kinds[kind_index];
+	vec3_t bark = color_of(barks[shape % 6][0], barks[shape % 6][1], barks[shape % 6][2]);
+	uint32_t shape_first = mesh->vertex_count;
+	twig_piece_t main_piece;
+	float length;
+	float radius;
+	float heading;
+	int forks;
+
+	random_state = scatter_spot_hash(kind_index * 7877 + 41, shape * 131 + 9);
+	length = kind->length_meters + kind->length_more * random_unit();
+	radius = kind->radius_meters + kind->radius_more * random_unit();
+	heading = random_between(0.0f, 2.0f * SDL_PI_F);
+	forks = kind->forks + (int)(random_unit() * ((float)kind->forks_more + 0.99f));
+	// (its middle over the tuft's own: it turns and grows about that)
+	grow_twig_piece(&main_piece, vec3_make(-0.5f * length * SDL_cosf(heading), 0.8f * radius, -0.5f * length * SDL_sinf(heading)), heading, length, radius, 0.45f * radius,
+		kind->bend, kind->lift_meters * random_unit(), 0.5f * radius);
+	add_twig_piece(mesh, shape_first, &main_piece, sides[level], steps[level], bark, kind_index == 1);
+	for (int i = 0; i < SDL_min(forks, TWIG_FORKS_MOST); i++)
+	{
+		twig_piece_t fork;
+		int at;
+		float side;
+		float fork_heading;
+		float fork_length;
+		vec3_t ahead;
+
+		// (each its own chances: the same fork at every level)
+		random_state = scatter_spot_hash(kind_index * 7877 + 41 + 17 * (i + 1), shape * 131 + 9);
+		at = 1 + (int)(random_unit() * ((float)TWIG_STEPS - 1.01f));
+		side = (i + shape) % 2 == 0 ? 1.0f : -1.0f;
+		ahead = vec3_subtract(main_piece.points[at + 1], main_piece.points[at]);
+		fork_heading = SDL_atan2f(ahead.z, ahead.x) + side * random_between(0.5f, 0.95f);
+		// (a third of them stubs)
+		fork_length = length * (random_unit() < 0.33f ? random_between(0.06f, 0.12f) : random_between(0.22f, 0.46f));
+		grow_twig_piece(&fork, main_piece.points[at], fork_heading, fork_length, 0.72f * main_piece.radii[at], 0.3f * main_piece.radii[at], 1.3f * kind->bend, 0.0f,
+			random_between(0.0f, 0.9f) * kind->lift_meters);
+		if (level == 2 && fork_length < 0.2f * length)
+		{
+			continue;
+		}
+		add_twig_piece(mesh, shape_first, &fork, level == 0 ? 4 : sides[level], level == 0 ? 1 : 3, bark, false);
 	}
 }
 
@@ -879,6 +1061,9 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 			bool arid = false;
 			bool steppe = false;
 			bool shade = false;
+			bool twig = false;
+			float most_threshold = 1.0f;
+			float least_threshold = 0.0f;
 			tuft_t *tuft;
 
 			random_state = scatter_spot_hash(tile->x * layer->spots + i, tile->z * layer->spots + j);
@@ -945,7 +1130,23 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 							shade = chance < growth;
 						}
 					}
-					if (!green && !steppe && !shade)
+					// (the twigs: by the other end of the same chance, heaps of
+					// them here and there)
+					if (!green && !steppe && !shade && !layer->clumps && ground.leaves + ground.needles > 0.0f && 1.0f - drawn < TWIG_CHANCE + TWIG_HEAP_CHANCE)
+					{
+						float heap = smooth(0.45f, 0.75f, 0.6f * noise_lattice_value(x * 0.37f + 19.0f, z * 0.37f + 59.0f) + 0.4f * noise_lattice_value(x * 1.3f + 7.0f, z * 1.3f + 91.0f));
+
+						chance = (1.0f - drawn) / (TWIG_CHANCE + TWIG_HEAP_CHANCE * heap);
+						if (chance <= 1.0f)
+						{
+							growth = ground.leaves > 0.0f ? growth_at(terrain, x, z, MATERIAL_LEAVES, ground.leaves >= 1.0f) : 0.0f;
+							growth += ground.needles > 0.0f ? growth_at(terrain, x, z, MATERIAL_NEEDLES, ground.needles >= 1.0f) : 0.0f;
+							growth = SDL_min(growth, 1.0f);
+							twig = chance < growth;
+							turf = 0.5f;
+						}
+					}
+					if (!green && !steppe && !shade && !twig)
 					{
 						continue;
 					}
@@ -967,9 +1168,19 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 				}
 			}
 			shape = (arid ? (layer->clumps ? KIND_ARID_CLUMP : arid_kind(turf)) : steppe ? (layer->clumps ? KIND_STEPPE_CLUMP : KIND_STEPPE_FINE + kind_at(&looks[SCATTER_LOOK_DRY], x, z, turf))
+				: twig ? (random_unit() < TWIG_STICKS ? KIND_TWIG_STICK : KIND_TWIG_SMALL)
 				: shade ? (layer->clumps ? KIND_SHADE_CLUMP : (random_unit() < 0.25f + 0.45f * turf ? KIND_SHADE_TALL : KIND_SHADE_LOW))
 				: (layer->clumps ? KIND_CLUMP : kind_at(look, x, z, turf))) * SHAPES_PER_KIND + SDL_min((int)(random_unit() * SHAPES_PER_KIND), SHAPES_PER_KIND - 1);
 			size = random_between(0.75f, 1.25f) * (0.8f + 0.4f * turf) * (0.6f + 0.4f * growth);
+			if (!layer->clumps && (arid || shade))
+			{
+				most_threshold = arid ? ARID_MOST_THRESHOLD : SHADE_MOST_THRESHOLD;
+			}
+			else if (twig)
+			{
+				least_threshold = TWIG_THRESHOLD_LEAST;
+				most_threshold = TWIG_THRESHOLD_MOST;
+			}
 			tuft = &placed[count++];
 			tuft->x = x;
 			tuft->y = scatter_ground_height(terrain, x, z, rise);
@@ -977,7 +1188,7 @@ static void place_tile(const terrain_t *terrain, const look_t *look, const layer
 			tuft->rise[0] = (int16_t)SDL_lroundf(SDL_clamp(rise[0] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
 			tuft->rise[1] = (int16_t)SDL_lroundf(SDL_clamp(rise[1] / MOST_RISE, -1.0f, 1.0f) * 32767.0f);
 			tuft->packed = (uint32_t)unsigned_byte((size - LEAST_SIZE) / SIZE_RANGE) | (uint32_t)unsigned_byte(random_unit()) << 8
-				| (uint32_t)unsigned_byte(random_unit() * (arid && !layer->clumps ? ARID_MOST_THRESHOLD : 1.0f)) << 16 | (uint32_t)shape << 24;
+				| (uint32_t)unsigned_byte(least_threshold + random_unit() * (most_threshold - least_threshold)) << 16 | (uint32_t)shape << 24;
 			tile->below[((tuft->packed >> 16) & 255u) + 1u]++;
 			tile->lowest = SDL_min(tile->lowest, tuft->y);
 			tile->highest = SDL_max(tile->highest, tuft->y);
@@ -1124,11 +1335,18 @@ bool scatter_test_start(scatter_test_t *scatter, scatter_look_t look)
 
 			draw[2] = mesh.index_count;
 			draw[3] = mesh.vertex_count;
-			// (the clumps have one, the last)
-			add_tuft(&mesh, kind == KIND_ARID_CLUMP || (kind >= KIND_ARID_BUNCH && kind <= KIND_ARID_FALLEN) ? &arid_look
-				: (kind == KIND_STEPPE_CLUMP || (kind >= KIND_STEPPE_FINE && kind <= KIND_STEPPE_SHORT) ? &looks[SCATTER_LOOK_DRY]
-				: (kind == KIND_SHADE_CLUMP || kind == KIND_SHADE_TALL || kind == KIND_SHADE_LOW ? &shade_look : &looks[look])), kind, shape % SHAPES_PER_KIND,
-				kind >= KIND_CLUMP ? 2 : level);
+			if (kind == KIND_TWIG_SMALL || kind == KIND_TWIG_STICK)
+			{
+				add_twig(&mesh, kind - KIND_TWIG_SMALL, shape % SHAPES_PER_KIND, level);
+			}
+			else
+			{
+				// (the clumps have one, the last)
+				add_tuft(&mesh, kind == KIND_ARID_CLUMP || (kind >= KIND_ARID_BUNCH && kind <= KIND_ARID_FALLEN) ? &arid_look
+					: (kind == KIND_STEPPE_CLUMP || (kind >= KIND_STEPPE_FINE && kind <= KIND_STEPPE_SHORT) ? &looks[SCATTER_LOOK_DRY]
+					: (kind == KIND_SHADE_CLUMP || kind == KIND_SHADE_TALL || kind == KIND_SHADE_LOW ? &shade_look : &looks[look])), kind, shape % SHAPES_PER_KIND,
+					kind >= KIND_CLUMP ? 2 : level);
+			}
 			draw[0] = mesh.index_count - draw[2];
 			draw[1] = 0;
 			draw[4] = shown_first;

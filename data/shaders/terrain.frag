@@ -1236,7 +1236,7 @@ void main()
 			float grown = scatter_shade(world_position.xz) * smoothstep(0.06, 0.50, sky_raw) * floor_shown;
 			float grain = value_noise(world_position.xz * 1.7 + vec2(9.0, 33.0)) - 0.5;
 
-			albedo = mix(albedo, vec3(0.044, 0.080, 0.019) * (1.0 + 0.8 * grain), grown * mix(0.28, 0.72, smoothstep(25.0, 90.0, view_distance)));
+			albedo = mix(albedo, vec3(0.044, 0.080, 0.019) * (1.0 + 0.8 * grain), grown * mix(0.28, 0.72, smoothstep(55.0, 95.0, view_distance)));
 			roughness = mix(roughness, 1.0, grown * 0.7);
 		}
 	}

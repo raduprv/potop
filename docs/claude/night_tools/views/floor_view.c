@@ -38,6 +38,11 @@ int main(int c, char **a)
 	for (int s = 0; s < KIND_COUNT * SHAPES_PER_KIND; s++)
 	{
 		int k = s / SHAPES_PER_KIND;
+		if (k == KIND_TWIG_SMALL || k == KIND_TWIG_STICK)
+		{
+			add_twig(&mesh[s], k - KIND_TWIG_SMALL, s % SHAPES_PER_KIND, getenv("LEVEL") ? atoi(getenv("LEVEL")) : 0);
+			continue;
+		}
 		add_tuft(&mesh[s], k == KIND_SHADE_TALL || k == KIND_SHADE_LOW ? &shade_look : &looks[0], k, s % SHAPES_PER_KIND, 0);
 	}
 	float ex = atof(a[1]), ez = atof(a[2]), ey = 1.7f, yaw = atof(a[3]) * .01745f, pt = atof(a[4]) * .01745f;
@@ -127,7 +132,7 @@ int main(int c, char **a)
 				{
 					continue;
 				}
-				float wid = 1 * (.8f / fminf(22 / fmaxf(r, .01f), .8f));
+				float wid = s / SHAPES_PER_KIND >= KIND_TWIG_SMALL && s / SHAPES_PER_KIND <= KIND_SHADE_LOW ? 1 : .8f / fminf(22 / fmaxf(r, .01f), .8f);
 				tufts++;
 				tuft_mesh_t *m = &mesh[s];
 				for (unsigned e = 0; e + 2 < m->index_count; e += 3)
