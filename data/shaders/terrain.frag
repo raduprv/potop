@@ -433,12 +433,10 @@ vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float a
 }
 
 // Its relief (gullies and buttresses down its steep faces: a big normal map,
-// its height in alpha, projected from the sides) and its ledges (the beds
-// standing out a little, each a short steep step and a long slope); the
-// normal bent by them and how much light reaches there (the gullies and
-// under the ledges darker). relief: rock_relief_at's; amount: how much of it
-// shows (0..1)
-vec3 rock_relief(vec3 position, vec3 normal, vec3 shading_normal, vec4 relief, float shift, float amount, out float cavity)
+// its height in alpha, projected from the sides); the normal bent by it and
+// how much light reaches there (the gullies darker). relief:
+// rock_relief_at's; amount: how much of it shows (0..1)
+vec3 rock_relief(vec3 position, vec3 normal, vec3 shading_normal, vec4 relief, float amount, out float cavity)
 {
 	float steep = 1.0 - smoothstep(0.55, 0.85, normal.y);
 	vec3 bent = shading_normal;
@@ -453,25 +451,6 @@ vec3 rock_relief(vec3 position, vec3 normal, vec3 shading_normal, vec4 relief, f
 	{
 		bent = normalize(bent + relief.xyz * amount);
 		cavity *= mix(1.0, 0.55 + 0.6 * relief.w, amount);
-	}
-	// Ledges every few meters up the (shifted) beds; gone where a pixel
-	// spans too much of one (no shimmer)
-	{
-		float period = 6.0;
-		float rise = 0.85;
-		float beds = (position.y + shift) / period;
-		float phase = fract(beds);
-		float footprint = max(abs(position_ddx.y), abs(position_ddy.y)) / period;
-		// (not everywhere: in stretches, where the bed is a hard one)
-		float there = smoothstep(0.35, 0.65, value_noise(vec2(position.x + position.z, floor(beds) * 7.3) / vec2(25.0, 1.0)));
-		float fade = (1.0 - smoothstep(0.08, 0.3, footprint)) * there;
-		// (meters out per meter up: the long slope up, the short step down)
-		float slope = mix(0.5 / (rise * period), -0.5 / ((1.0 - rise) * period), smoothstep(rise - 0.04, rise + 0.02, phase))
-			* (1.0 - smoothstep(0.97, 1.0, phase));
-		vec3 up = normalize(vec3(0.0, 1.0, 0.0) - normal * normal.y + vec3(0.0, 1e-4, 0.0));
-
-		bent = normalize(bent - up * slope * fade * amount);
-		cavity *= mix(1.0, 0.9 + 0.1 * smoothstep(0.0, 0.12, phase), fade * amount);
 	}
 	return bent;
 }
@@ -1023,7 +1002,7 @@ void main()
 	albedo /= max(total, 1e-4);
 	roughness /= max(total, 1e-4);
 	shading_normal = normalize(shading_normal + normal * 1e-3);
-	// A rock face's big relief: gullies, buttresses, ledges
+	// A rock face's big relief: gullies, buttresses
 	if (rock_amount > 0.0)
 	{
 		float cavity = 1.0;
@@ -1031,7 +1010,7 @@ void main()
 		if (!in_mirror)
 		{
 			shading_normal = rock_relief(world_position, normal, shading_normal,
-				relief_read ? relief : rock_relief_at(world_position, normal), rock_shift, rock_amount / max(total, 1e-4), cavity);
+				relief_read ? relief : rock_relief_at(world_position, normal), rock_amount / max(total, 1e-4), cavity);
 		}
 		albedo *= cavity;
 		albedo = rock_weathering(albedo, world_position, normal, shading_normal, rock_amount / max(total, 1e-4));
