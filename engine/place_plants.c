@@ -193,6 +193,8 @@ static const struct
 #define SHRUB_ROOM_SHARE 0.42f
 #define SHRUB_ROOM_MOST 2.4f
 #define SHRUB_SLOPE_MOST 0.7f
+// So much of its reach stays clear of houses and roads
+#define SHRUB_CLEAR_SHARE 0.85f
 // Nothing small grows under one so far out, of its reach
 #define SHRUB_SOLID_SHARE 0.35f
 
@@ -1293,6 +1295,8 @@ static bool add_shrub(low_t *low, const shrubs_t *shrubs, int kind, float x, flo
 	room = SDL_clamp(SHRUB_ROOM_SHARE * shrubs->reach[kind] * scale, 0.3f, SHRUB_ROOM_MOST);
 	soil = soil_at(place->terrain, x, z);
 	return (soil == SOIL_EARTH || soil == SOIL_CLAY) && slope_at(place, x, z) < SHRUB_SLOPE_MOST && !place_any_water(place, x, z, 1.5f)
+		// (its branches too off what was built, off the roads)
+		&& !place_any_taken(place, x, z, SHRUB_CLEAR_SHARE * shrubs->reach[kind] * scale, 1)
 		&& is_free(low, x, z, room) && has_room(low, x, z, room) && take_room(low, x, z, room)
 		&& objects_add_lifted(place->objects, place->terrain, shrubs->types[kind], x, z, random_range(random, 0.0f, 2.0f * SDL_PI_F), scale, 0,
 			place_sink(place->terrain, x, z, shrubs->foot[kind] * scale));
