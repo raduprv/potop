@@ -71,7 +71,7 @@ typedef enum
 } tree_sort_t;
 
 // What grows where, and how likely it is to be a stand's own kind there
-#define TREE_KINDS 29
+#define TREE_KINDS 36
 static const struct
 {
 	const char *name;
@@ -82,12 +82,14 @@ static const struct
 	{ "oak", TREES_LOW, 4.0f }, { "hornbeam", TREES_LOW, 3.0f }, { "linden", TREES_LOW, 3.0f }, { "maple", TREES_LOW, 2.0f },
 	{ "chestnut", TREES_LOW, 1.0f },
 	{ "beech", TREES_BEECH, 5.0f }, { "hornbeam", TREES_BEECH, 1.0f }, { "maple", TREES_BEECH, 1.0f }, { "norway_spruce", TREES_BEECH, 1.0f },
-	{ "spruce_1", TREES_BEECH, 0.5f }, { "birch_silver", TREES_BEECH, 1.0f },
+	{ "spruce_1", TREES_BEECH, 0.5f }, { "birch_silver", TREES_BEECH, 1.0f }, { "thuja_1", TREES_BEECH, 0.5f }, { "thuja_2", TREES_BEECH, 0.5f },
 	{ "spruce_1", TREES_SPRUCE, 3.0f }, { "spruce_2", TREES_SPRUCE, 3.0f }, { "norway_spruce", TREES_SPRUCE, 3.0f },
 	{ "norway_spruce2", TREES_SPRUCE, 3.0f }, { "mountain_pine", TREES_SPRUCE, 1.0f },
+	{ "thuja_1", TREES_SPRUCE, 1.5f }, { "thuja_2", TREES_SPRUCE, 1.5f }, { "scots_pine", TREES_SPRUCE, 3.0f },
 	{ "birch_silver", TREES_EDGE, 5.0f }, { "cherry_leaves_flower", TREES_EDGE, 1.0f }, { "cherry_tree_flower", TREES_EDGE, 1.0f },
+	{ "scots_pine", TREES_EDGE, 1.0f },
 	{ "date_palm", TREES_PALMS, 1.0f }, { "date_palm_dry", TREES_PALMS, 1.0f }, { "date_palm_dry2", TREES_PALMS, 1.0f },
-	{ "date_palm_clump", TREES_PALMS, 1.0f },
+	{ "date_palm_clump", TREES_PALMS, 1.0f }, { "date_palm_young", TREES_PALMS, 1.0f },
 	{ "mountain_pine_brushes", TREES_BRUSH, 3.0f }, { "creeping_juniper", TREES_BRUSH, 2.0f }, { "mountain_pine", TREES_BRUSH, 0.5f }
 };
 
@@ -642,10 +644,28 @@ bool place_trees(objects_t *objects, terrain_t *terrain, const water_t *water, p
 	for (int k = 0; k < TREE_KINDS; k++)
 	{
 		woods.types[k] = object_types_find(&objects->types, tree_kinds[k].name);
-		if (woods.types[k] < 0 || !objects_need_type(objects, woods.types[k]))
+		if (woods.types[k] < 0)
+		{
+			continue;
+		}
+		if (!objects_need_type(objects, woods.types[k]))
 		{
 			woods.types[k] = -1;
 			result->no_models++;
+		}
+	}
+	// (a tree objects.ini has and the table not would be left out unsaid)
+	for (int t = 0; t < objects->types.type_count; t++)
+	{
+		bool known = objects->types.types[t].category != place->tree_category || place->tree_category < 0;
+
+		for (int k = 0; k < TREE_KINDS && !known; k++)
+		{
+			known = SDL_strcmp(tree_kinds[k].name, objects->types.types[t].name) == 0;
+		}
+		if (!known)
+		{
+			SDL_Log("populate trees: %s is in none of the woods (tree_kinds, place_trees.c)", objects->types.types[t].name);
 		}
 	}
 	for (int t = 0; t < objects->types.type_count && wood_types != NULL; t++)

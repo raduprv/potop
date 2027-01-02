@@ -1607,8 +1607,7 @@ foot (level): oaks low, beeches, spruces; stands of one or two kinds
 (stand_kind: a Voronoi of 180 m); birches and smaller ones at the edges,
 clearings, single trees in the open, willows by the water, palms on sand,
 dead wood in the woods alone. tree_kinds is the table of who grows where: a
-new tree has to be put there (thuja is left out on purpose: for the
-villages). place_map.c/.h: what all the pieces share.
+new tree has to be put there (the console names those that are not). place_map.c/.h: what all the pieces share.
 
 Console `populate rocks` (world_place_rocks, place_rocks, same file), after
 both: the other 36 kinds (rock_kinds: name and sort), the old ones away

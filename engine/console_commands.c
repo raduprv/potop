@@ -664,7 +664,7 @@ static bool populate_trees(potop_t *potop)
 		trees.spruce, trees.edge, trees.by_water, trees.alone, trees.palms, trees.brush, trees.dead_wood, (unsigned long long)(SDL_GetTicks() - start));
 	if (trees.no_models > 0)
 	{
-		SDL_Log("populate trees: %d of the kinds place_trees.c knows are not here", trees.no_models);
+		SDL_Log("populate trees: %d kinds' models do not load", trees.no_models);
 	}
 	return true;
 }
