@@ -2585,6 +2585,7 @@ static void add_curved_twig(mesh_t *mesh, vec3 base, vec3 along_unit, vec3 acros
 	uint32_t first = (uint32_t)mesh->vertex_count;
 	int columns = CURVED_TWIG_ACROSS + 1;
 	vec3 previous_side = across_unit;
+	float follow_roll = 0.0f;
 
 	// (its face up: the arch's middle goes up)
 	if (up_face.y < 0.0f)
@@ -2600,6 +2601,8 @@ static void add_curved_twig(mesh_t *mesh, vec3 base, vec3 along_unit, vec3 acros
 
 		up_face = rotated(up_face, along_unit, roll);
 		across_unit = rotated(across_unit, along_unit, roll);
+		// (one laid along its branch takes its sides from that: turned there)
+		follow_roll = roll;
 	}
 	mesh->plant_random = hash_unit((uint32_t)mesh->vertex_count * 2654435761u + 17u);
 	mesh->plant_extra = 0.0f;
@@ -2659,8 +2662,8 @@ static void add_curved_twig(mesh_t *mesh, vec3 base, vec3 along_unit, vec3 acros
 			previous_side = side;
 			spine = add(spine, scale(side, twig_follow.out * length * t));
 			face = normalized(cross(way, side));
-			face = rotated(face, way, angle);
-			side = rotated(side, way, angle);
+			face = rotated(face, way, angle + follow_roll);
+			side = rotated(side, way, angle + follow_roll);
 		}
 
 		mesh->plant_along = t;
@@ -12959,6 +12962,37 @@ static void thin_small_plant(plant_t *grown, const plant_lod_t *lod, const plant
 	free(middles);
 }
 
+// A curved twig's card (add_curved_twig's grid, its first vertex the first
+// of its indices) of fewer quads at a level of detail, out of the same
+// vertices: rows, the level's leaf_rows (from 3 in 4 on all of them; from 1
+// in 5 on two pieces along it, arched across as it is; less: one flat one).
+// Into indices_out; how many quads
+static size_t curved_twig_coarser(const uint32_t *indices, float rows, uint32_t *indices_out)
+{
+	const int columns = CURVED_TWIG_ACROSS + 1;
+	bool flat = rows < 0.2f;
+	int row_step = flat ? CURVED_TWIG_ALONG : CURVED_TWIG_ALONG / 2;
+	int column_step = flat ? CURVED_TWIG_ACROSS : 1;
+	uint32_t first = indices[0];
+	size_t quads = 0;
+
+	for (int row = 0; row < CURVED_TWIG_ALONG; row += row_step)
+	{
+		for (int column = 0; column < CURVED_TWIG_ACROSS; column += column_step)
+		{
+			uint32_t a = first + (uint32_t)(row * columns + column);
+			uint32_t b = a + (uint32_t)column_step;
+			uint32_t c = b + (uint32_t)(row_step * columns);
+			uint32_t d = a + (uint32_t)(row_step * columns);
+			const uint32_t corners[6] = { a, b, c, a, c, d };
+
+			memcpy(&indices_out[quads * 6], corners, sizeof(corners));
+			quads++;
+		}
+	}
+	return quads;
+}
+
 // A level of detail of its own (a recipe's lod1 .., level 0 ..): the tree
 // grown again from before (as it was before it grew) at that level
 // (lod_tube: its wood), then of it: the bark's branches up to the level's
@@ -13212,8 +13246,16 @@ static void grow_lod(const plant_t *before, const plant_recipe_t *recipe, int le
 			{
 				continue;
 			}
-			memcpy(&kept_indices[kept * 6], &indices[cards[c].first_quad * 6], (cards[c].end_quad - cards[c].first_quad) * 6 * sizeof(uint32_t));
-			kept += cards[c].end_quad - cards[c].first_quad;
+			if (before->kind->twig_curved && lod->leaf_rows < 0.75f
+				&& cards[c].end_quad - cards[c].first_quad == (size_t)(CURVED_TWIG_ALONG * CURVED_TWIG_ACROSS))
+			{
+				kept += curved_twig_coarser(&indices[cards[c].first_quad * 6], lod->leaf_rows, &kept_indices[kept * 6]);
+			}
+			else
+			{
+				memcpy(&kept_indices[kept * 6], &indices[cards[c].first_quad * 6], (cards[c].end_quad - cards[c].first_quad) * 6 * sizeof(uint32_t));
+				kept += cards[c].end_quad - cards[c].first_quad;
+			}
 			unit_end = kept * 6;
 			// Where the whole tree has it (lit in its crown), larger from
 			// its foot (its vertices nearest the branch: the least along

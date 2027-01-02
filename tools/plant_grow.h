@@ -467,7 +467,7 @@ typedef struct
 	int trunk_sides;                   // ...and round the trunk, its stems and knees (0: as the branches)
 	float segments;                    // this share of the rings along each (0..1; 1: all)
 	float foliage;                     // this share of the foliage's cards kept (0..1), the same ones at every level
-	float leaf_rows;                   // small plants: this share of the pieces along each leaf (0..1; 0: one flat piece; 1: as grown)
+	float leaf_rows;                   // small plants, trees with curved twigs: this share of the pieces along each leaf, each twig (0..1; 0: one flat piece; 1: as grown)
 	float card_scale;                  // those kept this much larger, from near their tip (1: as grown)
 } plant_lod_t;
 

@@ -1458,6 +1458,11 @@ static void lod_section(editor_t *editor, struct nk_context *context)
 		}
 		else
 		{
+			// (as grown, 0.5: half the pieces, still arched, 0: flat)
+			if (recipe->curved_twigs)
+			{
+				nk_property_float(context, "Pieces a curved twig (share; 0: flat)", 0.0f, &lod->leaf_rows, 1.0f, 0.05f, 0.01f);
+			}
 			nk_property_int(context, "Branch levels kept (0: trunk)", 0, &lod->branch_levels, 9, 1, 0.2f);
 			nk_property_float(context, "Thinnest branch kept (radius, m)", 0.0f, &lod->thinnest_meters, 0.5f, 0.002f, 0.001f);
 			nk_property_int(context, "Branches' sides (0: as grown)", 0, &lod->sides, 16, 1, 0.2f);
