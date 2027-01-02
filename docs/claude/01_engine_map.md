@@ -1610,7 +1610,8 @@ kind within 16 m if it can be helped, there is one model of each), a little
 more of a stand's own
 (stand_kind: a Voronoi of 120 m); birches and smaller ones at the edges,
 clearings, single trees in the open, willows by the water, palms on sand, a few dwarf pines and spruces on the mountains' earth (grow_brush),
-dead wood in the woods alone. tree_kinds is the table of who grows where: a
+dead wood in the woods alone. A tree on a slope is sunk till its foot's whole
+rim is in the ground (place_foot_radius, place_sink). tree_kinds is the table of who grows where: a
 new tree has to be put there (the console names those that are not). place_map.c/.h: what all the pieces share.
 
 Console `stream [stone | timber | none]` (world_place_river, place_river.c), a

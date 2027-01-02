@@ -392,3 +392,50 @@ float place_random_spot(random_t *random, int cell)
 {
 	return ((float)cell + random_range(random, 0.0f, 1.0f)) * FIELD_CELL_METERS;
 }
+
+float place_foot_radius(const objects_t *objects, int type)
+{
+	const object_model_t *model = objects->types.types[type].model >= 0 ? &objects->models[objects->types.types[type].model] : NULL;
+	float widest = 0.0f;
+	float tall;
+
+	if (model == NULL || model->collision_positions == NULL || model->collision_indices == NULL)
+	{
+		return 0.0f;
+	}
+	tall = model->bounds_maximum.y;
+	if (model->horizontal_radius > 1.5f * tall)
+	{
+		return 0.0f;
+	}
+	for (int i = 0; i < model->collision_index_count; i++)
+	{
+		const float *at = &model->collision_positions[(size_t)model->collision_indices[i] * 3u];
+
+		if (at[1] < 0.012f * tall)
+		{
+			widest = SDL_max(widest, at[0] * at[0] + at[2] * at[2]);
+		}
+	}
+	// (no low bough taken for its foot)
+	return SDL_min(SDL_sqrtf(widest), 0.1f * tall);
+}
+
+float place_sink(const terrain_t *terrain, float x, float z, float foot_radius)
+{
+	float ground = terrain_sample_height_meters(terrain, x, z);
+	float lowest = ground;
+
+	if (foot_radius <= 0.0f)
+	{
+		return 0.0f;
+	}
+	for (int k = 0; k < 12; k++)
+	{
+		float angle = (float)k * SDL_PI_F / 6.0f;
+
+		lowest = SDL_min(lowest, terrain_sample_height_meters(terrain, x + SDL_cosf(angle) * foot_radius, z + SDL_sinf(angle) * foot_radius));
+	}
+	// (and a little more: the drawn ground is not as smooth as that)
+	return lowest < ground - 0.01f ? lowest - ground - 0.04f : 0.0f;
+}

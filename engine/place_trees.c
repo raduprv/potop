@@ -859,14 +859,35 @@ bool place_trees(objects_t *objects, terrain_t *terrain, const water_t *water, p
 			grow_alone(&woods, cells[n], result);
 			lay_dead_wood(&woods, cells[n], wood_types, wood_count, result);
 		}
-		for (int n = 0; n < woods.count; n++)
 		{
-			const growth_t *growth = &woods.growths[n];
+			// Each type's foot, worked out when the first of it comes
+			float *feet = SDL_malloc(sizeof(float) * (size_t)objects->types.type_count);
 
-			if (growth->scale > 0.0f)
+			for (int k = 0; feet != NULL && k < objects->types.type_count; k++)
 			{
-				objects_add(objects, terrain, growth->type, growth->x, growth->z, random_range(&place->random, 0.0f, 2.0f * SDL_PI_F), growth->scale, 0);
+				feet[k] = -1.0f;
 			}
+			for (int n = 0; n < woods.count; n++)
+			{
+				const growth_t *growth = &woods.growths[n];
+				float lift = 0.0f;
+
+				if (growth->scale <= 0.0f)
+				{
+					continue;
+				}
+				if (feet != NULL && objects_need_type(objects, growth->type))
+				{
+					if (feet[growth->type] < 0.0f)
+					{
+						feet[growth->type] = place_foot_radius(objects, growth->type);
+					}
+					// (on a slope: as deep as its lower side needs)
+					lift = place_sink(terrain, growth->x, growth->z, feet[growth->type] * growth->scale);
+				}
+				objects_add_lifted(objects, terrain, growth->type, growth->x, growth->z, random_range(&place->random, 0.0f, 2.0f * SDL_PI_F), growth->scale, 0, lift);
+			}
+			SDL_free(feet);
 		}
 		objects_sort(objects);
 		// How many of each: one that hardly grows anywhere is seen here

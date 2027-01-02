@@ -1005,7 +1005,8 @@ static void add_stone(banks_t *banks, rock_sort_t sort, float x, float z, float 
 	banks->added++;
 }
 
-static void add_plant(banks_t *banks, const int *types, int count, float x, float z)
+// foot: how wide its foot is (place_foot_radius; 0: no tree)
+static void add_plant(banks_t *banks, const int *types, int count, float x, float z, float foot)
 {
 	place_t *place = &banks->river->place;
 	random_t *random = &place->random;
@@ -1027,7 +1028,7 @@ static void add_plant(banks_t *banks, const int *types, int count, float x, floa
 	scale = mix_float(type->scale_minimum, type->scale_maximum, random_range(random, 0.0f, 1.0f)) * random_range(random, 0.85f, 1.15f);
 	// (they grow into one another: half of what they reach)
 	if (take_room(banks, x, z, SDL_clamp(0.5f * objects->models[type->model].horizontal_radius * scale, 0.15f, 1.5f))
-		&& objects_add(objects, place->terrain, which, x, z, random_range(random, 0.0f, 2.0f * SDL_PI_F), scale, 0))
+		&& objects_add_lifted(objects, place->terrain, which, x, z, random_range(random, 0.0f, 2.0f * SDL_PI_F), scale, 0, place_sink(place->terrain, x, z, foot * scale)))
 	{
 		banks->added++;
 	}
@@ -1083,6 +1084,7 @@ static int dress_banks(river_t *river)
 	int weed_count = find_plants(place->objects, weed_names, SDL_arraysize(weed_names), weeds);
 	int dry_count = find_plants(place->objects, dry_names, SDL_arraysize(dry_names), dry);
 	int willow_count = find_plants(place->objects, willow_names, 1, willow);
+	float willow_foot = willow_count > 0 && objects_need_type(place->objects, willow[0]) ? place_foot_radius(place->objects, willow[0]) : 0.0f;
 
 	for (int i = 2; i < river->count - 2; i++)
 	{
@@ -1139,19 +1141,19 @@ static int dress_banks(river_t *river)
 			{
 				float out = shore + random_range(random, -0.7f, 0.15f);
 
-				add_plant(&banks, wet, wet_count, at->x + at->across_x * side * out, at->z + at->across_z * side * out);
+				add_plant(&banks, wet, wet_count, at->x + at->across_x * side * out, at->z + at->across_z * side * out, 0.0f);
 			}
 			if (random_range(random, 0.0f, 1.0f) < plants + 0.15f)
 			{
 				float out = shore + random_range(random, 0.2f, 1.5f);
 
-				add_plant(&banks, moist, moist_count, at->x + at->across_x * side * out, at->z + at->across_z * side * out);
+				add_plant(&banks, moist, moist_count, at->x + at->across_x * side * out, at->z + at->across_z * side * out, 0.0f);
 			}
 			if (random_range(random, 0.0f, 1.0f) < (barren ? 0.3f : 0.9f))
 			{
 				float out = shore + random_range(random, 0.8f, 3.8f);
 
-				add_plant(&banks, barren ? dry : weeds, barren ? dry_count : weed_count, at->x + at->across_x * side * out, at->z + at->across_z * side * out);
+				add_plant(&banks, barren ? dry : weeds, barren ? dry_count : weed_count, at->x + at->across_x * side * out, at->z + at->across_z * side * out, 0.0f);
 			}
 			if (!barren && random_range(random, 0.0f, 1.0f) < 1.0f / WILLOW_METERS)
 			{
@@ -1162,7 +1164,7 @@ static int dress_banks(river_t *river)
 				// (none in the crown of a tree that is there: 4)
 				if (!place_any_taken(place, x, z, 5.0f, 4))
 				{
-					add_plant(&banks, willow, willow_count, x, z);
+					add_plant(&banks, willow, willow_count, x, z, willow_foot);
 					place_mark_taken(place, x, z, 5.0f, 4);
 				}
 			}

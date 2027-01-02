@@ -158,5 +158,12 @@ float *place_distance_from_feet(const place_t *place);
 // The mean of the coarse heights so far round a spot, and the lowest there
 float place_ring_about(const place_t *place, float x, float z, float radius, float *lowest);
 float place_random_spot(random_t *random, int cell);
+// How wide a tree's or a stump's wood is at its foot, from its middle out
+// (meters at size 1; 0: it lies, or has no wood). Goes through its whole
+// model: ask once a type
+float place_foot_radius(const objects_t *objects, int type);
+// How far what stands there goes into the ground (0 or below: a
+// lift_meters), so that the whole rim of its foot, that wide, is in it
+float place_sink(const terrain_t *terrain, float x, float z, float foot_radius);
 
 #endif

@@ -4,7 +4,7 @@
 moss 0.15
 lichen 0.35
 texture_meters 2
-triangles 200000 30000 6000 1000
+triangles 200000 50000 16000 5000
 scale 1.4
 
 stack tower
