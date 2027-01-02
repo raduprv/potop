@@ -212,12 +212,12 @@ vec4 sample_material_scale(int material, float repeats, vec3 position, vec3 norm
 
 // A material at two scales: the macro scale (large repeats) everywhere, and
 // the fine detail scale near the camera, fading out with distance before it
-// would turn into mush or shimmer. The macro scale is projected from above
-// (macro_weights), a rock's from the sides as well. A material with a macro
+// would turn into mush or shimmer. Both from the sides as well where it is
+// steep (from above alone it was drawn out into stripes there). A material with a macro
 // texture of its own (macro_texture: a rock's beds) shows that from afar,
 // and up close its variants (a massive stone) shaded by it, its relief in
 // their normals: the beds seen through the stone
-vec4 sample_material_dry(int material, vec3 position, vec3 normal, vec3 projection_weights, vec3 macro_weights, float variant_noise,
+vec4 sample_material_dry(int material, vec3 position, vec3 normal, vec3 projection_weights, float variant_noise,
 	float detail_weight, float side_shift, out vec3 world_normal_out)
 {
 	int macro_layer = material_layers[material].z;
@@ -232,7 +232,7 @@ vec4 sample_material_dry(int material, vec3 position, vec3 normal, vec3 projecti
 			world_normal_out);
 	}
 	vec4 macro = sample_material_scale(material, material_scales[material].y, position, normal,
-		macro_weights, variant_noise, macro_layer, side_shift, macro_normal);
+		projection_weights, variant_noise, macro_layer, side_shift, macro_normal);
 
 	if (detail_weight <= 0.01)
 	{
@@ -259,7 +259,7 @@ vec4 sample_material_dry(int material, vec3 position, vec3 normal, vec3 projecti
 // The same, soaked: a material with a wet texture of its own (clay: its
 // cracks closed into smooth mud while it is wet; they open again as it
 // dries) shows that as far as wet says (0..1), at both scales
-vec4 sample_material(int material, vec3 position, vec3 normal, vec3 projection_weights, vec3 macro_weights, float variant_noise,
+vec4 sample_material(int material, vec3 position, vec3 normal, vec3 projection_weights, float variant_noise,
 	float detail_weight, float side_shift, float wet, out vec3 world_normal_out)
 {
 	int wet_layer = int(floor(material_scales[material].z + 0.5));
@@ -268,7 +268,7 @@ vec4 sample_material(int material, vec3 position, vec3 normal, vec3 projection_w
 
 	if (wet_layer < 0 || wet < 0.999)
 	{
-		dry = sample_material_dry(material, position, normal, projection_weights, macro_weights, variant_noise, detail_weight, side_shift,
+		dry = sample_material_dry(material, position, normal, projection_weights, variant_noise, detail_weight, side_shift,
 			dry_normal);
 	}
 	if (wet_layer < 0 || wet <= 0.001)
@@ -289,7 +289,7 @@ vec4 sample_material(int material, vec3 position, vec3 normal, vec3 projection_w
 	{
 		vec3 macro_normal;
 
-		soaked = sample_material_scale(material, material_scales[material].y, position, normal, macro_weights, variant_noise, wet_layer,
+		soaked = sample_material_scale(material, material_scales[material].y, position, normal, projection_weights, variant_noise, wet_layer,
 			side_shift, macro_normal);
 		soaked_normal = macro_normal;
 		if (detail_weight > 0.01)
@@ -408,11 +408,10 @@ vec4 rock_relief_at(vec3 position, vec3 normal)
 
 // A rock face weathered, as seen from afar: green where something grows on
 // it (its flatter bits, a ledge's top, a buttress's; more on its shady,
-// northern side), dark streaks down it where the water runs (more down the
-// gullies), rust and pale lichen over tens of meters, its whole tone
+// northern side), rust and pale lichen over tens of meters, its whole tone
 // changing from one face to the next. albedo linear; amount: how much of the
 // pixel is rock
-vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float relief_height, float amount)
+vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float amount)
 {
 	vec2 at = position.xz;
 	// (from the grass's own texture: its average, terrain_renderer.c's)
@@ -422,10 +421,6 @@ vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float r
 	float patches = smoothstep(0.45, 0.75, value_noise(at / 7.0 + position.y / 9.0) * 0.6 + value_noise(at / 23.0 + 5.0) * 0.6
 		+ north * 0.25 - 0.1);
 	float growing = flat_bits * patches * (1.0 - smoothstep(0.75, 1.0, position.y / max(max_height, 1.0)));
-	// Streaks: long down the face, narrow across it
-	float across = abs(normal.x) > abs(normal.z) ? position.z : position.x;
-	float streak = smoothstep(0.55, 0.8, value_noise(vec2(across / 1.8, position.y / 22.0) + 11.0))
-		* (0.5 + 0.8 * (1.0 - relief_height));
 	float rust = smoothstep(0.55, 0.85, value_noise(at / 60.0 + 23.0));
 	float lichen = smoothstep(0.6, 0.85, value_noise(at / 35.0 + 47.0));
 	float tone = 0.85 + 0.3 * value_noise(at / 110.0 + 71.0);
@@ -433,7 +428,6 @@ vec3 rock_weathering(vec3 albedo, vec3 position, vec3 normal, vec3 bent, float r
 
 	weathered *= mix(vec3(1.0), vec3(1.25, 0.95, 0.72), rust * 0.45);
 	weathered = mix(weathered, weathered * vec3(1.35, 1.38, 1.25), lichen * 0.35);
-	weathered *= 1.0 - 0.4 * clamp(streak, 0.0, 1.0);
 	weathered = mix(weathered, green, growing * 0.85);
 	return mix(albedo, weathered, amount);
 }
@@ -602,7 +596,6 @@ float meadow_grain(vec2 world_xz, float meters, float pixel_meters)
 vec4 scatter_soil(vec3 position, vec3 normal, vec3 projection_weights, float variant_noise, float detail_weight, float wet, float turf, float far,
 	out vec3 earth_out, out vec3 world_normal_out)
 {
-	const vec3 above = vec3(0.0, 1.0, 0.0);
 	// (over this the turf covers it, blades there or not)
 	bool earth_shows = turf < 0.66;
 	bool turf_shows = turf > 0.0 && far < 1.0;
@@ -611,7 +604,7 @@ vec4 scatter_soil(vec3 position, vec3 normal, vec3 projection_weights, float var
 
 	if (earth_shows || !turf_shows)
 	{
-		earth = sample_material(MATERIAL_DIRT, position, normal, projection_weights, above, variant_noise, detail_weight, 0.0, wet, earth_normal);
+		earth = sample_material(MATERIAL_DIRT, position, normal, projection_weights, variant_noise, detail_weight, 0.0, wet, earth_normal);
 	}
 	earth_out = color_to_light(earth.rgb);
 	world_normal_out = earth_normal;
@@ -620,7 +613,7 @@ vec4 scatter_soil(vec3 position, vec3 normal, vec3 projection_weights, float var
 		return earth;
 	}
 	vec3 turf_normal;
-	vec4 grown = sample_material(MATERIAL_GRASS, position, normal, projection_weights, above, variant_noise, detail_weight, 0.0, wet, turf_normal);
+	vec4 grown = sample_material(MATERIAL_GRASS, position, normal, projection_weights, variant_noise, detail_weight, 0.0, wet, turf_normal);
 	vec3 light = color_to_light(grown.rgb);
 	// (a blade: greener than the earth ever is)
 	float blade = clamp((light.g - light.r) * 22.0, 0.0, 1.0);
@@ -1020,7 +1013,7 @@ void main()
 			}
 			else
 			samples[k] = sample_material(chosen[k], world_position, normal, rock ? rock_weights : projection_weights,
-				rock ? rock_weights : vec3(0.0, 1.0, 0.0), variant_noise, detail_weight, rock ? rock_shift : 0.0, wet_show, sample_normals[k]);
+				variant_noise, detail_weight, rock ? rock_shift : 0.0, wet_show, sample_normals[k]);
 		}
 		albedo += color_to_light(samples[k].rgb) * contribution;
 		roughness += samples[k].a * contribution;
@@ -1041,7 +1034,7 @@ void main()
 				relief_read ? relief : rock_relief_at(world_position, normal), rock_shift, rock_amount / max(total, 1e-4), cavity);
 		}
 		albedo *= cavity;
-		albedo = rock_weathering(albedo, world_position, normal, shading_normal, relief_height, rock_amount / max(total, 1e-4));
+		albedo = rock_weathering(albedo, world_position, normal, shading_normal, rock_amount / max(total, 1e-4));
 	}
 
 	// The trial scatter's ground (scatter_soil above): in the shade of its
@@ -1081,7 +1074,7 @@ void main()
 	if (road_loose_hides > 0.0 || road_earth_shown > 0.0)
 	{
 		vec3 road_normal;
-		vec4 road_sample = sample_material(MATERIAL_TRAMPLED_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
+		vec4 road_sample = sample_material(MATERIAL_TRAMPLED_DIRT, world_position, normal, projection_weights,
 			variant_noise, detail_weight, 0.0, wet_show, road_normal);
 		vec3 road_tint = road_tint_at(road_texture, road);
 		vec3 road_color = color_to_light(road_sample.rgb) * road_tint;
@@ -1095,7 +1088,7 @@ void main()
 			if (road_loose > 0.001)
 			{
 				vec3 dirt_normal;
-				vec4 dirt_sample = sample_material(MATERIAL_DIRT, world_position, normal, projection_weights, vec3(0.0, 1.0, 0.0),
+				vec4 dirt_sample = sample_material(MATERIAL_DIRT, world_position, normal, projection_weights,
 					variant_noise, detail_weight, 0.0, wet_show, dirt_normal);
 
 				loose_color = mix(road_color, color_to_light(dirt_sample.rgb) * road_tint, 0.35 * road_loose);
