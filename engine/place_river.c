@@ -567,66 +567,6 @@ static bool make_bed(river_t *river)
 	return true;
 }
 
-// The best spot for the bridge: a straight stretch, both its banks level
-// and as high over the bed as it wants, level ground on to both sides
-static int find_bridge(river_t *river)
-{
-	const place_t *place = &river->place;
-	const terrain_t *terrain = place->terrain;
-	float half = 0.5f * river->bridge_length;
-	float best_score = -1000.0f;
-	int best = -1;
-
-	for (int i = river->count / 6; i < river->count - river->count / 6; i += 2)
-	{
-		const river_point_t *at = &river->points[i];
-		const river_point_t *a = &river->points[SDL_max(i - 12, 0)];
-		const river_point_t *b = &river->points[SDL_min(i + 12, river->count - 1)];
-		float heights[4];
-		float turn = 1.0f - (a->across_x * b->across_x + a->across_z * b->across_z);
-		float fall = (a->bed - b->bed) / 24.0f;
-		float high;
-		float score;
-
-		for (int k = 0; k < 4; k++)
-		{
-			float out = ((k & 1) != 0 ? 1.0f : -1.0f) * (k < 2 ? half : half + 12.0f);
-
-			heights[k] = terrain_sample_height_meters(terrain, at->x + at->across_x * out, at->z + at->across_z * out);
-		}
-		high = 0.5f * (heights[0] + heights[1]) - at->bed;
-		if (turn > 0.15f || fall > 0.08f || SDL_fabsf(heights[0] - heights[1]) > 2.0f || high < 1.0f || high > 3.2f
-			|| place_any_taken(place, at->x, at->z, half + 6.0f, 3) || at->x < 40.0f || at->z < 40.0f || at->x > place->map_meters - 40.0f
-			|| at->z > place->map_meters - 40.0f)
-		{
-			continue;
-		}
-		score = -12.0f * turn - 20.0f * fall - SDL_fabsf(heights[0] - heights[1]) - SDL_fabsf(high - 2.0f) - 0.4f * SDL_fabsf(heights[2] - heights[0])
-			- 0.4f * SDL_fabsf(heights[3] - heights[1]) - 1.5f * SDL_fabsf((float)i / (float)river->count - 0.5f);
-		// (a road goes on from it: nothing in its way there, no mountain)
-		for (int k = 0; k < 2; k++)
-		{
-			float side = k == 0 ? 1.0f : -1.0f;
-
-			for (int out = 10; out <= 40; out += 10)
-			{
-				float at_x = at->x + at->across_x * side * (half + (float)out);
-				float at_z = at->z + at->across_z * side * (half + (float)out);
-
-				score -= place_any_taken(place, at_x, at_z, 4.0f, 3) ? 2.0f : 0.0f;
-				score -= 0.08f * SDL_fabsf(place_field_at(place, at_x, at_z) - at->bed - 2.0f);
-			}
-		}
-		if (score > best_score)
-		{
-			best_score = score;
-			best = i;
-			river->bridge_level = at->bed + SDL_clamp(high, 1.7f, 2.4f);
-		}
-	}
-	return best;
-}
-
 // The river runs straight under it, its banks alike
 static void straighten_at_bridge(river_t *river)
 {
@@ -827,7 +767,7 @@ static bool carve(river_t *river, uint8_t *in_way, place_river_result_t *result)
 				off = SDL_max(SDL_max(across - half - 5.0f, along - river->bridge_half_width - 0.7f), 0.0f);
 				if (across > half - 0.9f)
 				{
-					then = mix_float(river->bridge_level - 0.02f, then, smooth_between(0.0f, 6.0f, off));
+					then = mix_float(river->bridge_level - 0.02f, then, smooth_between(0.0f, SDL_clamp(4.0f * SDL_fabsf(now - river->bridge_level), 6.0f, 14.0f), off));
 				}
 			}
 			if (SDL_fabsf(then - now) > 0.002f)
@@ -1010,12 +950,71 @@ static int make_road(const river_t *river, float side, road_line_point_t *line, 
 			break;
 		}
 		if (count > 4 && SDL_fabsf(terrain_sample_height_meters(place->terrain, x + SDL_sinf(heading) * 2.0f, z + SDL_cosf(heading) * 2.0f)
-			- terrain_sample_height_meters(place->terrain, x, z)) > 1.1f)
+			- terrain_sample_height_meters(place->terrain, x, z)) > (count < 20 ? 1.7f : 1.1f))
 		{
 			break;
 		}
 	}
 	return count;
+}
+
+// The best spot for the bridge: a straight stretch, both its banks level
+// and as high over the bed as it wants, level ground on to both sides
+static int find_bridge(river_t *river)
+{
+	const place_t *place = &river->place;
+	const terrain_t *terrain = place->terrain;
+	float half = 0.5f * river->bridge_length;
+	float best_score = -1000.0f;
+	int best = -1;
+
+	for (int i = river->count / 6; i < river->count - river->count / 6; i += 2)
+	{
+		const river_point_t *at = &river->points[i];
+		const river_point_t *a = &river->points[SDL_max(i - 12, 0)];
+		const river_point_t *b = &river->points[SDL_min(i + 12, river->count - 1)];
+		float heights[4];
+		float turn = 1.0f - (a->across_x * b->across_x + a->across_z * b->across_z);
+		float fall = (a->bed - b->bed) / 24.0f;
+		float high;
+		float score;
+
+		for (int k = 0; k < 4; k++)
+		{
+			float out = ((k & 1) != 0 ? 1.0f : -1.0f) * (k < 2 ? half : half + 12.0f);
+
+			heights[k] = terrain_sample_height_meters(terrain, at->x + at->across_x * out, at->z + at->across_z * out);
+		}
+		high = 0.5f * (heights[0] + heights[1]) - at->bed;
+		if (turn > 0.15f || fall > 0.08f || SDL_fabsf(heights[0] - heights[1]) > 2.0f || high < 1.0f || high > 3.2f
+			|| place_any_taken(place, at->x, at->z, half + 6.0f, 3) || at->x < 40.0f || at->z < 40.0f || at->x > place->map_meters - 40.0f
+			|| at->z > place->map_meters - 40.0f)
+		{
+			continue;
+		}
+		score = -12.0f * turn - 20.0f * fall - SDL_fabsf(heights[0] - heights[1]) - SDL_fabsf(high - 2.0f) - 0.4f * SDL_fabsf(heights[2] - heights[0])
+			- 0.4f * SDL_fabsf(heights[3] - heights[1]) - 1.5f * SDL_fabsf((float)i / (float)river->count - 0.5f);
+		if (score < best_score - 7.0f)
+		{
+			continue;
+		}
+		// (a road goes on from it: how far it gets on either side)
+		river->bridge_first = i;
+		for (int k = 0; k < 2; k++)
+		{
+			road_line_point_t line[ROAD_METERS];
+			int meters = make_road(river, k == 0 ? 1.0f : -1.0f, line, ROAD_METERS);
+
+			score += 7.0f * (float)meters / (float)(ROAD_METERS * 2) - (meters < 20 ? 6.0f : 0.0f);
+		}
+		if (score > best_score)
+		{
+			best_score = score;
+			best = i;
+			river->bridge_level = at->bed + SDL_clamp(high, 1.7f, 2.4f);
+		}
+	}
+	return best;
 }
 
 // A cart road over the bridge: a piece out from either end, nothing between
