@@ -1624,7 +1624,8 @@ brought to one level at both ends; carve: outer banks steep, inner shallow,
 sand on the bed (smooth_cells rounds the 1 m steps); dress_banks: stones, reeds,
 weeds, willows by where the ground meets the water's level; fill_river: 0.6 m of
 water and a spring. Run after the trees and rocks (it clears what is in its
-way), with --no-erosion, then bake. `river` is kept for a wide one.
+way); it turns the erosion off (console `erosion on | off`, world.no_erosion;
+the --no-erosion option is the editor's alone); then bake. `river` is kept for a wide one.
 
 Console `populate rocks` (world_place_rocks, place_rocks, same file), after
 both: the other 36 kinds (rock_kinds: name and sort), the old ones away

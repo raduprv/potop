@@ -750,6 +750,12 @@ static void stream_command(potop_t *potop, const char *bridge)
 		SDL_Log("stream: look at the ground where it should begin");
 		return;
 	}
+	// (its water would wear its bed and banks away)
+	if (!potop->world.no_erosion)
+	{
+		potop->world.no_erosion = true;
+		SDL_Log("stream: the erosion is off now, till 'erosion on' or the next start");
+	}
 	if (!world_place_river(&potop->world, at[0], at[2], type, &river))
 	{
 		SDL_Log("stream: out of memory");
@@ -2593,6 +2599,19 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 		// are made over its frames, the next time it is begun
 		potop->world.objects.far_shadow_tell = true;
 		SDL_Log("The far shadow map's draws: told when it is next begun (render.far_shadow_draw_seconds above 0)");
+	}
+	else if (SDL_strcmp(command, "erosion") == 0)
+	{
+		if (has_first && SDL_strcmp(first, "on") != 0 && SDL_strcmp(first, "off") != 0)
+		{
+			SDL_Log("erosion [on | off]");
+			return;
+		}
+		if (has_first)
+		{
+			potop->world.no_erosion = SDL_strcmp(first, "off") == 0;
+		}
+		SDL_Log("The erosion is %s", potop->world.no_erosion ? "off: the water wears nothing away and does not soak in" : "on");
 	}
 	else if (SDL_strcmp(command, "stream") == 0)
 	{
