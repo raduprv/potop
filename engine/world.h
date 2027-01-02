@@ -560,6 +560,9 @@ bool world_place_cliffs(world_t *world, float from_x, float from_z, place_cliffs
 // The boulders under them (place_boulders)
 bool world_place_boulders(world_t *world, place_boulders_result_t *result);
 
+// The other rocks (place_rocks)
+bool world_place_rocks(world_t *world, place_rocks_result_t *result);
+
 void world_touch_water(world_t *world);
 
 // Terrain, water, erosion and the objects' grid made anew at that size,

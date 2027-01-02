@@ -1361,9 +1361,28 @@ void console_run_command(console_t *console, potop_t *potop, const char *line, c
 			}
 			return;
 		}
+		if (has_first && SDL_strcmp(first, "rocks") == 0)
+		{
+			place_rocks_result_t rocks;
+
+			physics_wait(&potop->world.physics);
+			if (!world_place_rocks(&potop->world, &rocks))
+			{
+				SDL_Log("populate rocks: out of memory");
+				return;
+			}
+			SDL_Log("populate rocks: %d old ones away; by the water %d, in the woods %d, out from the mountains %d, crags %d, standing %d, tors %d, arches %d; "
+				"%d plants and stones out of their way (%llu ms)", rocks.removed, rocks.river, rocks.woods, rocks.loose, rocks.crags, rocks.standing,
+				rocks.tors, rocks.arches, rocks.cleared, (unsigned long long)(SDL_GetTicks() - start));
+			if (rocks.no_models > 0)
+			{
+				SDL_Log("populate rocks: %d of the 30 kinds have no model here", rocks.no_models);
+			}
+			return;
+		}
 		if (!has_first || SDL_strcmp(first, "cliffs") != 0)
 		{
-			SDL_Log("populate cliffs|boulders");
+			SDL_Log("populate cliffs|boulders|rocks");
 			return;
 		}
 		physics_wait(&potop->world.physics);

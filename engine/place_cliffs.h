@@ -48,4 +48,25 @@ typedef struct
 // stays as it is: after place_cliffs
 bool place_boulders(objects_t *objects, terrain_t *terrain, const water_t *water, place_boulders_result_t *result);
 
+typedef struct
+{
+	int removed;
+	int river;
+	int woods;
+	int loose;
+	int crags;
+	int standing;
+	int tors;
+	int arches;
+	int cleared;                   // plants and stones that stood where they came
+	int no_models;
+} place_rocks_result_t;
+
+// All the other rocks (populate rocks), each where it belongs: river stones
+// in the shallows and on the banks, the old small ones in the woods,
+// boulder_1..4 out from the mountains' feet, crags on the hills' ridges, a
+// tor on a hilltop, standing stones in the open, two of each arch. The old
+// ones away first; cliffs and fallen boulders stay, the ground too
+bool place_rocks(objects_t *objects, terrain_t *terrain, const water_t *water, place_rocks_result_t *result);
+
 #endif
